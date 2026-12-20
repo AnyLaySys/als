@@ -18,7 +18,7 @@ data class QemuGzvmConfig(
     override val height: Int = QemuResolution.height,
     override val cdrom: Boolean = false,
     override val disk: Boolean = true,
-    override val iothread: Boolean = true,
+    override val iothread: Boolean = false,
     override val network: Boolean = true,
     override val tablet: Boolean = true,
     override val keyboard: Boolean = true,

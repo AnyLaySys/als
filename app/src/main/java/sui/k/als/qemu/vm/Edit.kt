@@ -389,6 +389,7 @@ internal interface QemuConfigStore<T> {
 
 @Composable
 internal fun <T : QemuEditorState> QemuConfigScreen(
+    ioThreadHint: String? = null,
     title: String,
     started: Boolean,
     store: QemuConfigStore<T>,
@@ -405,7 +406,10 @@ internal fun <T : QemuEditorState> QemuConfigScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var config by remember { mutableStateOf(store.load(context)) }
-    val deviceCommands = remember { QemuDeviceCommands.default() }
+    val deviceCommands = remember(ioThreadHint) {
+        val defaults = QemuDeviceCommands.default()
+        if (ioThreadHint == null) defaults else defaults.copy(iothread = ioThreadHint)
+    }
     val qemuArgs = remember(config) { toArgs(config).joinToString(" ") }
     val micPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()

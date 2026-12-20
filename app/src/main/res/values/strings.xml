@@ -25,6 +25,7 @@
     <string name="hide_keyboard">隐藏键盘</string>
     <string name="hide_builtin_keyboard">隐藏内置键盘</string>
     <string name="iothread">I/O 线程</string>
+    <string name="gzvm_io_warning">实验功能。部分设备使用 QCOW2 时会在启动阶段崩溃，建议关闭。</string>
     <string name="iso_image">光盘镜像</string>
     <string name="keyboard">键盘</string>
     <string name="keyboard_settings">键鼠</string>
@@ -45,7 +46,7 @@
     <string name="uefi_path">UEFI 路径</string>
     <string name="disk">磁盘</string>
     <string name="width">宽度</string>
-    <string name="su_command_failed">未能执行当前 su 命令。请输入设备上可用的命令或完整路径。</string>
+    <string name="su_command_failed">无法运行 su。请先检查 ALS 的 root 授权，重新安装后可能需要再次授权。若使用自定义命令，请核对路径后重试。</string>
     <string name="su_command_path_hint">例如 su、/system/xbin/su</string>
     <string name="su_command_path_label">su 命令或路径</string>
     <string name="su_command_title">设置超级用户命令</string>

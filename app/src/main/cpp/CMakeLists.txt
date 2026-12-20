@@ -4,27 +4,15 @@ project(alg C)
 add_library(alg SHARED log.c)
 add_library(termux SHARED termux.c)
 
-target_compile_options(termux PRIVATE
-        -Oz
-        -fno-stack-protector
-        -ffunction-sections
-        -fdata-sections
-        -fvisibility=hidden
-        -fno-unwind-tables
-        -fno-asynchronous-unwind-tables
-        -fno-ident
-        -flto
-)
-
-target_link_options(termux PRIVATE
-        -flto
-        -Wl,--gc-sections
-        -Wl,--icf=all
-        -Wl,--build-id=none
-        -Wl,--strip-all
-        -Wl,-z,max-page-size=16384
-        -Wl,-z,common-page-size=16384
-)
+foreach(target IN ITEMS alg termux)
+    target_link_options(${target} PRIVATE -Wl,-z,max-page-size=16384)
+    if(CMAKE_BUILD_TYPE MATCHES "^(Release|RelWithDebInfo|MinSizeRel)$")
+        target_compile_options(${target} PRIVATE
+            -Oz -ffunction-sections -fdata-sections -fvisibility=hidden -flto=thin)
+        target_link_options(${target} PRIVATE
+            -flto=thin -Wl,--gc-sections -Wl,--icf=safe)
+    endif()
+endforeach()
 
 find_library(android_log_library log)
 

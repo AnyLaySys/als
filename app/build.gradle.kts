@@ -76,7 +76,7 @@ android {
                 )
             )
             ndk {
-                debugSymbolLevel = "none"
+                debugSymbolLevel = "SYMBOL_TABLE"
             }
             packaging {
                 jniLibs {

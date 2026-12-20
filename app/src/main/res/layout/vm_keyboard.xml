@@ -2,6 +2,7 @@
     android:layout_width="48dp"
     android:layout_height="48dp"
     android:layout_gravity="top|end"
+    android:layout_marginTop="112dp"
     android:clickable="true"
     android:contentDescription="@string/vm_keyboard"
     android:focusable="true"

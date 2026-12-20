@@ -1,6 +1,8 @@
 package sui.k.als.qemu.gzvm
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
+import sui.k.als.R
 import sui.k.als.qemu.vm.QemuConfigScreen
 import sui.k.als.qemu.vm.QemuEditorChange
 
@@ -16,6 +18,7 @@ fun QemuGzvmScreen(
 ) {
     QemuConfigScreen(
         title = "QEMU GZVM",
+        ioThreadHint = stringResource(R.string.gzvm_io_warning),
         started = started,
         store = QemuGzvmConfigStore,
         toArgs = { it.toQemuGzvmArgs() },
