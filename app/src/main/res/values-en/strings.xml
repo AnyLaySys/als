@@ -25,7 +25,9 @@
     <string name="hide_keyboard">Hide keyboard</string>
     <string name="hide_builtin_keyboard">Hide the built-in keyboard</string>
     <string name="iothread">I/O thread</string>
-    <string name="gzvm_io_warning">Experimental. Leave off to avoid startup crashes with QCOW2 on affected devices.</string>
+    <string name="gzvm_io_warning">Process disk requests on a separate I/O thread.</string>
+    <string name="vm_retry">Retry</string>
+    <string name="vm_logs">Console</string>
     <string name="iso_image">Optical image</string>
     <string name="keyboard">Keyboard</string>
     <string name="keyboard_settings">Keyboard &amp; mouse</string>

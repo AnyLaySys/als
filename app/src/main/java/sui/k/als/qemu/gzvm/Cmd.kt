@@ -84,6 +84,11 @@ fun QemuGzvmConfig.toQemuGzvmArgs(): Array<String> {
         }
     }
     if (network) {
+        if (sui.k.als.BuildConfig.DEBUG) {
+            args += listOf("-D", File(sui.k.als.ALSApplication.instance.cacheDir, "gzvm-trace.log").path)
+            args += listOf("-trace", "enable=virtio_pci_mac_read", "-trace", "enable=virtio_net_mac_set")
+            args += listOf("-trace", "enable=gzvm_interrupted_read")
+        }
         args += listOf("-netdev", "tap,id=net,ifname=tap0,script=no,downscript=no")
         args += listOf("-device", "virtio-net-pci,netdev=net")
     }
@@ -97,7 +102,7 @@ fun QemuGzvmConfig.toQemuGzvmArgs(): Array<String> {
     displayDeviceArgument?.let { args += listOf("-device", it) }
     if (audioOutput) {
         args += listOf("-audiodev", "aaudio,id=aa,in.fixed-settings=on,in.frequency=48000,in.channels=1,in.format=s16")
-        args += listOf("-device", "virtio-snd-pci,audiodev=aa")
+        args += listOf("-device", "virtio-snd-pci,audiodev=aa,streams=${if (audioInput) 2 else 1}")
     }
     args += listOf(
         "-display", if (displayDeviceArgument == null) "none" else "agl"

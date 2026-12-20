@@ -63,7 +63,7 @@ private fun QemuGzvmConfig.apply(change: QemuEditorChange) = when (change) {
     is QemuEditorChange.HideKeyboard -> copy(hideKeyboard = change.value)
     is QemuEditorChange.SoftKeyboard -> copy(softKeyboard = change.value)
     is QemuEditorChange.DisplayDevice -> copy(displayDevice = change.value)
-    is QemuEditorChange.AudioOutput -> copy(audioOutput = change.value)
-    is QemuEditorChange.AudioInput -> copy(audioInput = change.value)
+    is QemuEditorChange.AudioOutput -> copy(audioOutput = change.value, audioInput = change.value && audioInput)
+    is QemuEditorChange.AudioInput -> copy(audioInput = change.value, audioOutput = change.value || audioOutput)
     is QemuEditorChange.Serial -> copy(serial = change.value)
 }

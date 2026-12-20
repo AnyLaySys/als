@@ -25,7 +25,9 @@
     <string name="hide_keyboard">隐藏键盘</string>
     <string name="hide_builtin_keyboard">隐藏内置键盘</string>
     <string name="iothread">I/O 线程</string>
-    <string name="gzvm_io_warning">实验功能。部分设备使用 QCOW2 时会在启动阶段崩溃，建议关闭。</string>
+    <string name="gzvm_io_warning">将虚拟磁盘请求交给独立 I/O 线程处理。</string>
+    <string name="vm_retry">重新启动</string>
+    <string name="vm_logs">查看控制台</string>
     <string name="iso_image">光盘镜像</string>
     <string name="keyboard">键盘</string>
     <string name="keyboard_settings">键鼠</string>

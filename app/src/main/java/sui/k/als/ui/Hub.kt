@@ -87,12 +87,6 @@ fun Hub(destination: Destination, onNavigate: (Destination) -> Unit) {
         instance
     }
 
-    LaunchedEffect(vmState, destination) {
-        if (vmState == VMRunState.Failed && destination == Destination.Display && HubState.qemuConsole != null) {
-            onNavigate(Destination.Console)
-            activity?.finish()
-        }
-    }
     when (destination) {
         Destination.Backends -> App(
             onQemuGunyah = { onNavigate(Destination.Gunyah) },
@@ -160,7 +154,15 @@ fun Hub(destination: Destination, onNavigate: (Destination) -> Unit) {
         )
 
         Destination.Terminal -> HubState.active?.let { TTYScreen(it) { TTYIME() } }
-        Destination.Display -> (HubState.vmLaunch ?: VMRuntime.currentLaunch)?.let { VMScreen(it) }
+        Destination.Display -> (HubState.vmLaunch ?: VMRuntime.currentLaunch)?.let { previous ->
+            VMScreen(previous, onRetry = {
+                if (VMRuntime.state == VMRunState.Failed) {
+                    val next = previous.copy(consolePid = createQemuConsole().session.pid)
+                    HubState.vmLaunch = next
+                    VMRuntime.prepare(next)
+                }
+            }, onConsole = { onNavigate(Destination.Console) })
+        }
         Destination.Console -> HubState.qemuConsole?.let { TTYScreen(it) { TTYIME() } }
     }
 }

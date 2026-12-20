@@ -15,16 +15,19 @@ internal data class VMLaunch(
 )
 
 internal data class VMPreparedLaunch(
-    val args: Array<String>, val preflight: () -> Unit
+    val args: Array<String>, val capture: Boolean = false, val preflight: () -> Unit
 )
 
-internal fun VMBackend.prepare(configuration: String): VMPreparedLaunch = when (this) {
+internal fun VMBackend.prepare(configuration: String, allowCapture: Boolean = true): VMPreparedLaunch = when (this) {
     VMBackend.Gunyah -> parseQemuGunyahConfigJson(configuration).let {
         VMPreparedLaunch(it.toQemuGunyahArgs()) { QemuGunyahPreflight.run(it) }
     }
 
     VMBackend.Gzvm -> parseQemuGzvmConfigJson(configuration).let {
-        VMPreparedLaunch(it.toQemuGzvmArgs()) { QemuGzvmPreflight.run(it) }
+        val config = if (allowCapture) it else it.copy(audioInput = false)
+        VMPreparedLaunch(config.toQemuGzvmArgs(), config.audioOutput && config.audioInput) {
+            QemuGzvmPreflight.run(config)
+        }
     }
 
 }

@@ -144,19 +144,24 @@ class QemuService : Service() {
         var error: Throwable? = null
         try {
             VMNative.load(value.backend)
-            val prepared = value.backend.prepare(value.configuration)
+            var prepared = value.backend.prepare(value.configuration)
             val initialSurface = synchronized(lock) {
                 loaded = true
                 if (stopping || finished) null else SurfaceState(surface, refreshRate)
             }
             initialSurface?.let { AGL.setSurface(it.surface, it.refreshRate) }
             if (!stopped()) {
-                audioInput = if (prepared.args.any {
-                        it.startsWith("virtio-snd-pci,") && it.contains("input=true")
-                    }) {
-                    VMAudioInput.open()
-                } else {
-                    null
+                if (prepared.capture) {
+                    audioInput = runCatching {
+                        check(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                            android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                            "Microphone permission unavailable"
+                        }
+                        VMAudioInput.open()
+                    }.onFailure {
+                        Log.error("VM", "Microphone unavailable, using playback only", it)
+                        prepared = value.backend.prepare(value.configuration, allowCapture = false)
+                    }.getOrNull()
                 }
                 Log.info("VM", "Preflight started")
                 prepared.preflight()
@@ -194,6 +199,7 @@ class QemuService : Service() {
             synchronized(lock) {
                 nativeRunning = false
             }
+            runCatching { VMNetwork.close() }.onFailure { Log.error("VM", "Network cleanup failed", it) }
             binder?.interrupt()
             binder?.join()
             runCatching { VMNative.restoreStdio() }

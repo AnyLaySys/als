@@ -316,7 +316,7 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
 }
 
 @Composable
-internal fun VMScreen(launch: VMLaunch, modifier: Modifier = Modifier) {
+internal fun VMScreen(launch: VMLaunch, onRetry: () -> Unit, onConsole: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val activity = context as? Activity
     val portrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
@@ -394,6 +394,10 @@ internal fun VMScreen(launch: VMLaunch, modifier: Modifier = Modifier) {
                                 context.getSystemService(ClipboardManager::class.java)
                                     ?.setPrimaryClip(ClipData.newPlainText("QEMU", message))
                             })
+                    Row(Modifier.padding(top = 16.dp)) {
+                        Button(onClick = onRetry) { Text(stringResource(R.string.vm_retry)) }
+                        TextButton(onClick = onConsole) { Text(stringResource(R.string.vm_logs)) }
+                    }
                 }
             }
         }

@@ -15,10 +15,40 @@ internal object VMNetwork {
     private const val egressTable = 1000
     private val interfaceName = Regex("[A-Za-z0-9_.:-]+")
     private val queue = LinkedBlockingQueue<Egress>()
-    private var following = false
+    private var guard: Process? = null
+    private var callback: ConnectivityManager.NetworkCallback? = null
+    @Volatile private var following = false
+
+    // The shell owns the TAP until EOF, including native crashes that skip finally.
+    private fun acquire() {
+        val proc = ProcessBuilder("/system/bin/sh", "-c", setupCommand)
+            .redirectErrorStream(true).start()
+        guard = proc
+        val reader = proc.inputStream.bufferedReader()
+        val status = reader.readLine()
+        check(status == "READY") { "Network setup failed: ${status ?: "shell exited"}" }
+    }
+
+    @Synchronized
+    fun close() {
+        following = false
+        callback?.let {
+            runCatching {
+                ALSApplication.instance.getSystemService(ConnectivityManager::class.java)
+                    .unregisterNetworkCallback(it)
+            }
+        }
+        callback = null
+        val proc = guard ?: return
+        guard = null
+        proc.outputStream.close()
+        if (!proc.waitFor(8, java.util.concurrent.TimeUnit.SECONDS) || proc.exitValue() != 0) {
+            Log.error("VM", "Network helper did not exit cleanly")
+        }
+    }
 
     fun configure(backend: VMBackend) {
-        run(setupCommand)
+        acquire()
         val manager = ALSApplication.instance.getSystemService(ConnectivityManager::class.java)
         val initial = manager.activeNetwork?.let { network ->
             manager.getLinkProperties(network)?.let { egress(network, it) }
@@ -30,7 +60,7 @@ internal object VMNetwork {
         following = true
         Thread({ follow(backend, initial) }, "vm-net").apply { isDaemon = true }.start()
         runCatching {
-            manager.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+            val listener = object : ConnectivityManager.NetworkCallback() {
                 override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
                     queue.offer(egress(network, linkProperties) ?: Egress(network.networkHandle, null, null))
                 }
@@ -38,14 +68,16 @@ internal object VMNetwork {
                 override fun onLost(network: Network) {
                     queue.offer(Egress(network.networkHandle, null, null, true))
                 }
-            })
+            }
+            manager.registerDefaultNetworkCallback(listener)
+            callback = listener
         }.onFailure { Log.error("VM", "Default network callback failed", it) }
     }
 
     private fun follow(backend: VMBackend, initial: Egress?) {
         var current = initial
-        while (true) {
-            val value = queue.take()
+        while (following) {
+            val value = queue.poll(1, java.util.concurrent.TimeUnit.SECONDS) ?: continue
             if (value.device == null) {
                 if (value.lost && current?.handle != value.handle) {
                     continue
@@ -67,7 +99,9 @@ internal object VMNetwork {
         }
     }
 
+    @Synchronized
     private fun update(value: Egress?, backend: VMBackend) {
+        if (guard == null) return
         if (value == null) {
             run(clearEgressCommand)
             if (backend == VMBackend.Gunyah) {
@@ -95,23 +129,74 @@ internal object VMNetwork {
 
     private val clearEgressCommand = "while ip rule del pref 100 from $subnet lookup $egressTable 2>/dev/null; do :; done; while ip route del table $egressTable default 2>/dev/null; do :; done"
 
-    private val setupCommand = listOf(
-        "ip link show $device >/dev/null 2>&1 || ip tuntap add dev $device mode tap",
-        "ip addr flush dev $device",
-        "ip addr add $gateway dev $device",
-        "ip link set $device up",
-        "sysctl -w net.ipv4.ip_forward=1",
-        "while ip rule del pref 101 to $subnet lookup main 2>/dev/null; do :; done",
-        "ip rule add pref 101 to $subnet lookup main",
-        "while iptables -w 5 -D INPUT -i $device -j ACCEPT 2>/dev/null; do :; done",
-        "while iptables -w 5 -D FORWARD -i $device -j ACCEPT 2>/dev/null; do :; done",
-        "while iptables -w 5 -D FORWARD -o $device -m state --state ESTABLISHED,RELATED -j ACCEPT 2>/dev/null; do :; done",
-        "iptables -w 5 -I INPUT 1 -i $device -j ACCEPT",
-        "iptables -w 5 -I FORWARD 1 -i $device -j ACCEPT",
-        "iptables -w 5 -I FORWARD 1 -o $device -m state --state ESTABLISHED,RELATED -j ACCEPT",
-        "while iptables -w 5 -t nat -D POSTROUTING -s $subnet ! -o $device -j MASQUERADE 2>/dev/null; do :; done",
-        "iptables -w 5 -t nat -I POSTROUTING 1 -s $subnet ! -o $device -j MASQUERADE"
-    ).joinToString("; ")
+    private val cleanupFunction = """
+        cleanup() {
+            set +e
+            $clearEgressCommand
+            ip rule del pref 101 to $subnet lookup main 2>/dev/null
+            iptables -w 5 -D INPUT -i $device -j ACCEPT
+            iptables -w 5 -D FORWARD -i $device -j ACCEPT
+            iptables -w 5 -D FORWARD -o $device -m state --state ESTABLISHED,RELATED -j ACCEPT
+            iptables -w 5 -t nat -D POSTROUTING -s $subnet ! -o $device -j MASQUERADE
+            ip tuntap del dev $device mode tap
+            if [ "${'$'}forward" = 0 ] && ! ip link show up | grep -qE ': (rndis|usb|ap[0-9]|swlan|bt-pan|tap[0-9])'; then
+                echo 0 >/proc/sys/net/ipv4/ip_forward
+            fi
+        }
+    """.trimIndent()
+
+    // Android can kill child shells together with the service. Only reclaim
+    // a tagged TAP if its owning QEMU process has actually disappeared.
+    private val recoverCommand = """
+        $cleanupFunction
+        alias=$(cat /sys/class/net/$device/ifalias 2>/dev/null || :)
+        if echo "${'$'}alias" | grep -Eq '^als-qemu-[0-9]+-[01]$'; then
+            pid=$(echo "${'$'}alias" | cut -d- -f3)
+            if [ ! -d "/proc/${'$'}pid" ]; then
+                forward=$(echo "${'$'}alias" | cut -d- -f4)
+                cleanup
+            fi
+        fi
+    """.trimIndent()
+
+    fun recover() {
+        val su = sui.k.als.ui.suDir
+        Thread({
+            runCatching {
+                Thread.sleep(400)
+                val proc = ProcessBuilder(su, "-c", recoverCommand).redirectErrorStream(true).start()
+                val output = proc.inputStream.bufferedReader().use { it.readText() }
+                check(proc.waitFor() == 0) { output }
+            }.onFailure { Log.error("VM", "Network recovery failed", it) }
+        }, "vm-net-recovery").start()
+    }
+
+    private val owner = android.os.Process.myPid()
+    private val setupCommand = """
+        $recoverCommand
+        set -e
+        if ip link show $device >/dev/null 2>&1 ||
+           ip rule | grep -qE 'lookup $egressTable$|to 100[.]99[.]99[.]0/24 lookup main' ||
+           ip route show table $egressTable 2>/dev/null | grep -q . ||
+           iptables-save | grep -qE ' (tap0|100[.]99[.]99[.]0/24) '; then
+            echo 'ALS network resources are already in use'
+            exit 1
+        fi
+        forward=$(cat /proc/sys/net/ipv4/ip_forward)
+        ip tuntap add dev $device mode tap
+        trap cleanup EXIT
+        ip link set dev $device alias "als-qemu-$owner-${'$'}forward"
+        ip addr add $gateway dev $device
+        ip link set $device up
+        echo 1 >/proc/sys/net/ipv4/ip_forward
+        ip rule add pref 101 to $subnet lookup main
+        iptables -w 5 -I INPUT 1 -i $device -j ACCEPT
+        iptables -w 5 -I FORWARD 1 -i $device -j ACCEPT
+        iptables -w 5 -I FORWARD 1 -o $device -m state --state ESTABLISHED,RELATED -j ACCEPT
+        iptables -w 5 -t nat -I POSTROUTING 1 -s $subnet ! -o $device -j MASQUERADE
+        echo READY
+        read -r request || :
+    """.trimIndent()
 
     private fun egress(network: Network, linkProperties: LinkProperties): Egress? {
         val route = linkProperties.routes.firstOrNull {

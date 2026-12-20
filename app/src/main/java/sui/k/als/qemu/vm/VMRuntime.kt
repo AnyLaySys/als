@@ -192,6 +192,9 @@ object VMRuntime {
             begin(value, true)
             return@onMain
         }
+        if (value != null && runCatching { org.json.JSONObject(value.configuration).optBoolean("network") }.getOrDefault(false)) {
+            VMNetwork.recover()
+        }
         restarting = false
         state = if (stopped) VMRunState.Stopped else VMRunState.Failed
         failureMessage = if (stopped) null else "QEMU process exited unexpectedly"
