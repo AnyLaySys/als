@@ -6,6 +6,7 @@ import sui.k.als.qemu.vm.VMBackend
 import sui.k.als.qemu.vm.VMNative
 import sui.k.als.qemu.vm.VMNetwork
 import sui.k.als.Log
+import java.io.File
 import java.io.FileInputStream
 import java.io.RandomAccessFile
 
@@ -29,7 +30,13 @@ object QemuGzvmPreflight {
     private fun verifyFiles(config: QemuGzvmConfig) {
         config.uefiPath.takeIf(String::isNotBlank)?.let { FileInputStream(it).use { } }
         config.efiVirtioRomPath.takeIf(String::isNotBlank)?.let { FileInputStream(it).use { } }
-        config.diskPaths.filter(String::isNotBlank).forEach { RandomAccessFile(it, "rw").use { } }
+        if (config.disk) {
+            config.diskPaths.filter(String::isNotBlank).forEach { path ->
+                check(File(path).exists()) { "Missing disk: $path" }
+                val mode = if (path.gzvmReadOnlyDisk()) "r" else "rw"
+                RandomAccessFile(path, mode).use { }
+            }
+        }
         if (config.cdrom) {
             config.isoPaths.filter(String::isNotBlank).forEach { FileInputStream(it).use { } }
         }
