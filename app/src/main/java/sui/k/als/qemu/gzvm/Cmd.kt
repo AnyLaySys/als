@@ -16,6 +16,20 @@ fun QemuGzvmConfig.qemuDisplayDeviceArgument(
     else -> null
 }
 
+private fun String.qemuDrivePath() = replace(",", ",,")
+
+private fun String.gzvmDiskFormat(): String = when (val ext = File(this).extension.lowercase()) {
+    "qcow2", "qcow", "vdi", "vhdx", "vmdk", "vpc", "qed", "parallels" -> ext
+    "vhd" -> "vpc"
+    "bochs", "cloop", "dmg" -> ext
+    else -> "raw"
+}
+
+internal fun String.gzvmReadOnlyDisk(): Boolean = when (gzvmDiskFormat()) {
+    "bochs", "cloop", "dmg" -> true
+    else -> false
+}
+
 fun QemuGzvmConfig.toQemuGzvmArgs(): Array<String> {
     val queueCount = Runtime.getRuntime().availableProcessors()
     val args = mutableListOf(
@@ -36,13 +50,20 @@ fun QemuGzvmConfig.toQemuGzvmArgs(): Array<String> {
         }
         diskPaths.filter(String::isNotBlank).forEachIndexed { index, path ->
             val id = "dr$index"
+            val format = path.gzvmDiskFormat()
+            val io = when {
+                format == "raw" -> "aio=io_uring,discard=unmap"
+                path.gzvmReadOnlyDisk() -> "aio=threads,readonly=on"
+                else -> "aio=threads"
+            }
+            val queues = if (format == "raw") queueCount else 1
             args += listOf(
                 "-drive",
-                "file=$path,format=raw,if=none,id=$id,media=disk,cache=unsafe,aio=io_uring,discard=unmap"
+                "file=${path.qemuDrivePath()},format=$format,if=none,id=$id,media=disk,cache=writeback,$io"
             )
             args += listOf(
                 "-device",
-                "virtio-blk-pci,drive=$id,num-queues=$queueCount${if (iothread) ",iothread=io0" else ""},disable-legacy=on,disable-modern=off${if (index == 0) ",bootindex=1" else ""}"
+                "virtio-blk-pci,drive=$id,num-queues=$queues${if (iothread) ",iothread=io0" else ""},disable-legacy=on,disable-modern=off${if (index == 0) ",bootindex=1" else ""}"
             )
         }
     }
@@ -54,7 +75,7 @@ fun QemuGzvmConfig.toQemuGzvmArgs(): Array<String> {
             val id = "cd$index"
             args += listOf(
                 "-drive",
-                "file=$path,format=raw,if=none,id=$id,media=cdrom,readonly=on,cache=unsafe,aio=threads"
+                "file=${path.qemuDrivePath()},format=raw,if=none,id=$id,media=cdrom,readonly=on,cache=unsafe,aio=threads"
             )
             args += listOf(
                 "-device",
