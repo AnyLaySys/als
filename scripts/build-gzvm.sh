@@ -11,6 +11,7 @@ if [[ -z ${ALS_GZVM_FD:-} && ! -s "$fd" ]]; then fd="$fwdir/EDK2-AARCH64-GZVM.fd
 test -s "$fd" || { echo "Set ALS_GZVM_FD to the built ArmVirtGzvm firmware" >&2; exit 1; }
 install -m 644 "$fd" app/src/main/assets/edk2-aarch64-gzvm.fd
 python3 scripts/stage-gzvm.py "$bundle"
+python3 scripts/gzvm-capabilities.py "$bundle"
 ./gradlew assembleDebug --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process
 ./gradlew assembleRelease --max-workers=1 -Pkotlin.compiler.execution.strategy=in-process
 out=app/build/outputs/apk
