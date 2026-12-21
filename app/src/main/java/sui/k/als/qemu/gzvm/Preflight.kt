@@ -119,8 +119,14 @@ object QemuGzvmPreflight {
         check(Os.geteuid() == 0) { "KernelSU did not elevate the QEMU thread" }
         Log.flush()
         Log.info("QEMU-GZVM", "root granted")
-        verifyFiles(config)
-        lockMedia(config)
+        try {
+            verifyFiles(config)
+            lockMedia(config)
+            Log.info("Storage","Media locks acquired: ${locks.size}")
+        } catch (e: Exception) {
+            Log.error("Storage","Media check failed",e)
+            throw e
+        }
         verifyDevice("/dev/gzvm")
         if (config.network) {
             verifyDevice("/dev/tun")
@@ -133,6 +139,7 @@ object QemuGzvmPreflight {
         config.efiVirtioRomPath.takeIf(String::isNotBlank)?.let { FileInputStream(it).use { } }
         if (config.disk) {
             config.diskPaths.filter(String::isNotBlank).forEach { path ->
+                Log.info("Storage","Disk $path")
                 check(File(path).exists()) { "Missing disk: $path" }
                 val mode = if (path.gzvmReadOnlyDisk()) "r" else "rw"
                 RandomAccessFile(path, mode).use { disk ->
@@ -148,7 +155,7 @@ object QemuGzvmPreflight {
             }
         }
         if (config.cdrom) {
-            config.isoPaths.filter(String::isNotBlank).forEach { FileInputStream(it).use { } }
+            config.isoPaths.filter(String::isNotBlank).forEach { Log.info("Storage","ISO $it"); FileInputStream(it).use { } }
         }
     }
 

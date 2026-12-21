@@ -33,7 +33,7 @@ internal suspend fun detect() {
 }
 
 @Composable
-internal fun ImagePicker(iso: Boolean? = null, path: String = "", json: Boolean = false, select: (String) -> Unit) {
+internal fun ImagePicker(iso: Boolean? = null, path: String = "", json: Boolean = false, module:Boolean=false, select: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     TextButton(onClick = { open = true }) { Text(stringResource(if (json) R.string.import_vm else R.string.browse)) }
     if (!open) return
@@ -48,6 +48,8 @@ internal fun ImagePicker(iso: Boolean? = null, path: String = "", json: Boolean 
                         val folders = names.takeWhile { it.isNotEmpty() }.sorted().map { it.drop(2) + "/" }
                         folders + names.drop(folders.size + 1).filter { it.isNotBlank() && when {
                             json -> it.endsWith(".json", true)
+                            module -> it.endsWith(".ko",true)
+                            iso == false -> it.substringAfterLast('.').lowercase() in setOf("raw","img","qcow","qcow2","vdi","vmdk","vhd","vhdx","vpc","qed","dmg","bochs","cloop","parallels")
                             iso == true -> it.endsWith(".iso", true)
                             else -> true
                         } }.sorted().map { it.drop(2) }
@@ -61,7 +63,7 @@ internal fun ImagePicker(iso: Boolean? = null, path: String = "", json: Boolean 
         text = {
             Column {
                 Row {
-                    TextButton({ dir = images }) { Text(stringResource(R.string.images_dir)) }
+                    TextButton({ dir = alsDir }) { Text("ALS") }
                     TextButton({ dir = "/storage/emulated/0" }) { Text(stringResource(R.string.phone_dir)) }
                     TextButton({ dir = "/data" }) { Text("/data") }
                 }

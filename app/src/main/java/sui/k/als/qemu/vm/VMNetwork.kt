@@ -48,6 +48,7 @@ internal class VMNetwork(val slot: Int) {
         guard = proc
         val reader = proc.inputStream.bufferedReader()
         val status = reader.readLine()
+        Log.info("Network","$device gateway=$gateway mtu=$mtu status=$status")
         check(status == "READY") { "Network setup failed: ${status ?: "shell exited"}" }
     }
 
@@ -66,10 +67,11 @@ internal class VMNetwork(val slot: Int) {
         }
         callback = null
         val proc = guard ?: return
+        Log.info("Network","Releasing $device")
         guard = null
         proc.outputStream.close()
         if (!proc.waitFor(8, java.util.concurrent.TimeUnit.SECONDS) || proc.exitValue() != 0) {
-            Log.error("VM", "Network helper did not exit cleanly")
+            Log.error("Network", "Network helper did not exit cleanly")
         }
     }
 
@@ -131,7 +133,7 @@ internal class VMNetwork(val slot: Int) {
             }
             manager.registerDefaultNetworkCallback(listener)
             callback = listener
-        }.onFailure { Log.error("VM", "Default network callback failed", it) }
+        }.onFailure { Log.error("Network", "Default network callback failed", it) }
     }
 
     private fun follow(backend: VMBackend, initial: Egress?) {
@@ -144,7 +146,7 @@ internal class VMNetwork(val slot: Int) {
                 }
                 runCatching { update(null, backend) }
                     .onSuccess { current = null }
-                    .onFailure { Log.error("VM", "Egress reset failed", it) }
+                    .onFailure { Log.error("Network", "Egress reset failed", it) }
                 continue
             }
             if (value == current) {
@@ -153,9 +155,9 @@ internal class VMNetwork(val slot: Int) {
             runCatching { update(value, backend) }
                 .onSuccess {
                     current = value
-                    Log.info("VM", "Egress via ${value.device}")
+                    Log.info("Network", "Egress via ${value.device}")
                 }
-                .onFailure { Log.error("VM", "Egress via ${value.device} failed", it) }
+                .onFailure { Log.error("Network", "Egress via ${value.device} failed", it) }
         }
     }
 
@@ -240,7 +242,7 @@ internal class VMNetwork(val slot: Int) {
                 val proc = ProcessBuilder(su, "-c", recoverCommand).redirectErrorStream(true).start()
                 val output = proc.inputStream.bufferedReader().use { it.readText() }
                 check(proc.waitFor() == 0) { output }
-            }.onFailure { Log.error("VM", "Network recovery failed", it) }
+            }.onFailure { Log.error("Network", "Network recovery failed", it) }
         }, "vm-net-recovery").start()
     }
 

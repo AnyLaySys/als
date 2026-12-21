@@ -144,7 +144,7 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
                 Panel {
                 group("存储",cfg.media().joinToString {it.substringAfterLast('/')}.ifEmpty{"未选择介质"}){
                     for(cd in listOf(false,true)){
-                        val t=if(cd) "安装镜像" else "磁盘"
+                        val t=if(cd) "ISO 介质 · 只读" else "虚拟硬盘"
                         val files=if(cd) cfg.isoPaths else cfg.diskPaths
                         fun replace(list:List<String>){cfg=if(cd) cfg.copy(isoPaths=list) else cfg.copy(diskPaths=list)}
                         val enabled=if(cd) cfg.cdrom else cfg.disk
@@ -154,19 +154,32 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
                         }
                         if(enabled){
                             files.forEachIndexed { i,v->
+                                Caption(when {
+                                    i>0 -> if(cd)"附加 ISO" else "数据盘"
+                                    cd && !cfg.cdromFirst && cfg.disk -> "随盘挂载"
+                                    !cd && cfg.cdromFirst && cfg.cdrom -> "第二启动设备"
+                                    else -> "首选启动设备"
+                                })
                                 LibraryPick(cd){s->replace(files.toMutableList().apply{set(i,s)})}
                                 Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
                                     Box(Modifier.weight(1f)){path(t+" "+(i+1),v,cd){s->replace(files.toMutableList().apply{set(i,s)})}}
-                                    if(files.size>1) TextButton({replace(files.filterIndexed{j,_->i!=j})}){Text("移除")}
+                                }
+                                Row{
+                                    if(i>0)TextButton({replace(files.toMutableList().apply{add(0,removeAt(i))})}){Text("移至首位")}
+                                    TextButton({
+                                        replace(files.filterIndexed{j,_->i!=j})
+                                        if(files.size==1) cfg=if(cd)cfg.copy(cdrom=false) else cfg.copy(disk=false)
+                                    }){Text("卸载")}
                                 }
                             }
-                            TextButton({replace(files+"")}){Text("+ 添加"+t)}
+                            TextButton({replace(files+"")}){Text(if(cd)"+ 挂载 ISO" else "+ 添加硬盘")}
                         }
                     }
                     if(cfg.disk || cfg.cdrom) ALSSwitchRow("独立 I/O 线程",checked=cfg.iothread){cfg=cfg.copy(iothread=it)}
-                    if(cfg.cdrom) ALSSwitchRow("优先从安装镜像启动",checked=cfg.cdromFirst){cfg=cfg.copy(cdromFirst=it)}
+
                 }
                 group("启动",args["-kernel"]?.substringAfterLast('/') ?: "UEFI"){
+                    if(cfg.disk && cfg.cdrom) ALSChoiceField("首选启动设备",if(cfg.cdromFirst)"ISO" else "硬盘",listOf("硬盘","ISO")){cfg=cfg.copy(cdromFirst=it=="ISO")}
                     path("固件",cfg.uefiPath){cfg=cfg.copy(uefiPath=it)}
                     path("VirtIO ROM",cfg.efiVirtioRomPath){cfg=cfg.copy(efiVirtioRomPath=it)}
                     path("Linux 内核",args["-kernel"].orEmpty()){set("-kernel",it)}

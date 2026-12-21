@@ -24,7 +24,7 @@ internal class VMAudioInput private constructor(
             "AudioRecord did not enter recording state"
         }
         captureThread.start()
-        Log.info("VM", "Audio input bridge started: 48000 Hz PCM16 mono")
+        Log.info("Audio", "Audio input bridge started: 48000 Hz PCM16 mono")
     }
 
     private fun capture() {
@@ -33,7 +33,7 @@ internal class VMAudioInput private constructor(
             val count = recorder.read(chunk, 0, chunk.size, AudioRecord.READ_BLOCKING)
             if (count <= 0) {
                 if (active.get()) {
-                    Log.error("VM", "AudioRecord read failed: $count")
+                    Log.error("Audio", "AudioRecord read failed: $count")
                 }
                 continue
             }
@@ -41,7 +41,7 @@ internal class VMAudioInput private constructor(
                 Os.write(writeEnd.fileDescriptor, chunk, 0, count)
             } catch (error: ErrnoException) {
                 if (error.errno != OsConstants.EAGAIN && active.get()) {
-                    Log.error("VM", "Audio input bridge write failed", error)
+                    Log.error("Audio", "Audio input bridge write failed", error)
                     return
                 }
             }

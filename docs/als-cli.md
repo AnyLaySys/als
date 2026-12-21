@@ -136,3 +136,23 @@ Pass each argument as a JSON string. Repeat only -global. Use absolute paths for
 Use -mem-prealloc for early guest RAM allocation. Only -overcommit mem-lock=off is accepted. Locking the Android worker includes the Java runtime and shared mappings. The GZVM backend does not expose KVM CPU power controls. ARM virt lacks NMI injection. Supported watchdog actions are reset, shutdown (requests guest cooperation), poweroff, pause, debug and none.
 
 Use a distinct -global target per property, e.g. virtio-blk-pci.serial=ALS39a for one disk. It applies to every matching device. ALS rejects overrides of its managed media, network, display and queue properties. GZVM forces event_idx off. Remaining globals are QEMU expert options and require the matching device and property. A successfully parsed global alone does not prove that the device exists. A fixed -seed makes device tree entropy repeatable. Avoid fixed seeds outside reproducibility tests.
+
+### Run files
+
+New launches live in private files/logs/<profile>/<run>/. A guest reboot starts a new run.
+run.json contains the boot name, version, backend, dimensions, argument vector, start and exit information.
+This metadata is private and may contain host paths and guest command lines.
+startup.log records process and preflight milestones. qemu.log receives native Android log messages.
+storage.log covers media checks and locks, network.log covers TAP setup and egress,
+display.log records surface changes and audio.log records backend selection and capture.
+crash.log is reserved for uncaught Java exceptions. Empty channels are hidden.
+The QEMU terminal remains interactive. It is not a persistent transcript.
+Legacy files/runs/<run>.log is read in place. Use the same CLI on both layouts.
+
+    als logs list PROFILE
+    als logs save RUN /data/local/als/backups/diagnostics/storage.txt storage.log
+    als logs export RUN /data/local/als/backups/diagnostics/summary.txt
+    als logs note RUN "after reboot"
+    als logs delete RUN1 RUN2
+
+Raw saves contain channel markers and may include sensitive paths. Export uses fixed lifecycle phrases only.

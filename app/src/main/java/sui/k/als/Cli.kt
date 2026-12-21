@@ -16,7 +16,7 @@ object Cli {
                 println("als diagnose ID [all|boot|cpu|network|io|display] | diagnose history RUN")
                 println("als capabilities [TEXT ...]")
                 println("als tasks submit disk|backup|restore ... | tasks list | tasks show/delete ID")
-                println("als stats ID | logs list [ID] | logs save/export RUN FILE | logs pin/unpin/delete RUN | logs prune")
+                println("als stats ID | logs list [ID] | logs save/export RUN FILE [CHANNEL.log] | logs note RUN TEXT | logs pin/unpin RUN | logs delete RUN... | logs prune")
                 println("als disk graph PATH... | grow SOURCE NEW.qcow2 BYTES | create PATH FORMAT SIZE | info/check/map PATH | branch/clone/flatten SOURCE DEST | convert SOURCE DEST FORMAT")
                 println("als backup ID NEW_DIR | restore BACKUP NEW_DIR")
                 println("als list|networks|status [ID]|create FILE|import FILE|show ID|export ID|args ID [--once FILE]|update ID FILE|delete ID|start ID [--once FILE]|attach ID|shutdown ID|restart ID [--hard]|force-stop ID")

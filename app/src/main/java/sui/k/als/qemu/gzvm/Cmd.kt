@@ -44,7 +44,7 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
     efiVirtioRomPath.takeIf(String::isNotBlank)?.let { rom ->
         File(rom).parent?.let { args += listOf("-L", it) }
     }
-    val bootCd = cdromFirst && cdrom && isoPaths.any(String::isNotBlank)
+    val bootCd = (cdromFirst || !disk || diskPaths.none(String::isNotBlank)) && cdrom && isoPaths.any(String::isNotBlank)
     if (disk) {
         if (iothread) {
             args += listOf("-object", "iothread,id=io0")

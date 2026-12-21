@@ -17,10 +17,9 @@ internal class Diagnostics(private val rpc: (JSONObject) -> Any) {
     )
 
     private fun evidence(run: String): JSONObject {
-        val base = files.resolve("runs/${UUID.fromString(run)}.log")
-        require(base.isFile) { "Unknown run" }
+        val log = RunFiles.all(files).singleOrNull { it.run==run } ?: error("Unknown run")
         val result = JSONObject().put("run", run)
-        for (file in listOf(File(base.path + ".1"), base)) {
+        for (file in log.parts()) {
             if (!file.isFile) continue
             file.useLines { lines ->
                 for (line in lines) {
@@ -28,7 +27,7 @@ internal class Diagnostics(private val rpc: (JSONObject) -> Any) {
                         result.put("fault", "vcpu-error").put("evidence", line.take(320))
                     } else if ("Network setup failed" in line || "Disk in use:" in line ||
                         "EADDRINUSE" in line || "ENOENT" in line) {
-                        result.put("resourceError", line.take(320))
+                        if (!result.has("resourceError") || "/data/" in line) result.put("resourceError", line.take(320))
                     }
                 }
             }

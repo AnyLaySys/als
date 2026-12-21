@@ -86,6 +86,7 @@ static int log_open_locked(void) {
     do {
         log_fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
     } while (log_fd < 0 && errno == EINTR);
+    if (log_fd >= 0 && geteuid() == 0) fchown(log_fd, getuid(), getgid());
     return log_fd < 0 ? -1 : 0;
 }
 
@@ -120,7 +121,7 @@ static int append_record(struct iovec *buffers, int count) {
     int result = log_open_locked();
     struct stat st;
     const char *path = getenv("ALS_PRIVATE_LOG");
-    if (!result && strstr(path, "/runs/") && !fstat(log_fd, &st) &&
+    if (!result && !fstat(log_fd, &st) &&
         st.st_size && st.st_size + size > 16u * 1024 * 1024) {
         char previous[PATH_MAX];
         if (snprintf(previous, sizeof(previous), "%s.1", path) < (int)sizeof(previous)
@@ -140,16 +141,6 @@ static int append_record(struct iovec *buffers, int count) {
     }
     pthread_mutex_unlock(&log_mutex);
     return result;
-}
-
-JNIEXPORT jboolean JNICALL
-Java_sui_k_als_Log_appendNative(JNIEnv *env, jobject self, jbyteArray data) {
-    jbyte *bytes = (*env)->GetByteArrayElements(env, data, NULL);
-    if (!bytes) return JNI_FALSE;
-    struct iovec record = {bytes, (size_t)(*env)->GetArrayLength(env, data)};
-    int result = append_record(&record, 1);
-    (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
-    return result == 0;
 }
 
 static char log_priority(int priority) {

@@ -172,7 +172,7 @@ private fun Performance(names:Map<String,String?>,target:String,select:(String)-
 
 
 private val prefix=Regex("""^(\d{10}(?:\.\d+|\d{3})) ([VDIWEF])/([^ :]+)(?: \[[^]]+])?: ?""")
-private data class Event(val time:String,val level:String,val source:String,val message:String){
+private data class Event(val time:String,val level:String,val source:String,val message:String,val ms:Long=0){
     val error get()=level=="E" || level=="F"
     override fun toString()="$time $level/$source $message"
 }
@@ -180,7 +180,7 @@ private fun event(line:String):Event{
     val m=prefix.find(line) ?: return Event("","","",line)
     val (raw,level,source)=m.destructured
     val t=if('.' in raw)(raw.toDouble()*1000).toLong() else raw.toLong()
-    return Event(stamp(t,"HH:mm:ss"),level,source,line.drop(m.value.length))
+    return Event(stamp(t,"HH:mm:ss"),level,source,line.drop(m.value.length),t)
 }
 private fun records(lines:List<String>):List<Event> = buildList {
     var header:Event?=null
@@ -199,8 +199,7 @@ private fun records(lines:List<String>):List<Event> = buildList {
     }
     flush()
 }
-private fun tail(id:String,limit:Int):List<String>{
-    val file=ALSApplication.instance.filesDir.resolve("runs/$id.log")
+private fun tail(file:File,limit:Int):List<String>{
     return java.io.RandomAccessFile(file,"r").use{f->
         val offset=(f.length()-limit).coerceAtLeast(0)
         f.seek(offset)
@@ -210,7 +209,7 @@ private fun tail(id:String,limit:Int):List<String>{
     }
 }
 @Composable
-private fun EventLine(e:Event){
+private fun EventLine(e:Event,wrap:Boolean){
     val c=MaterialTheme.colorScheme
     val tint=when{e.error->c.error;e.level=="W"->Color(0xffdc9048);else->c.primary}
     Column(Modifier.fillMaxWidth().padding(vertical=8.dp)){
@@ -218,13 +217,44 @@ private fun EventLine(e:Event){
             Text(e.level+"  "+e.source,Modifier.weight(1f),fontSize=12.sp,fontWeight=FontWeight.Bold,color=tint)
             Text(e.time,fontFamily=FontFamily.Monospace,fontSize=12.sp,color=c.onSurfaceVariant)
         }
-        Text(e.message,fontFamily=FontFamily.Monospace,fontSize=13.sp,lineHeight=19.sp,color=if(e.error)tint else c.onSurface)
+        Text(e.message,if(wrap)Modifier else Modifier.horizontalScroll(rememberScrollState()),fontFamily=FontFamily.Monospace,fontSize=13.sp,lineHeight=19.sp,color=if(e.error)tint else c.onSurface)
     }
     HorizontalDivider(color=c.outlineVariant)
 }
 
 @Composable
 internal fun Reader(id:String,title:String,close:()->Unit){
+    val log by produceState<RunFiles?>(null,id){
+        value=withContext(Dispatchers.IO){RunFiles.all(ALSApplication.instance.filesDir).find{it.run==id}}
+    }
+    val run=log
+    var file by rememberSaveable(id){mutableStateOf("")}
+    if(file.isEmpty()){
+        androidx.compose.ui.window.Dialog(close,properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
+            val live=VMRuntime.workers.any{it.busy && it.currentLaunch?.runId==id}
+            val files by produceState(emptyList<Pair<File,Long>>(),run,live){
+                do{
+                    value=withContext(Dispatchers.IO){run?.channels().orEmpty().map{it to (it.length()+File(it.path+".1").length())}}
+                    if(live)delay(2000)
+                }while(live && isActive)
+            }
+            val meta=remember(run,live){run?.metadata()}
+            ALSScaffold(title,if(live)"运行中" else meta?.optString("result").orEmpty().ifBlank{"启动记录"},close){p->
+                LazyColumn(Modifier.padding(p),contentPadding=PaddingValues(18.dp)){
+                    item{Head("日志文件",meta?.optLong("started")?.takeIf{it>0}?.let{stamp(it,"yyyy/MM/dd  HH:mm:ss")}.orEmpty()+"   ·   "+id.take(8))}
+                    items(files){(f,size)->
+                        Panel{Entry(R.drawable.logs_vm,RunFiles.labels[f.nameWithoutExtension] ?: "旧版日志",f.name+"    "+bytes(size)){file=f.name}}
+                    }
+                    if(files.size>1)item{TextButton({file="*"}){Text("合并时间线")}}
+                    if(run!=null && !run.legacy)item{TextButton({file="run.json"}){Text("启动详情与实际参数")}}
+                }
+            }
+        }
+        return
+    }
+    if(run==null)return
+    val back:()->Unit={file=""}
+    var wrap by rememberSaveable{mutableStateOf(true)}
     var query by rememberSaveable{mutableStateOf("")}
     var level by rememberSaveable{mutableIntStateOf(0)}
     var follow by rememberSaveable{mutableStateOf(VMRuntime.workers.any{it.busy && it.currentLaunch?.runId==id})}
@@ -233,32 +263,67 @@ internal fun Reader(id:String,title:String,close:()->Unit){
     val data by produceState(listOf<Event>(),id,refresh,follow){
         do{
             if(activity.lifecycle.currentState==androidx.lifecycle.Lifecycle.State.RESUMED)
-                value=withContext(Dispatchers.IO){runCatching{records(tail(id,524288))}.getOrElse{listOf(Event("","E","ALS",it.toString()))}}
+                value=withContext(Dispatchers.IO){runCatching{when(file){
+                    "run.json"->listOf(Event("","","",run.meta.readText()))
+                    else->run.parts().filter{file=="*" || it.name.removeSuffix(".1")==file}.flatMap{part->
+                        records(tail(part,524288)).map{if(file=="*")it.copy(source=part.nameWithoutExtension+" · "+it.source) else it}
+                    }.sortedBy{it.ms}
+                }}.getOrElse{listOf(Event("","E","ALS",it.toString()))}}
             if(follow)delay(1800)
         }while(follow && isActive)
     }
-    val lines=remember(data,query,level){data.filter{(level==0 || eLevel(it,level)) && (query.isEmpty() || it.toString().contains(query,true))}}
+    var from by rememberSaveable{mutableStateOf("")}
+    var until by rememberSaveable{mutableStateOf("")}
+    var ranges by rememberSaveable{mutableStateOf(false)}
+    var cleared by remember{mutableLongStateOf(0L)}
+    var saved by remember{mutableStateOf("")}
+    val lines=remember(data,query,level,from,until,cleared){data.filter{
+        (cleared==0L || it.ms>cleared) && (from.isEmpty() || it.time>=from) &&
+        (until.isEmpty() || it.time.take(until.length)<=until) && (level==0 || eLevel(it,level)) && (query.isEmpty() || it.toString().contains(query,true))}}
     val state=rememberLazyListState()
     LaunchedEffect(query,level){state.scrollToItem(0)}
     val scope=rememberCoroutineScope()
     LaunchedEffect(lines,follow){if(follow && lines.isNotEmpty())state.scrollToItem(lines.lastIndex) }
-    androidx.compose.ui.window.Dialog(close,properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
-        ALSScaffold(title,"最近 512 KiB  ·  "+lines.size+" 条",close,actions={
+    androidx.compose.ui.window.Dialog(back,properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
+        ALSScaffold(if(file=="*")"合并时间线" else file,"每段末尾 512 KiB  ·  "+lines.size+" 条",back,actions={
             TextButton({follow=!follow}){Text(if(follow)"暂停" else "跟随")}
             IconButton({refresh++}){Icon(painterResource(R.drawable.refresh_vm),"刷新")}
         }){p->
             Column(Modifier.padding(p).padding(horizontal=16.dp).fillMaxSize()){
                 ALSTextField("搜索内容或来源",query){query=it;follow=false}
                 Spacer(Modifier.height(10.dp))
-                Strip(listOf("全部","警告","错误","启动"),level){level=it;follow=false}
+                Strip(listOf("全部","警告","错误"),level){level=it;follow=false}
+                Row(Modifier.horizontalScroll(rememberScrollState())){
+                    TextButton({ranges=!ranges}){Text(if(from+until=="")"时间范围" else "$from – $until")}
+                    TextButton({cleared=if(cleared==0L) System.currentTimeMillis() else 0L}){Text(if(cleared==0L)"清屏" else "恢复显示")}
+                    TextButton(enabled=lines.isNotEmpty(),onClick={
+                        scope.launch{
+                            saved=withContext(Dispatchers.IO){
+                                runCatching{
+                                    val dst="$alsDir/backups/diagnostics/$id-filter-${System.currentTimeMillis()}.log"
+                                    val proc=ProcessBuilder(su,"-c","umask 077; mkdir -p $alsDir/backups/diagnostics && cat > "+quote(dst)).start()
+                                    proc.outputStream.bufferedWriter().use{out->lines.forEach{out.appendLine(it.toString())}}
+                                    check(proc.waitFor()==0)
+                                    dst
+                                }.getOrElse{it.message.orEmpty()}
+                            }
+                        }
+                    }){Text("保存筛选原文")}
+                }
+                if(saved.isNotBlank())SelectionContainer{Caption(saved)}
+                if(ranges)Row{
+                    Box(Modifier.weight(1f)){ALSTextField("从 HH:mm:ss",from){from=it;follow=false}}
+                    Box(Modifier.weight(1f)){ALSTextField("至 HH:mm:ss",until){until=it;follow=false}}
+                }
                 val first=lines.indexOfFirst{it.error}
                 Row(verticalAlignment=Alignment.CenterVertically){
                     if(first>=0)TextButton({follow=false;scope.launch{state.scrollToItem(first)}}){Text("首个错误")}
                     Spacer(Modifier.weight(1f))
+                    TextButton({wrap=!wrap}){Text(if(wrap)"不换行" else "换行")}
                     val clipboard=LocalClipboardManager.current
                     TextButton({clipboard.setText(androidx.compose.ui.text.AnnotatedString(lines.joinToString("\n").take(200000)))}){Text(if(lines.sumOf{it.toString().length+1}>200001)"复制前 20 万字" else "复制筛选结果")}
                 }
-                SelectionContainer{ LazyColumn(state=state){items(lines){EventLine(it)}} }
+                SelectionContainer{ LazyColumn(state=state){items(lines){EventLine(it,wrap)}} }
             }
         }
     }
@@ -266,8 +331,8 @@ internal fun Reader(id:String,title:String,close:()->Unit){
 private fun eLevel(e:Event,i:Int)=when(i){1->e.level=="W";2->e.error;else->e.source in listOf("VM","ALS","GZVM-module","QEMU-GZVM")}
 @Composable
 private fun Feed(section:Int,names:Map<String,String?>,reload:Int,exec:(Array<String>)->Unit){
-    val tasks=section==1
-    val events=section==2
+    val tasks=section==2
+
     var error by remember{mutableStateOf("")}
     val activity=LocalContext.current as androidx.activity.ComponentActivity
     val rows by produceState<List<JSONObject>?>(null,reload){
@@ -275,7 +340,7 @@ private fun Feed(section:Int,names:Map<String,String?>,reload:Int,exec:(Array<St
             if(activity.lifecycle.currentState==androidx.lifecycle.Lifecycle.State.RESUMED){
                 val result=withContext(Dispatchers.IO){runCatching{
                     JSONArray(tool(if(tasks)"tasks" else "logs","list")).rows()
-                        .sortedWith(compareByDescending<JSONObject>{!events && it.optBoolean("pinned")}.thenByDescending{it.optLong(if(tasks)"updated" else "modifiedMs")})
+                        .sortedWith(compareByDescending<JSONObject>{it.optBoolean("pinned")}.thenByDescending{it.optLong(if(tasks)"updated" else "modifiedMs")})
                 }}
                 error=result.exceptionOrNull()?.message.orEmpty()
                 value=result.getOrNull()
@@ -288,19 +353,40 @@ private fun Feed(section:Int,names:Map<String,String?>,reload:Int,exec:(Array<St
     val list=rows
     if(list==null){LinearProgressIndicator(Modifier.fillMaxWidth());return}
     var selected by rememberSaveable{mutableStateOf("")}
-    var filter by rememberSaveable{mutableStateOf("")}
-    var pinned by rememberSaveable{mutableStateOf(false)}
-    fun title(r:JSONObject)=names[r.optString("id")] ?: "历史运行 · "+r.optString("run").take(7)
-    if(!tasks){
-        Row(verticalAlignment=Alignment.CenterVertically){
-            Box(Modifier.weight(1f)){ALSTextField("筛选实例、日期或运行 ID",filter){filter=it}}
-            if(!events)TextButton({pinned=!pinned}){Text(if(pinned)"★ 已置顶" else "☆ 置顶")}
+    var owner by rememberSaveable{mutableStateOf("")}
+    fun title(r:JSONObject)=r.optString("name").ifBlank{names[r.optString("id")] ?: "历史虚拟机 · "+r.optString("id").take(7)}
+    if(!tasks && owner.isEmpty() && list.isNotEmpty()){
+        val groups=list.groupBy{it.optString("id","legacy")}
+        LazyColumn(Modifier.fillMaxSize()){
+            items(groups.keys.toList()){id->
+                val runs=groups.getValue(id)
+                val last=runs.maxBy{it.optLong("modifiedMs")}
+                Panel{
+                    Entry(R.drawable.logs_vm,names[id] ?: title(last),"${runs.size} 次启动    "+stamp(last.optLong("modifiedMs"))+"    "+bytes(runs.sumOf{it.optLong("bytes")})){owner=id}
+                }
+            }
         }
-        Spacer(Modifier.height(12.dp))
-        list.find{it.optString("run")==selected}?.let{Reader(selected,title(it)){selected=""}}
+        return
     }
-    val shown=list.filter{tasks || ((!pinned || it.optBoolean("pinned")) && (title(it)+stamp(it.optLong("modifiedMs"))+it.optString("run")).contains(filter,true))}
-    if(shown.isEmpty())Blank(if(tasks)R.drawable.controls else R.drawable.logs_vm,if(tasks)"暂无任务" else "暂无记录",if(tasks)"备份、恢复和磁盘任务会显示在这里" else "可更改筛选条件或启动虚拟机")
+    val shown=list.filter{tasks || it.optString("id","legacy")==owner}
+    var batch by remember{mutableStateOf(false)}
+    var picked by remember{mutableStateOf(setOf<String>())}
+    if(!tasks && owner.isNotEmpty()){
+        BackHandler{if(batch){batch=false;picked=emptySet()}else owner=""}
+        if(batch){
+            Row{
+                TextButton({batch=false;picked=emptySet()}){Text("取消")}
+                TextButton({picked=shown.filterNot{it.optBoolean("active") || it.optBoolean("pinned")}.map{it.getString("run")}.toSet()}){Text("全选可删")}
+                TextButton(enabled=picked.isNotEmpty(),onClick={exec(arrayOf("logs","delete",*picked.toTypedArray()));batch=false;picked=emptySet()}){Text("删除 ${picked.size} 项")}
+            }
+        }else Row(verticalAlignment=Alignment.CenterVertically){
+            TextButton({batch=true}){Text("批量")}
+
+        TextButton({owner=""}){Text("‹  全部虚拟机   /   "+(names[owner] ?: shown.firstOrNull()?.let{title(it)}.orEmpty()))}
+        }
+        shown.find{it.optString("run")==selected}?.let{Reader(selected,title(it)){selected=""}}
+    }
+    if(shown.isEmpty())Blank(if(tasks)R.drawable.controls else R.drawable.logs_vm,if(tasks)"暂无任务" else "暂无记录",if(tasks)"备份、恢复和磁盘任务会显示在这里" else "启动虚拟机后，日志会按次保存在这里")
     LazyColumn(Modifier.fillMaxSize()){
         items(shown,key={it.getString(if(tasks)"id" else "run")}){r->
             if(tasks){
@@ -310,7 +396,23 @@ private fun Feed(section:Int,names:Map<String,String?>,reload:Int,exec:(Array<St
                 val status=mapOf("running" to "进行中","failed" to "失败","queued" to "等待中","succeeded" to "完成","interrupted" to "已中断")[state] ?: state
                 var open by remember{mutableStateOf(false)}
                 Panel{
-                    Entry(R.drawable.storage,"$label   ·   $status",stamp(r.optLong("updated"))+"    "+r.optString("phase")){open=!open}
+                    val op=cmd.optString(1)
+                    val name=if(cmd.optString(0)=="disk")mapOf("check" to "检查磁盘","convert" to "转换磁盘","grow" to "扩容","clone" to "克隆","branch" to "创建差分盘","create" to "创建磁盘","flatten" to "合并差分盘")[op] ?: op else label
+                    val target=cmd.optString(2)
+                    Entry(R.drawable.storage,"$name   ·   $status",stamp(r.optLong("updated"))+"    "+File(target).name){open=!open}
+                    if(state=="succeeded"){
+                        val raw=r.optString("result")
+                        val summary=when{
+                            op=="check"->runCatching{
+                                val data=JSONObject(raw)
+                                "损坏 ${data.optInt("corruptions")}   ·   泄漏 ${data.optInt("leaks")}   ·   检查错误 ${data.optInt("check-errors")}"
+                            }.getOrDefault("检查完成")
+                            raw.startsWith("/")->raw
+                            cmd.optString(0)=="restore"->"已恢复 "+(names[raw] ?: raw)
+                            else->"点击查看原始输出"
+                        }
+                        Caption(summary)
+                    }
                     if(state=="running")if(r.isNull("percent"))LinearProgressIndicator(Modifier.fillMaxWidth()) else LinearProgressIndicator({r.optInt("percent")/100f},Modifier.fillMaxWidth())
                     if(r.has("error"))Text(r.getString("error"),color=MaterialTheme.colorScheme.error)
                     if(open)SelectionContainer{Text(cmd.join("  ")+"\n"+r.optString("result"),fontSize=13.sp)}
@@ -320,35 +422,33 @@ private fun Feed(section:Int,names:Map<String,String?>,reload:Int,exec:(Array<St
                 val pin=r.optBoolean("pinned")
                 val live=r.optBoolean("active")
                 val time=r.getLong("modifiedMs")
+                var note by remember(r){mutableStateOf(r.optString("note"))}
                 var more by rememberSaveable{mutableStateOf(false)}
-                val recent by produceState(listOf<Event>(),time){
-                    value=withContext(Dispatchers.IO){runCatching{records(tail(id,65536)).filter{it.error || it.level=="W" || it.source=="VM"}.takeLast(4).reversed()}.getOrDefault(emptyList())}
-                }
                 Panel{
                     Row(verticalAlignment=Alignment.CenterVertically){
-                        Box(Modifier.weight(1f)){Entry(if(events)R.drawable.pulse else R.drawable.logs_vm,(if(pin)"★ " else "")+title(r),stamp(time)+"    "+if(live)"运行中" else bytes(r.optLong("bytes"))){selected=id}}
-                        if(!events)IconButton({more=!more}){Icon(painterResource(R.drawable.more_vm),"日志操作")}
-                    }
-                    if(events){
-                        if(recent.isEmpty())Caption("末尾 64 KiB 暂无阶段或异常记录")
-                        recent.forEach{e->Box(Modifier.clickable{selected=id}){EventLine(e.copy(message=e.message.take(200)))}}
-                    }else if(!live && recent.isNotEmpty()){
-                        val err=recent.firstOrNull{it.error}
-                        val label=when{
-                            err!=null -> err.message.lines().take(2).joinToString(" · ")
-                            recent.any{"QEMU returned 0" in it.message} -> "正常退出"
-                            else -> recent.first().message.substringBefore("run=").ifEmpty{"已记录"}
+                        val result=when{
+                            live->"运行中"
+                            r.optString("state")=="stopped"->"已关机"
+                            r.optString("state")=="failed"->"异常退出"
+                            r.optString("state")=="restart"->"重启"
+                            r.optString("state")=="starting"->"未记录退出"
+                            else->"旧版"
                         }
-                        Text(label,Modifier.padding(bottom=10.dp).clickable{selected=id},fontSize=13.sp,maxLines=2,overflow=TextOverflow.Ellipsis,
-                            color=if(err==null)MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error)
+                        Box(Modifier.weight(1f)){Entry(R.drawable.logs_vm,(if(pin)"★ " else "")+stamp(time,"MM/dd  HH:mm:ss"),result+"    "+r.getJSONArray("files").length()+" 个文件    "+bytes(r.optLong("bytes"))){selected=id}}
+                        if(batch){if(!live && !pin)Checkbox(id in picked,{picked=if(it)picked+id else picked-id})}else IconButton({more=!more}){Icon(painterResource(R.drawable.more_vm),"日志操作")}
                     }
+                    if(!more && note.isNotBlank())Caption(note)
                     if(more){
+                        Row(verticalAlignment=Alignment.CenterVertically){
+                            Box(Modifier.weight(1f)){ALSTextField("备注",note){note=it.take(200)}}
+                            TextButton({more=false;exec(arrayOf("logs","note",id,note))}){Text("保存")}
+                        }
                         Caption("运行 ID   "+id.take(8))
                         Row(Modifier.horizontalScroll(rememberScrollState())){
                             fun op(k:String){
                                 more=false
                                 exec(when(k){
-                                    "save","export"->arrayOf("logs",k,id,"$alsDir/backups/$id-$k-"+System.currentTimeMillis()+".log")
+                                    "save","export"->arrayOf("logs",k,id,"$alsDir/backups/diagnostics/$id-$k-"+System.currentTimeMillis()+".log")
                                     "diagnose"->arrayOf("diagnose","history",id)
                                     else->arrayOf("logs",k,id)
                                 })
@@ -372,7 +472,7 @@ internal fun Monitor(names:Map<String,String?>,target:String,select:(String)->Un
         Head("监控","$count 台运行中   /   2 个实例槽"){
             if(section!=0)IconButton(refresh){Icon(painterResource(R.drawable.refresh_vm),"刷新")}
         }
-        Strip(listOf("性能","任务","事件","日志"),section,setSection)
+        Strip(listOf("性能","日志","任务"),section,setSection)
         key(section,count){
             if(section==0)Performance(names,target,select,exec)
             else Feed(section,names,reload,exec)

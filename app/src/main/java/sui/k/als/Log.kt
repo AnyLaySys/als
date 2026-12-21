@@ -7,32 +7,26 @@ import java.io.*
 internal object Log {
     private lateinit var path: String
     private val lock = Any()
-    private lateinit var pending: File
-    private external fun appendNative(data: ByteArray): Boolean
-    @Volatile private var nativeReady = false
+    private var folder: File? = null
     private var installed = false
 
-    fun install(context: Context, run: java.util.UUID? = null) {
+    fun install(context: Context, run: RunFiles? = null) {
         synchronized(lock) {
             if (installed) {
                 return
             }
-            path = File(context.filesDir, if (run == null) "als.log" else "runs/$run.log").path
+            folder = run?.base
+            path = (folder?.resolve("qemu.log") ?: context.filesDir.resolve("native.log")).path
             android.system.Os.setenv("ALS_PRIVATE_LOG", path, true)
-            pending = File(context.filesDir, "als.${Process.myPid()}.log.pending")
-            if (run == null) {
-                runCatching { File(path).delete() }
-            }
-            pending.delete()
             installed = true
             val previous = Thread.getDefaultUncaughtExceptionHandler()
             Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-                error("ALS", "uncaught exception on ${thread.name}", error)
+                error("Crash", "uncaught exception on ${thread.name}", error)
                 previous?.uncaughtException(thread, error)
             }
             writeLocked(record("I", "ALS", "process started"))
         }
-        runCatching { System.loadLibrary("alg"); nativeReady = true }.onFailure {
+        runCatching { System.loadLibrary("alg") }.onFailure {
             error("ALS", "native log capture could not load", it)
         }
     }
@@ -46,46 +40,32 @@ internal object Log {
         write("E", tag, detail)
     }
 
-    fun flush() {
-        synchronized(lock) {
-            if (installed) {
-                flushPendingLocked()
-            }
-        }
-    }
+    fun flush() = Unit
 
     private fun write(level: String, tag: String, message: String) {
         synchronized(lock) {
-            if (installed) {
-                writeLocked(record(level, tag, message))
-            }
+            if (installed) writeLocked(record(level, tag, message),tag)
         }
     }
 
-    private fun writeLocked(line: String) {
-        if (flushPendingLocked() && append(File(path), line)) {
-            return
+    private fun writeLocked(line: String, tag:String="ALS") {
+        val channel=when(tag){
+            "TCP","Network" -> "network"
+            "Storage" -> "storage"
+            "Display" -> "display"
+            "Audio" -> "audio"
+            "Crash" -> "crash"
+            "Manager" -> "service"
+            "QEMU" -> "qemu"
+            else -> "startup"
         }
-        append(pending, line)
+        val file=folder?.resolve("$channel.log") ?: File(path).resolveSibling(
+            if(channel=="service" || channel=="crash") "$channel.log" else "app.log")
+        runCatching {
+            if(file.length()+line.length*4 > 16L*1024*1024) file.renameTo(File(file.path+".1"))
+            file.appendText(line)
+        }.onFailure { System.err.println(it.message) }
     }
-
-    private fun flushPendingLocked(): Boolean {
-        if (!pending.isFile) {
-            return true
-        }
-        val text = runCatching { pending.readText() }.getOrNull() ?: return false
-        if (!append(File(path), text)) {
-            return false
-        }
-        pending.delete()
-        return true
-    }
-
-    private fun append(file: File, text: String): Boolean = runCatching {
-        if (nativeReady && file.path == path) return appendNative(text.toByteArray())
-        file.parentFile?.mkdirs()
-        FileOutputStream(file, true).bufferedWriter(Charsets.UTF_8).use { it.append(text) }
-    }.isSuccess
 
     private fun record(level: String, tag: String, message: String): String =
         "${System.currentTimeMillis()} $level/$tag [${Thread.currentThread().name}]: $message\n"

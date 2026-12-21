@@ -48,25 +48,25 @@ internal class RunCli(private val rpc: (JSONObject) -> Any) {
         if (args[0] == "stats") return stats(args[1])
         val active = status().getJSONArray("instances")
         val busy = (0 until active.length()).map { active.getJSONObject(it).getString("run") }.toSet()
-        val logs = dir.listFiles().orEmpty().filter { it.extension == "log" }.sortedByDescending { it.lastModified() }
-        fun File.side(ext: String) = dir.resolve("$nameWithoutExtension.$ext")
-        fun File.previous() = dir.resolve("$name.1")
-        fun File.bytes() = length() + previous().length()
-        fun owner(log: File) = log.side("owner").takeIf { it.isFile }?.readText()
-        fun delete(log: File) {
-            check(log.nameWithoutExtension !in busy) { "Run active" }
-            check(!log.side("pin").exists()) { "Unpin first" }
-            if (log.previous().exists()) check(log.previous().delete())
-            check(log.delete())
-            log.side("owner").delete()
+        val logs = RunFiles.all(dir.parentFile!!).sortedByDescending { it.started }
+        fun delete(log: RunFiles) {
+            check(log.run !in busy) { "Run active" }
+            check(!log.pin.exists()) { "Unpin first" }
+            if (log.legacy) {
+                log.parts().forEach { check(it.delete()) }
+                dir.resolve("${log.run}.owner").delete()
+                log.note.delete()
+            } else check(log.base.deleteRecursively())
         }
         if (args[1] == "list") return JSONArray().apply {
             for (log in logs) {
-                val id = owner(log)
+                val id = log.owner
                 if (args.size > 2 && args[2] != id) continue
-                put(JSONObject().put("id", id).put("run", log.nameWithoutExtension)
-                    .put("active", log.nameWithoutExtension in busy).put("bytes", log.bytes())
-                    .put("pinned", log.side("pin").exists()).put("modifiedMs", log.lastModified()))
+                val meta=log.metadata()
+                put(JSONObject().put("note",log.note.takeIf{it.isFile}?.readText()).put("name",meta.optString("name")).put("state",meta.optString("state"))
+                    .put("files",JSONArray(log.channels().map { it.name })).put("id", id).put("run", log.run)
+                    .put("active", log.run in busy).put("bytes", log.bytes())
+                    .put("pinned", log.pin.exists()).put("modifiedMs", log.started))
             }
         }
         if (args[1] == "prune") {
@@ -74,13 +74,13 @@ internal class RunCli(private val rpc: (JSONObject) -> Any) {
             val counts = mutableMapOf<String, Int>()
             val removed = JSONArray()
             for (log in logs) {
-                val id = owner(log) ?: continue
-                if (log.side("pin").exists() || log.nameWithoutExtension in busy) continue
+                val id = log.owner ?: continue
+                if (log.pin.exists() || log.run in busy) continue
                 val count = counts.getOrDefault(id, 0)
-                if (count >= 20 || System.currentTimeMillis() - log.lastModified() > 7L * 86400000 ||
+                if (count >= 20 || System.currentTimeMillis() - log.started > 7L * 86400000 ||
                     bytes + log.bytes() > 256L * 1024 * 1024) {
                     delete(log)
-                    removed.put(log.nameWithoutExtension)
+                    removed.put(log.run)
                 } else {
                     bytes += log.bytes()
                     counts[id] = count + 1
@@ -88,17 +88,23 @@ internal class RunCli(private val rpc: (JSONObject) -> Any) {
             }
             return removed
         }
-        val log = logs.singleOrNull { it.nameWithoutExtension == args[2] } ?: error("Unknown run")
+        val log = logs.singleOrNull { it.run == args[2] } ?: error("Unknown run")
         when (args[1]) {
-            "delete" -> delete(log)
-            "pin" -> log.side("pin").createNewFile()
-            "unpin" -> log.side("pin").delete()
+            "delete" -> args.drop(2).map{key -> logs.single{it.run==key}}.distinctBy{it.run}.forEach{delete(it)}
+            "note" -> log.note.writeText(args[3].take(200))
+            "pin" -> log.pin.createNewFile()
+            "unpin" -> log.pin.delete()
             "save", "export" -> {
                 val output = File(args[3])
+                if(output.parent=="/data/local/als/backups/diagnostics") output.parentFile!!.mkdirs()
+                if(args.size>4) require(log.channels().any{it.name==args[4]})
                 check(output.createNewFile()) { "Destination exists" }
+                android.system.Os.chmod(output.path,384)
                 try {
                     output.bufferedWriter().use { out ->
-                        for (part in listOf(log.previous(), log)) {
+                        for (part in log.parts()) {
+                            if(args.size>4 && part.name.removeSuffix(".1")!=args[4]) continue
+                            if(!log.legacy && args[1]=="save") out.appendLine("--- ${part.name} ---")
                             if (!part.isFile) continue
                             part.forEachLine { line ->
                                 if (args[1] == "save") out.appendLine(line)
@@ -118,7 +124,7 @@ internal class RunCli(private val rpc: (JSONObject) -> Any) {
             }
             else -> error("Unknown log operation")
         }
-        return log.nameWithoutExtension
+        return log.run
     }
 
     private val events = listOf("process started", "Preflight started", "Preflight passed",

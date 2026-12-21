@@ -121,7 +121,7 @@ internal fun Driver(status:String,enabled:Boolean,details:()->Unit,change:(Strin
             }
             TextButton({importing=!importing}){Text(if(importing)"取消导入" else "导入模块文件")}
             if(importing){
-                ALSTextField("模块路径",path,path=true,trailing={ImagePicker(path=path){path=it}},supporting="仅接受与当前版本校验值匹配的 .ko"){path=it}
+                ALSTextField("模块路径",path,path=true,trailing={ImagePicker(path=path,module=true){path=it}},supporting="仅接受与当前版本校验值匹配的 .ko"){path=it}
                 Button({importFile(path)},enabled=path.startsWith("/") && path.endsWith(".ko")){Text("校验并导入")}
             }
         } else Text("关闭全部虚拟机后可切换模块",Modifier.padding(bottom=12.dp))

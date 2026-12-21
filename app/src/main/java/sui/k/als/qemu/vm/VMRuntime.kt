@@ -74,11 +74,7 @@ internal class VMInstance(val slot: Int) {
         pid = 0
         cleanExit = false
         token++
-        value.profileId?.let { id ->
-            val dir = ALSApplication.instance.filesDir.resolve("runs")
-            dir.mkdirs()
-            dir.resolve("${value.runId}.owner").writeText(id)
-        }
+        RunFiles.forVM(value).start(value)
         reachedRunning = false
         launch = value
         if (!preserveSurface) {
@@ -113,6 +109,7 @@ internal class VMInstance(val slot: Int) {
             connection = null
             state = VMRunState.Failed
             failureMessage = "QEMU process could not start"
+            RunFiles.forVM(value).finish(failureMessage!!)
         }
     }
 
@@ -195,6 +192,7 @@ internal class VMInstance(val slot: Int) {
     private fun receiveRunning(value: Long, process: Int) = onMain {
         if (value == token && state == VMRunState.Starting) {
             pid = process
+            launch?.let { vm -> runCatching { RunFiles.forVM(vm).update { put("state","running").put("pid",process) } } }
             reachedRunning = true
             state = VMRunState.Running
         }
@@ -240,7 +238,7 @@ internal class VMInstance(val slot: Int) {
             return@onMain
         }
         if (restart && value != null) {
-            begin(value, true)
+            begin(value.copy(runId = java.util.UUID.randomUUID().toString()), true)
             return@onMain
         }
         if (value != null && runCatching { org.json.JSONObject(value.configuration).optBoolean("network") }.getOrDefault(false)) {
@@ -267,10 +265,7 @@ internal class VMInstance(val slot: Int) {
                 else -> "QEMU process exited unexpectedly"
             }
             runCatching {
-                files.resolve("runs").mkdirs()
-                files.resolve("runs/${vm.runId}.log").appendText(
-                    "${System.currentTimeMillis()} manager vm=${vm.profileId} $result\n"
-                )
+                RunFiles.forVM(vm).finish(result)
             }.onFailure { Log.error("VM", "Cannot record run result", it) }
         }
         if (!restarting) console?.session?.finishIfRunning()

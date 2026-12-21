@@ -43,7 +43,7 @@ internal fun BoxScope.Session(launch:VMLaunch,hidden:Boolean,toggle:()->Unit,con
     val height=with(LocalDensity.current){LocalConfiguration.current.screenHeightDp.dp.toPx()}
     var fraction by rememberSaveable{mutableFloatStateOf(-.18f)}
     BackHandler(expanded){expanded=false;request=""}
-    if(log)Reader(launch.runId,name){log=false}
+    if(log)Reader(VMRuntime.selected.currentLaunch?.runId ?: launch.runId,name){log=false}
     if(!expanded){
         Box(Modifier.align(if(side)Alignment.CenterStart else Alignment.CenterEnd)
             .offset{IntOffset(0,(height*fraction).toInt())}

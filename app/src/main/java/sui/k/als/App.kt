@@ -60,8 +60,6 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
     }
     val scope= rememberCoroutineScope()
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    var query by rememberSaveable { mutableStateOf("") }
-    var onlyLive by rememberSaveable { mutableStateOf(false) }
     var creating by rememberSaveable { mutableStateOf(false) }
     var monitorSection by rememberSaveable{mutableIntStateOf(0)}
     var monitorId by rememberSaveable {mutableStateOf("auto")}
@@ -104,7 +102,7 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
             } }
             states.SaveableStateProvider(tab) {
                 if(tab==3)Monitor(machines.associate {it.first.id to it.second?.name},monitorId,{monitorId=it},monitorSection,{monitorSection=it},reload,{reload++}){args->
-                    if(args[1]=="delete")confirm="删除这份运行日志？" to {inspect(*args)} else inspect(*args)
+                    if(args[1]=="delete")confirm="删除所选的 ${args.size-2} 份运行日志？" to {inspect(*args)} else inspect(*args)
                 } else LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(18.dp,16.dp,18.dp,28.dp)){
                     if(tab==0 || tab==4)item {
                         Row(verticalAlignment=Alignment.CenterVertically) {
@@ -121,21 +119,8 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
                             item {
                                 if(backends.isEmpty()) TextButton({scope.launch { runCatching { detect() }.onFailure { result=it.toString() } }}){Text("未检测到设备 · 重试")}
                                 if("gunyah" in backends && !gz) Button(onQemuGunyah){ Text("打开虚拟机设置") }
-                                if(gz) {
-                                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                                        OutlinedTextField(query,{query=it},Modifier.weight(1f),singleLine=true,
-                                            leadingIcon={Icon(painterResource(R.drawable.find_vm),null)},colors=OutlinedTextFieldDefaults.colors(unfocusedBorderColor=androidx.compose.ui.graphics.Color.Transparent,unfocusedContainerColor=MaterialTheme.colorScheme.surfaceContainerLow),placeholder={Text("搜索名称或镜像",style=MaterialTheme.typography.bodyMedium)},shape=RoundedCornerShape(14.dp))
-                                        FilterChip(onlyLive,{onlyLive=!onlyLive},{Text("运行中  $live")})
-                                    }
-                                    Spacer(Modifier.height(14.dp))
-                                }
                             }
-                            val filtered=machines.filter { (p,c) ->
-                                (!onlyLive || VMRuntime.find(p.id)?.busy==true) && (query.isBlank() || c!=null &&
-                                    (listOf(c.name)+c.diskPaths+c.isoPaths).any { it.contains(query,true) })
-                            }
-                            if(gz && filtered.isEmpty()) item { Text("没有符合条件的虚拟机") }
-                            if(gz) items(filtered,key={it.first.id}) { (p,c) ->
+                            if(gz) items(machines,key={it.first.id}) { (p,c) ->
                                 val w=VMRuntime.find(p.id)
                                 val running=w?.busy==true
                                 var menu by remember { mutableStateOf(false) }

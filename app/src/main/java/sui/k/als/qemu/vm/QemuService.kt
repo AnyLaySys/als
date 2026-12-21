@@ -79,7 +79,7 @@ open class QemuService : Service() {
                     }
                 }
             }
-            update?.let { AGL.setSurface(it.surface, it.refreshRate) }
+            update?.let { AGL.setSurface(it.surface, it.refreshRate); Log.info("Display","surface=${it.surface != null} refresh=${it.refreshRate}") }
             startWhenReady()
         }
 
@@ -159,7 +159,9 @@ open class QemuService : Service() {
         var dtb: java.io.File? = null
         try {
             val run = java.util.UUID.fromString(org.json.JSONObject(value.configuration).getString("_run"))
-            Log.install(this, run)
+            val profile = org.json.JSONObject(value.configuration).optString("_profile","local")
+            val journal = RunFiles(filesDir.resolve("logs/$profile/$run"))
+            Log.install(this, journal)
             Log.info("VM", "run=$run backend=${value.backend}")
             VMNative.load(value.backend)
             var prepared = value.backend.prepare(value.configuration)
@@ -167,7 +169,7 @@ open class QemuService : Service() {
                 loaded = true
                 if (stopping || finished) null else SurfaceState(surface, refreshRate)
             }
-            initialSurface?.let { AGL.setSurface(it.surface, it.refreshRate) }
+            initialSurface?.let { AGL.setSurface(it.surface, it.refreshRate); Log.info("Display","surface=${it.surface != null} refresh=${it.refreshRate}") }
             if (!stopped()) {
                 if (prepared.capture) {
                     audioInput = runCatching {
@@ -177,10 +179,15 @@ open class QemuService : Service() {
                         }
                         VMAudioInput.open()
                     }.onFailure {
-                        Log.error("VM", "Microphone unavailable, using playback only", it)
+                        Log.error("Audio", "Microphone unavailable, using playback only", it)
                         prepared = value.backend.prepare(value.configuration, allowCapture = false)
                     }.getOrNull()
                 }
+                if ("-audiodev" in prepared.args) Log.info("Audio","AAudio output requested, capture=${audioInput!=null}")
+                val trace = prepared.args.indexOf("-D")
+                if (trace>=0 && prepared.args[trace+1].startsWith(cacheDir.path+"/gzvm-trace-"))
+                    prepared.args[trace+1]=journal.base.resolve("trace.log").path
+                journal.update { put("args", org.json.JSONArray(prepared.args.toList())) }
                 Log.info("VM", "Preflight started")
                 prepared.preflight()
                 if (value.backend == VMBackend.Gzvm) {
@@ -212,6 +219,7 @@ open class QemuService : Service() {
                     usbKeyboard = "-usb" in prepared.args
                     nativeRunning = true
                 }
+                Log.info("VM","Starting QEMU")
                 replyRunning()
                 status = VMNative.run(value.workDir, prepared.args, audioInput?.readFd ?: -1)
                 if (status == qemuRestartStatus && "-no-reboot" in prepared.args) status = 0
@@ -222,7 +230,7 @@ open class QemuService : Service() {
             synchronized(lock) {
                 nativeRunning = false
             }
-            runCatching { VMNetwork.current.close() }.onFailure { Log.error("VM", "Network cleanup failed", it) }
+            runCatching { VMNetwork.current.close() }.onFailure { Log.error("Network", "Network cleanup failed", it) }
             binder?.interrupt()
             binder?.join()
             runCatching { VMNative.restoreStdio() }
