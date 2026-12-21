@@ -1,0 +1,189 @@
+package sui.k.als
+
+import android.system.Os
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.RandomAccessFile
+import java.util.zip.ZipFile
+
+// Runs in the same root app_process as Cli. Long copies never block the manager.
+internal class DiskCli(private val rpc: (JSONObject) -> Any) {
+    private val locks = mutableMapOf<String, java.nio.channels.FileLock>()
+    private val tmp = File("/data/local/als/tmp/disk-${java.util.UUID.randomUUID()}")
+    private val bundle = File(tmp, "qemu-gzvm")
+
+    private fun command(vararg args: String): String {
+        val proc = ProcessBuilder(*args).redirectErrorStream(true).apply {
+            if (args[0].endsWith("/qemu-img")) environment()["LD_LIBRARY_PATH"] = "$bundle/lib"
+        }.start()
+        val output = proc.inputStream.bufferedReader().use { it.readText().trim() }
+        check(proc.waitFor() == 0) { output.ifBlank { "Disk operation failed" } }
+        return output
+    }
+
+    private fun img(vararg args: String) = command("$bundle/qemu-img", *args)
+    private fun checksum(file: File) = command("/system/bin/sha256sum", file.path).substringBefore(' ')
+
+    private fun readLock(file: File) {
+        val st = Os.stat(file.path)
+        val key = "${st.st_dev}-${st.st_ino}"
+        locks.getOrPut(key) {
+            val dir = File("/data/user/0/sui.k.als/no_backup/media-locks")
+            dir.mkdirs()
+            val channel = RandomAccessFile(File(dir, key), "rw").channel
+            checkNotNull(channel.tryLock(0L, Long.MAX_VALUE, true)) { "Disk in use: $file" }
+        }
+    }
+
+    private fun chain(file: File): JSONArray {
+        readLock(file)
+        val info = JSONArray(img("info", "--output=json", "--backing-chain", file.path))
+        for (i in 1 until info.length()) readLock(File(info.getJSONObject(i).getString("filename")))
+        return info
+    }
+
+    private fun output(target: File, write: (File) -> Unit): String {
+        check(!target.exists()) { "Destination exists: $target" }
+        val temp = File(target.parentFile, ".als-${java.util.UUID.randomUUID()}")
+        try {
+            write(temp)
+            Os.link(temp.path, target.path)
+        } finally {
+            temp.delete()
+        }
+        return target.path
+    }
+
+    private fun convert(source: File, dest: File, format: String) {
+        img("convert", "-O", format, source.path, dest.path)
+        img("compare", source.path, dest.path)
+    }
+
+    private fun backup(id: String, dir: File): String {
+        fun query(op: String) = rpc(JSONObject().put("op", op).put("id", id)) as JSONObject
+        check(query("status").getString("state") in listOf("Stopped", "Idle", "Failed")) { "VM active" }
+        val cfg = query("export")
+        val media = JSONArray()
+        check(dir.mkdir()) { "Cannot create new backup: $dir" }
+        try {
+            for (key in listOf("diskPaths", "isoPaths")) {
+                val paths = cfg.getJSONArray(key)
+                for (i in 0 until paths.length()) {
+                    val path = paths.getString(i)
+                    if (path.isBlank()) continue
+                    val source = File(path)
+                    val disk = key == "diskPaths"
+                    val destination = File(dir, if (disk) "disk$i.qcow2" else "cd$i.iso")
+                    val record = JSONObject().put("key", key).put("index", i)
+                    if (disk) {
+                        record.put("chain", chain(source))
+                        convert(source, destination, "qcow2")
+                    } else {
+                        readLock(source)
+                        source.copyTo(destination)
+                    }
+                    media.put(record.put("sha256", checksum(destination)))
+                }
+            }
+            val manifest = JSONObject().put("version", 1).put("config", cfg).put("media", media)
+                .put("firmware", cfg.getString("uefiPath")).put("rom", cfg.getString("efiVirtioRomPath"))
+            File(dir, "manifest.json").writeText(manifest.toString(2))
+        } catch (e: Exception) {
+            dir.deleteRecursively()
+            throw e
+        }
+        return dir.path
+    }
+
+    private fun restore(source: File, dir: File): String {
+        val manifest = JSONObject(File(source, "manifest.json").readText())
+        require(manifest.getInt("version") == 1)
+        val cfg = manifest.getJSONObject("config")
+        val media = manifest.getJSONArray("media")
+        val restored = mutableSetOf<String>()
+        check(dir.mkdir()) { "Cannot create new restore directory: $dir" }
+        try {
+            for (i in 0 until media.length()) {
+                val record = media.getJSONObject(i)
+                val key = record.getString("key")
+                val index = record.getInt("index")
+                require(key == "diskPaths" || key == "isoPaths")
+                require(index in 0 until cfg.getJSONArray(key).length())
+                val name = if (key == "diskPaths") "disk$index.qcow2" else "cd$index.iso"
+                val dest = File(dir, name)
+                File(source, name).copyTo(dest)
+                check(checksum(dest) == record.getString("sha256")) { "Checksum mismatch: $name" }
+                if (key == "diskPaths") {
+                    val info = chain(dest)
+                    check(info.length() == 1 && info.getJSONObject(0).getString("format") == "qcow2")
+                }
+                cfg.getJSONArray(key).put(index, dest.path)
+                restored.add(dest.path)
+            }
+            for (key in listOf("diskPaths", "isoPaths")) {
+                val paths = cfg.getJSONArray(key)
+                for (i in 0 until paths.length()) {
+                    val path = paths.getString(i)
+                    require(path.isBlank() || path in restored) { "Incomplete backup" }
+                }
+            }
+            cfg.put("name", cfg.getString("name") + " (restored)")
+        } catch (e: Exception) {
+            dir.deleteRecursively()
+            throw e
+        }
+        return rpc(JSONObject().put("op", "create").put("config", cfg.toString())).toString()
+    }
+
+    fun execute(args: Array<String>): String {
+        fun path(i: Int) = File(args[i]).absoluteFile
+        val formats = setOf("raw", "qcow", "qcow2", "qed", "parallels", "vdi", "vhdx", "vmdk", "vpc")
+        fun format(i: Int) = args[i].also { require(it in formats) { "Unsupported format" } }
+        check(tmp.mkdirs())
+        try {
+            ZipFile(System.getenv("CLASSPATH")).use { apk ->
+                val archive = File(tmp, "tools.tar")
+                apk.getInputStream(apk.getEntry("assets/disk-tools.tar")).use { input ->
+                    archive.outputStream().use { input.copyTo(it) }
+                }
+                command("/system/bin/tar", "xf", archive.path, "-C", tmp.path)
+            }
+            File(bundle, "qemu-img").setExecutable(true)
+            return when (args[0]) {
+                "backup" -> backup(args[1], path(2))
+                "restore" -> restore(path(1), path(2))
+                else -> when (args[1]) {
+                    "info" -> chain(path(2)).toString()
+                    "check", "map" -> {
+                        chain(path(2))
+                        img(args[1], "--output=json", path(2).path)
+                    }
+                    "create" -> output(path(2)) {
+                        require(args[4].matches(Regex("[1-9][0-9]*[KMGT]?")))
+                        img("create", "-f", format(3), it.path, args[4])
+                    }
+                    "branch" -> output(path(3)) {
+                        val fmt = chain(path(2)).getJSONObject(0).getString("format")
+                        img("create", "-f", "qcow2", "-F", fmt, "-b", path(2).canonicalPath, it.path)
+                    }
+                    "clone", "convert", "flatten" -> output(path(3)) {
+                        val info = chain(path(2))
+                        val fmt = when (args[1]) {
+                            "clone" -> info.getJSONObject(0).getString("format")
+                            "convert" -> format(4)
+                            else -> "qcow2"
+                        }
+                        require(fmt in formats)
+                        convert(path(2), it, fmt)
+                    }
+                    "merge" -> error("In-place merge disabled. Use disk flatten SOURCE NEW.qcow2")
+                    else -> error("Unknown disk operation")
+                }
+            }
+        } finally {
+            locks.values.forEach { it.channel().close() }
+            tmp.deleteRecursively()
+        }
+    }
+}

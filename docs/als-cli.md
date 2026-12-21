@@ -41,3 +41,31 @@ The manager writes application diagnostics to files/als.log. Worker logs live un
 Two Android workers are available. Start one profile, then start a second one. Use `als status ID` for an individual worker. The top-level fields in `als status` follow the selected display, and its `instances` array lists all active workers. A background CLI start leaves a running display selected. Switch the display and input together with `als attach ID`. Shutdown, restart and force-stop target the supplied ID even when a different guest is displayed.
 
 Workers have independent QMP sockets, serial consoles, logs, TAP interfaces and routing tables. The manager rejects a third concurrent launch. A second writer or a reader competing with a writer fails during preflight, including when a hard link names the same disk. A read-only ISO can be shared. Check the individual status after starting to catch preflight errors.
+
+### Offline disk operations
+
+Use absolute paths. A destination must be new. The CLI extracts the installed APK's verified disk tools into a temporary directory under /data/local/als/tmp. All formats below are local images.
+
+```sh
+d=/data/local/als/images
+als disk create "$d/data.qcow2" qcow2 4G
+als disk info "$d/data.qcow2"
+als disk check "$d/data.qcow2"
+als disk map "$d/data.qcow2"
+als disk branch "$d/data.qcow2" "$d/test.qcow2"
+als disk clone "$d/test.qcow2" "$d/copy.qcow2"
+als disk convert "$d/test.qcow2" "$d/copy.img" raw
+als disk flatten "$d/test.qcow2" "$d/independent.qcow2"
+```
+
+Use the matching extension for the output format. Clone preserves the detected format. Flatten merges the chain into an independent QCOW2 and compares guest-visible bytes before publishing it. In-place merge is disabled to preserve sibling branches. The diskPaths array in an exported configuration specifies attachment order. Edit it offline and apply with `als update ID FILE`. Use `als args ID` to inspect dr0 and subsequent devices.
+
+### Backup and restore
+
+```sh
+als backup "$id" /data/local/als/backups/demo
+newid=$(als restore /data/local/als/backups/demo /data/local/als/images/restored-demo)
+als show "$newid"
+```
+
+Back up powered-off profiles only. The manifest records the source configuration, chain information, firmware and ROM references and SHA-256 checksums. Disk contents are flattened. Referenced ISO files are copied. Firmware and ROM remain external dependencies. There is no separate writable UEFI variable store in this launch mode. CPU state, RAM and snapshot history are excluded. Restore only trusted local backups, using a fresh directory. Check available space before copying.

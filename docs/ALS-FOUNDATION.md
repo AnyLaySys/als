@@ -118,3 +118,9 @@ PLC110 原厂模块，QEMU 42fa1ae88，正式版 product23 SHA-256 77a897ab4f571
 
 - 两个独立 QMP、日志和 DHCP 进程。硬链接再次打开 Ubuntu 可写盘被拒，1061479b 单独记录 Disk in use。Alpine 到 Ubuntu 的两包均命中 DROP。Ubuntu 关机期间 Alpine 360/360，PID 未变，关机后经 NAT 到上行网关 3/3。Alpine poweroff 后无 TAP、QMP、DHCP、转发规则残留，ip_forward 恢复 0，模块引用 0。QCOW2 检查无错，原盘 inode、块数、大小、mtime 未变。
 - 证据 outputs/als23-pair.tar、als23-{dhcp,ubuntu,isolation,back,touch,remain}.png。product22 对照见 als22-pair.tar。上限两个 GZVM 实例，未验跨后端并发。DHCP 依赖系统 dnsmasq。此处锁覆盖直接引用的介质，差分链管理归第 6 项。
+
+## 6 · 离线磁盘与恢复 E · 核心路径已验证
+
+PLC110 原厂模块，QEMU 42fa1ae88，product24 正式版 SHA-256 9df409bdbb5a2c2e549369d6e07a0110d92c022f87fc6c81d1253239adc601ce。scripts/check-als-storage.sh 在手机自带 root app_process 执行安装包内的磁盘工具。Alpine 3.25.1 混合 ISO 转 QCOW2，另建 64 MiB 数据盘。建立同级 left/right 分支，查询链和 map，克隆与独立化逐字节 compare。拒绝覆盖父盘和原地合并。先后调整 dr0/dr1 顺序，备份 left 与数据盘后移走原底盘，从新目录恢复为新配置。无光盘启动 d8cea613，Alpine 登录后看到 vda 和 vdb，运行中备份及克隆分别被 VM active 与 Disk in use 拦截。poweroff 返回 Stopped，恢复盘 check-errors 为 0，原盘和右分支摘要均未变。见 outputs/als24-storage.tar、als24-restored.png。
+
+只提供输出到新盘的合并。备份保留链清单和当前内容，固件及 ROM 为外部依赖。未验超大 Ubuntu 全量副本、原地修改与快照历史恢复。现有手机可用约 11 GiB，小于 Ubuntu 原盘实际占用。

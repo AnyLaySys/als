@@ -13,7 +13,13 @@ object Cli {
         try {
             val op = args.firstOrNull() ?: "help"
             if (op == "help") {
+                println("als disk create PATH FORMAT SIZE | info/check/map PATH | branch/clone/flatten SOURCE DEST | convert SOURCE DEST FORMAT")
+                println("als backup ID NEW_DIR | restore BACKUP NEW_DIR")
                 println("als list|status [ID]|create FILE|import FILE|show ID|export ID|args ID|update ID FILE|delete ID|start ID|attach ID|shutdown ID|restart ID [--hard]|force-stop ID")
+                return
+            }
+            if (op in listOf("disk", "backup", "restore")) {
+                println(DiskCli(::rpc).execute(args))
                 return
             }
             val req = JSONObject().put("op", op).put("id", args.getOrNull(1))
