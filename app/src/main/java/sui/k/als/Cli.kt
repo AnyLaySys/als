@@ -16,7 +16,7 @@ object Cli {
                 println("als stats ID | logs list [ID] | logs save/export RUN FILE | logs pin/unpin/delete RUN | logs prune")
                 println("als disk create PATH FORMAT SIZE | info/check/map PATH | branch/clone/flatten SOURCE DEST | convert SOURCE DEST FORMAT")
                 println("als backup ID NEW_DIR | restore BACKUP NEW_DIR")
-                println("als list|status [ID]|create FILE|import FILE|show ID|export ID|args ID|update ID FILE|delete ID|start ID|attach ID|shutdown ID|restart ID [--hard]|force-stop ID")
+                println("als list|status [ID]|create FILE|import FILE|show ID|export ID|args ID [--once FILE]|update ID FILE|delete ID|start ID [--once FILE]|attach ID|shutdown ID|restart ID [--hard]|force-stop ID")
                 return
             }
             if (op == "logs" || op == "stats") {
@@ -32,6 +32,12 @@ object Cli {
                 val file = File(args[if (op == "update") 2 else 1])
                 require(file.isFile && file.length() in 1L..65536L) { "Expected a JSON file up to 64 KiB" }
                 req.put("config", file.readText())
+            }
+            if (op in listOf("args", "start") && args.size > 2) {
+                require(args.size == 4 && args[2] == "--once") { "Expected --once FILE" }
+                val patch = File(args[3])
+                require(patch.isFile && patch.length() in 1L..65536L)
+                req.put("once", JSONObject(patch.readText()))
             }
             var result = rpc(req)
             when (op) {

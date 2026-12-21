@@ -75,6 +75,20 @@ class ManagerService : Service() {
         }
         val profile = if (op in listOf("create", "import")) GzvmProfile(UUID.randomUUID().toString())
             else GzvmProfile(id).also { require(it.exists(context)) { "Unknown profile" } }
+        fun launchConfig(): QemuGzvmConfig {
+            val saved = profile.load(context)
+            val patch = request.optJSONObject("once") ?: return saved
+            val merged = JSONObject(saved.toQemuGzvmJson())
+            for (key in patch.keys()) {
+                require(merged.has(key) && key !in listOf("name", "schemaVersion") && !patch.isNull(key)) {
+                    "Invalid launch option: $key"
+                }
+                merged.put(key, patch.get(key))
+            }
+            return parseQemuGzvmConfigJson(merged.toString()).also {
+                require(it.cpuCores > 0 && it.memMiB > 0 && it.validPaths()) { "Invalid launch settings" }
+            }
+        }
         when (op) {
             "create", "import", "update" -> {
                 val cfg = parseQemuGzvmConfigJson(request.getString("config"))
@@ -93,9 +107,9 @@ class ManagerService : Service() {
                 return id
             }
             "show", "export" -> return JSONObject(profile.load(context).toQemuGzvmJson())
-            "args" -> return JSONArray(profile.load(context).toQemuGzvmArgs(withContext(Dispatchers.Main) { VMRuntime.find(id)?.slot ?: 0 }, id).toList())
+            "args" -> return JSONArray(launchConfig().toQemuGzvmArgs(withContext(Dispatchers.Main) { VMRuntime.find(id)?.slot ?: 0 }, id).toList())
             "start" -> return withContext(Dispatchers.Main) {
-                val config = profile.load(context)
+                val config = launchConfig()
                 require(config.validPaths() && (config.disk && config.diskPaths.any(String::isNotBlank) ||
                     config.cdrom && config.isoPaths.any(String::isNotBlank))) { "No boot media" }
                 val launch = config.toVMLaunch().copy(profileId = id)
