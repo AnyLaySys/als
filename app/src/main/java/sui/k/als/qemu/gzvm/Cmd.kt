@@ -93,7 +93,7 @@ fun QemuGzvmConfig.toQemuGzvmArgs(): Array<String> {
             }
         }
         args += listOf("-netdev", "tap,id=net,ifname=tap0,script=no,downscript=no")
-        args += listOf("-device", "virtio-net-pci,netdev=net")
+        args += listOf("-device", "virtio-net-pci,netdev=net,mac=52:54:00:12:34:56")
     }
     if (tablet) {
         args += listOf("-device", "virtio-tablet-pci")

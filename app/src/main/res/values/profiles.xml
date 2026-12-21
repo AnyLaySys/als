@@ -16,4 +16,7 @@
     <string name="vm_discard">放弃更改</string>
     <string name="vm_force">强制停止</string>
     <string name="vm_stop_warning">未保存的数据可能丢失。建议优先在虚拟机内关机。</string>
+    <string name="image_pick">选择</string>
+    <string name="image_empty">未找到匹配的镜像，请检查目录或手动输入路径。</string>
+    <string name="vm_interrupted">虚拟机意外退出</string>
 </resources>

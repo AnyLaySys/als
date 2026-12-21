@@ -16,4 +16,7 @@
     <string name="vm_discard">Discard</string>
     <string name="vm_force">Force stop</string>
     <string name="vm_stop_warning">Unsaved data may be lost. Shut down inside the guest when possible.</string>
+    <string name="image_pick">Browse</string>
+    <string name="image_empty">No matching images found. Check the directory or enter a path manually.</string>
+    <string name="vm_interrupted">Virtual machine exited unexpectedly</string>
 </resources>

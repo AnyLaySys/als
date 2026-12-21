@@ -20,6 +20,8 @@ object VMRuntime {
     private var bound = false
     private var restarting = false
     private var token = 0L
+    var reachedRunning = false
+        private set
     var state by mutableStateOf(VMRunState.Idle)
         private set
     var failureMessage by mutableStateOf<String?>(null)
@@ -37,6 +39,7 @@ object VMRuntime {
 
     private fun begin(value: VMLaunch, preserveSurface: Boolean) {
         token++
+        reachedRunning = false
         launch = value
         if (!preserveSurface) {
             surface = null
@@ -150,6 +153,7 @@ object VMRuntime {
 
     private fun receiveRunning(value: Long) = onMain {
         if (value == token && state == VMRunState.Starting) {
+            reachedRunning = true
             state = VMRunState.Running
         }
     }

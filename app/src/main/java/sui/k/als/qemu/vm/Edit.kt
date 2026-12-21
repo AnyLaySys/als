@@ -144,6 +144,7 @@ internal fun QemuEditor(
                                     path,
                                     Modifier.weight(1f)
                                 ) { onChange(QemuEditorChange.IsoPath(index, it)) }
+                                ImagePicker(iso = true) { onChange(QemuEditorChange.IsoPath(index, it)) }
                                 if (state.isoPaths.size > 1) {
                                     ALSIconAction(
                                         R.drawable.delete, stringResource(R.string.remove_cdrom)
@@ -168,6 +169,7 @@ internal fun QemuEditor(
                                     path,
                                     Modifier.weight(1f)
                                 ) { onChange(QemuEditorChange.DiskPath(index, it)) }
+                                ImagePicker(iso = false) { onChange(QemuEditorChange.DiskPath(index, it)) }
                                 if (state.diskPaths.size > 1) {
                                     ALSIconAction(
                                         R.drawable.delete, stringResource(R.string.remove_disk)
@@ -450,6 +452,16 @@ internal fun <T : QemuEditorState> QemuConfigScreen(
             if (config != saved) leaving = true else onBack()
         }
     }
+    var stopping by remember(started) { mutableStateOf(false) }
+    if (stopping) AlertDialog(onDismissRequest = { stopping = false },
+        title = { Text(stringResource(R.string.vm_force)) },
+        text = { Text(stringResource(R.string.vm_stop_warning)) },
+        confirmButton = { TextButton(onClick = { stopping = false; onStop() }) {
+            Text(stringResource(R.string.vm_force))
+        } },
+        dismissButton = { TextButton(onClick = { stopping = false }) {
+            Text(stringResource(android.R.string.cancel))
+        } })
     BackHandler { leave() }
     if (leaving) AlertDialog(onDismissRequest = { leaving = false },
         title = { Text(stringResource(R.string.vm_unsaved)) },
@@ -469,7 +481,6 @@ internal fun <T : QemuEditorState> QemuConfigScreen(
     ) { granted ->
         if (!granted && config.audioInput) {
             config = applyChange(config, QemuEditorChange.AudioInput(false))
-            if (started) persist()
         }
     }
     QemuEditor(
@@ -481,7 +492,6 @@ internal fun <T : QemuEditorState> QemuConfigScreen(
             config = updated
             if (it is QemuEditorChange.HideKeyboard || it is QemuEditorChange.SoftKeyboard) {
                 onKeyboardSettingsChange(updated.hideKeyboard, updated.softKeyboard)
-                if (started) persist()
             }
             if (it is QemuEditorChange.AudioInput) {
                 if (it.value) {
@@ -495,7 +505,7 @@ internal fun <T : QemuEditorState> QemuConfigScreen(
         onRun = { persist { onCreate(config) } },
         onDisplay = onDisplay,
         onConsole = onConsole,
-        onStop = onStop,
+        onStop = { stopping = true },
         onBack = ::leave,
         displayDeviceChoices = displayDeviceChoices
     )

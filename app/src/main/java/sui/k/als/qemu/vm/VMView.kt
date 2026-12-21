@@ -367,6 +367,9 @@ internal fun VMScreen(launch: VMLaunch, onRetry: () -> Unit, onConsole: () -> Un
             }
         }
     }
+    LaunchedEffect(VMRuntime.state) {
+        if (VMRuntime.state == VMRunState.Stopped) activity?.finish()
+    }
     if (VMRuntime.state == VMRunState.Failed) {
         Box(
             modifier
@@ -381,7 +384,7 @@ internal fun VMScreen(launch: VMLaunch, onRetry: () -> Unit, onConsole: () -> Un
             ) {
                 Column(Modifier.padding(27.dp)) {
                     Text(
-                        stringResource(R.string.qemu_start_failed),
+                        stringResource(if (VMRuntime.reachedRunning) R.string.vm_interrupted else R.string.qemu_start_failed),
                         style = MaterialTheme.typography.headlineSmall
                     )
                     Text(
