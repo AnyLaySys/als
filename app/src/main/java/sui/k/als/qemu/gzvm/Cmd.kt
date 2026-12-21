@@ -106,12 +106,11 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
             args += listOf("-device", "virtio-net-pci,netdev=net$index,mac=$mac")
         }
     } else args += listOf("-nic", "none")
-    if (tablet) {
-        args += listOf("-device", "virtio-tablet-pci")
-    }
-    if (keyboard) {
-        args += listOf("-device", "virtio-keyboard-pci")
-    }
+    // Select one input transport. Some guests enumerate virtio-input without initializing its queues.
+    val usb = "-usb" in extraArgs
+    if (usb) args += listOf("-device", "qemu-xhci,id=alsusb")
+    if (tablet) args += listOf("-device", if (usb) "usb-tablet,bus=alsusb.0" else "virtio-tablet-pci")
+    if (keyboard) args += listOf("-device", if (usb) "usb-kbd,bus=alsusb.0" else "virtio-keyboard-pci")
     val displayDeviceArgument = qemuDisplayDeviceArgument()
     displayDeviceArgument?.let { args += listOf("-device", it) }
     if (audioOutput) {
@@ -125,7 +124,6 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
         args += listOf("-serial", "mon:stdio")
     }
     // The virt board does not instantiate USB or a watchdog from policy flags alone.
-    if ("-usb" in extraArgs) args += listOf("-device", "qemu-xhci,id=alsusb")
     if ("-watchdog-action" in extraArgs) args += listOf("-device", "sbsa-gwdt,id=alswd")
     val node = extraArgs.indexOf("-numa")
     if (node < 0) args.addAll(extraArgs) else {

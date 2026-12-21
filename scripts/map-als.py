@@ -17,7 +17,22 @@ keys = {
     '-qmp': ('管理','内部运行编号')
 }
 advanced = set('-no-reboot -mem-prealloc -usb -no-user-config -nodefaults -name -uuid -boot -rtc -kernel -append -initrd -dtb -k -seed -msg -global -numa -overcommit -watchdog-action'.split())
+advanced_limits = {
+    '-k': 'AGL 不按此参数映射实体键盘',
+    '-no-user-config': '仅兼容，不切换 ALS 配置',
+    '-global': '仅标量属性，禁用受管属性和 event_idx=on，需匹配设备',
+    '-usb': '启用 xHCI，按 keyboard、tablet 提供虚拟 USB 输入',
+    '-watchdog-action': 'SBSA，需客户机驱动启用，不支持 NMI',
+    '-overcommit': '仅 mem-lock=off，预分配用 -mem-prealloc',
+    '-numa': '单节点，覆盖全部 vCPU 和内存',
+    '-boot': '菜单取决于固件，介质优先级用 cdromFirst',
+    '-seed': '重复 DTB 熵，仅用于复现实验',
+    '-dtb': '需 -kernel，必须匹配设备地址布局',
+    '-append': '需 -kernel', '-initrd': '需 -kernel',
+}
 devices = {
+    'usb-kbd': ('输入','keyboard + -usb'), 'usb-tablet': ('输入','tablet + -usb'),
+    'qemu-xhci': ('硬件','extraArgs -usb'), 'sbsa-gwdt': ('硬件','extraArgs -watchdog-action'),
     'virtio-blk-pci': ('磁盘','disk,cdrom,cdromFirst,iothread'),
     'virtio-net-pci': ('网络','network,networks'), 'virtio-tablet-pci': ('输入','tablet'),
     'virtio-keyboard-pci': ('输入','keyboard'), 'virtio-gpu-gl-pci': ('显示','displayDevice,width,height'),
@@ -73,7 +88,8 @@ with (docs / 'als-mapping.tsv').open('w',encoding='utf-8-sig',newline='') as out
         if group=='options' and name in ('-enable-kvm','-xen-attach','-xen-domid','-xen-domid-restrict'):
             limit='当前加速器清单仅 gzvm'
         if group=='options' and name in advanced:
-            key,cli,limit,test='extraArgs','als args / start ID --once FILE','独立 argv，-global 仅标量设备属性','按组合验证'
+            key,cli,limit,test='extraArgs','als args / start ID --once FILE',advanced_limits.get(name,'独立 argv'),'固定取值组合，详见 ALS-FOUNDATION'
+            if name in ('-k','-no-user-config'): test='兼容传参，无独立产品效果'
         if group=='compiled': limit,test='编译开关，不能推断运行支持','构建探测'
         if group=='trace': limit='独立程序事件名，正式版未按项开放'
         if group=='io': limit='独立 qemu-io，APK 未分发'

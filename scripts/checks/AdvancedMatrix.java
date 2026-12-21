@@ -25,6 +25,19 @@ public class AdvancedMatrix {
             "-numa node,nodeid=0,cpus=0-1",
             "-overcommit mem-lock=off",
             "-watchdog-action reset"};
+        for (String bad : List.of(
+                "-overcommit mem-lock=on", "-overcommit mem-lock=on-fault",
+                "-watchdog-action inject-nmi", "-global virtio-blk-pci.event_idx=on",
+                "-global virtio-net-pci.mac=aa", "-global virtio-blk-pci.num-queues=4",
+                "-global virtio-blk-pci.serial=A -global virtio-blk-pci.serial=B")) {
+            JSONObject config = new JSONObject().put("extraArgs", new JSONArray(bad.split(" ")));
+            try {
+                AdvancedKt.extraArguments(config);
+                throw new AssertionError("Accepted: " + bad);
+            } catch (IllegalArgumentException expected) {
+                // Rejected before launching the Android worker.
+            }
+        }
         int accepted=0, rejected=0;
         for (int mask=0; mask < (1<<flags.length); ++mask) {
             List<String> args=new ArrayList<>();

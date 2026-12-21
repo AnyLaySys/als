@@ -609,35 +609,35 @@ device	pcie-upstream-port	x-pcie-ari-nextfn-1	高级属性	无	无	仅清单，A
 device	pcie-upstream-port	x-pcie-err-unc-mask	高级属性	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: on)
 device	pcie-upstream-port	x-pcie-ext-tag	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>  - on/off (default: on)
 device	pcie-upstream-port	x-pcie-lnksta-dllla	高级属性	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: on)
-device	qemu-xhci		高级属性	无	无	仅清单，ALS 未开放	待验	未披露
-device	qemu-xhci	acpi-index	高级属性	无	无	仅清单，ALS 未开放	待验	<uint32>    -  (default: 0)
-device	qemu-xhci	addr	高级属性	无	无	仅清单，ALS 未开放	待验	<str>             - Slot and optional function number, example: 06.0 or 06 (default: -1)
-device	qemu-xhci	busnr	高级属性	无	无	仅清单，ALS 未开放	待验	<busnr>
-device	qemu-xhci	conditional-intr-mapping	高级属性	无	无	仅清单，ALS 未开放	待验	<bool> - When true, disables interrupter mapping for pin-based IRQ mode. Intended to be used with guest drivers with questionable behaviour, such as macOS's. (default: off)
-device	qemu-xhci	failover_pair_id	高级属性	无	无	仅清单，ALS 未开放	待验	<str>
-device	qemu-xhci	host	高级属性	无	无	仅清单，ALS 未开放	待验	<link<device>>
-device	qemu-xhci	msi	高级属性	无	无	仅清单，ALS 未开放	待验	<OnOffAuto>        - on/off/auto (default: auto)
-device	qemu-xhci	msix	高级属性	无	无	仅清单，ALS 未开放	待验	<OnOffAuto>       - on/off/auto (default: auto)
-device	qemu-xhci	multifunction	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>   - on/off (default: off)
-device	qemu-xhci	p2	高级属性	无	无	仅清单，ALS 未开放	待验	<uint32>            -  (default: 4)
-device	qemu-xhci	p3	高级属性	无	无	仅清单，ALS 未开放	待验	<uint32>            -  (default: 4)
-device	qemu-xhci	rombar	高级属性	无	无	仅清单，ALS 未开放	待验	<int32>         -  (default: -1)
-device	qemu-xhci	romfile	高级属性	无	无	仅清单，ALS 未开放	待验	<str>
-device	qemu-xhci	romsize	高级属性	无	无	仅清单，ALS 未开放	待验	<uint32>       -  (default: 4294967295)
-device	qemu-xhci	sriov-pf	高级属性	无	无	仅清单，ALS 未开放	待验	<str>
-device	qemu-xhci	streams	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>         - on/off (default: on)
-device	qemu-xhci	x-max-bounce-buffer-size	高级属性	无	无	仅清单，ALS 未开放	待验	<size> - Maximum buffer size allocated for bounce buffers used for mapped access to indirect DMA memory (default: 4096)
-device	qemu-xhci	x-pcie-ari-nextfn-1	高级属性	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: off)
-device	qemu-xhci	x-pcie-err-unc-mask	高级属性	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: on)
-device	qemu-xhci	x-pcie-ext-tag	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>  - on/off (default: on)
-device	qemu-xhci	x-pcie-lnksta-dllla	高级属性	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: on)
-device	qemu-xhci	xhci-core	高级属性	无	无	仅清单，ALS 未开放	待验	<child<base-xhci>>
+device	qemu-xhci		硬件	extraArgs -usb	als args ID / start ID	JNI GZVM，按配置启用	主线启动组合，非全部取值	未披露
+device	qemu-xhci	acpi-index	硬件	无	无	仅清单，ALS 未开放	待验	<uint32>    -  (default: 0)
+device	qemu-xhci	addr	硬件	无	无	仅清单，ALS 未开放	待验	<str>             - Slot and optional function number, example: 06.0 or 06 (default: -1)
+device	qemu-xhci	busnr	硬件	无	无	仅清单，ALS 未开放	待验	<busnr>
+device	qemu-xhci	conditional-intr-mapping	硬件	无	无	仅清单，ALS 未开放	待验	<bool> - When true, disables interrupter mapping for pin-based IRQ mode. Intended to be used with guest drivers with questionable behaviour, such as macOS's. (default: off)
+device	qemu-xhci	failover_pair_id	硬件	无	无	仅清单，ALS 未开放	待验	<str>
+device	qemu-xhci	host	硬件	无	无	仅清单，ALS 未开放	待验	<link<device>>
+device	qemu-xhci	msi	硬件	无	无	仅清单，ALS 未开放	待验	<OnOffAuto>        - on/off/auto (default: auto)
+device	qemu-xhci	msix	硬件	无	无	仅清单，ALS 未开放	待验	<OnOffAuto>       - on/off/auto (default: auto)
+device	qemu-xhci	multifunction	硬件	无	无	仅清单，ALS 未开放	待验	<bool>   - on/off (default: off)
+device	qemu-xhci	p2	硬件	无	无	仅清单，ALS 未开放	待验	<uint32>            -  (default: 4)
+device	qemu-xhci	p3	硬件	无	无	仅清单，ALS 未开放	待验	<uint32>            -  (default: 4)
+device	qemu-xhci	rombar	硬件	无	无	仅清单，ALS 未开放	待验	<int32>         -  (default: -1)
+device	qemu-xhci	romfile	硬件	无	无	仅清单，ALS 未开放	待验	<str>
+device	qemu-xhci	romsize	硬件	无	无	仅清单，ALS 未开放	待验	<uint32>       -  (default: 4294967295)
+device	qemu-xhci	sriov-pf	硬件	无	无	仅清单，ALS 未开放	待验	<str>
+device	qemu-xhci	streams	硬件	无	无	仅清单，ALS 未开放	待验	<bool>         - on/off (default: on)
+device	qemu-xhci	x-max-bounce-buffer-size	硬件	无	无	仅清单，ALS 未开放	待验	<size> - Maximum buffer size allocated for bounce buffers used for mapped access to indirect DMA memory (default: 4096)
+device	qemu-xhci	x-pcie-ari-nextfn-1	硬件	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: off)
+device	qemu-xhci	x-pcie-err-unc-mask	硬件	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: on)
+device	qemu-xhci	x-pcie-ext-tag	硬件	无	无	仅清单，ALS 未开放	待验	<bool>  - on/off (default: on)
+device	qemu-xhci	x-pcie-lnksta-dllla	硬件	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: on)
+device	qemu-xhci	xhci-core	硬件	无	无	仅清单，ALS 未开放	待验	<child<base-xhci>>
 device	ramfb		显示	displayDevice	als args ID / start ID	JNI GZVM，按配置启用	代码接入，本轮待验	未披露
 device	ramfb	use-legacy-x86-rom	显示	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: off)
 device	ramfb	x-migrate	显示	无	无	仅清单，ALS 未开放	待验	<bool>       - on/off (default: on)
-device	sbsa-gwdt		高级属性	无	无	仅清单，ALS 未开放	待验	未披露
-device	sbsa-gwdt	clock-frequency	高级属性	无	无	仅清单，ALS 未开放	待验	<uint64> -  (default: 1000000000)
-device	sbsa-gwdt	wdat	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>            - on/off (default: off)
+device	sbsa-gwdt		硬件	extraArgs -watchdog-action	als args ID / start ID	JNI GZVM，按配置启用	主线启动组合，非全部取值	未披露
+device	sbsa-gwdt	clock-frequency	硬件	无	无	仅清单，ALS 未开放	待验	<uint64> -  (default: 1000000000)
+device	sbsa-gwdt	wdat	硬件	无	无	仅清单，ALS 未开放	待验	<bool>            - on/off (default: off)
 device	scsi-block		高级属性	无	无	仅清单，ALS 未开放	待验	未披露
 device	scsi-block	bootindex	高级属性	无	无	仅清单，ALS 未开放	待验	<int32>
 device	scsi-block	channel	高级属性	无	无	仅清单，ALS 未开放	待验	<uint32>       -  (default: 0)
@@ -756,14 +756,14 @@ device	usb-bot	msos-desc	高级属性	无	无	仅清单，ALS 未开放	待验	<
 device	usb-bot	pcap	高级属性	无	无	仅清单，ALS 未开放	待验	<str>
 device	usb-bot	port	高级属性	无	无	仅清单，ALS 未开放	待验	<str>
 device	usb-bot	serial	高级属性	无	无	仅清单，ALS 未开放	待验	<str>
-device	usb-kbd		高级属性	无	无	仅清单，ALS 未开放	待验	未披露
-device	usb-kbd	attached	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>
-device	usb-kbd	display	高级属性	无	无	仅清单，ALS 未开放	待验	<str>
-device	usb-kbd	msos-desc	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>       - on/off (default: on)
-device	usb-kbd	pcap	高级属性	无	无	仅清单，ALS 未开放	待验	<str>
-device	usb-kbd	port	高级属性	无	无	仅清单，ALS 未开放	待验	<str>
-device	usb-kbd	serial	高级属性	无	无	仅清单，ALS 未开放	待验	<str>
-device	usb-kbd	usb_version	高级属性	无	无	仅清单，ALS 未开放	待验	<uint32>   -  (default: 2)
+device	usb-kbd		输入	keyboard + -usb	als args ID / start ID	JNI GZVM，按配置启用	主线启动组合，非全部取值	未披露
+device	usb-kbd	attached	输入	无	无	仅清单，ALS 未开放	待验	<bool>
+device	usb-kbd	display	输入	无	无	仅清单，ALS 未开放	待验	<str>
+device	usb-kbd	msos-desc	输入	无	无	仅清单，ALS 未开放	待验	<bool>       - on/off (default: on)
+device	usb-kbd	pcap	输入	无	无	仅清单，ALS 未开放	待验	<str>
+device	usb-kbd	port	输入	无	无	仅清单，ALS 未开放	待验	<str>
+device	usb-kbd	serial	输入	无	无	仅清单，ALS 未开放	待验	<str>
+device	usb-kbd	usb_version	输入	无	无	仅清单，ALS 未开放	待验	<uint32>   -  (default: 2)
 device	usb-mouse		高级属性	无	无	仅清单，ALS 未开放	待验	未披露
 device	usb-mouse	attached	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>
 device	usb-mouse	msos-desc	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>       - on/off (default: on)
@@ -794,15 +794,15 @@ device	usb-storage	share-rw	高级属性	无	无	仅清单，ALS 未开放	待�
 device	usb-storage	stats-intervals	高级属性	无	无	仅清单，ALS 未开放	待验	<list> -  (default: [])
 device	usb-storage	werror	高级属性	无	无	仅清单，ALS 未开放	待验	<BlockdevOnError> - Error handling policy (report/ignore/enospc/stop/auto) (default: auto)
 device	usb-storage	write-cache	高级属性	无	无	仅清单，ALS 未开放	待验	<OnOffAuto> - on/off/auto (default: auto)
-device	usb-tablet		高级属性	无	无	仅清单，ALS 未开放	待验	未披露
-device	usb-tablet	attached	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>
-device	usb-tablet	display	高级属性	无	无	仅清单，ALS 未开放	待验	<str>
-device	usb-tablet	head	高级属性	无	无	仅清单，ALS 未开放	待验	<uint32>          -  (default: 0)
-device	usb-tablet	msos-desc	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>       - on/off (default: on)
-device	usb-tablet	pcap	高级属性	无	无	仅清单，ALS 未开放	待验	<str>
-device	usb-tablet	port	高级属性	无	无	仅清单，ALS 未开放	待验	<str>
-device	usb-tablet	serial	高级属性	无	无	仅清单，ALS 未开放	待验	<str>
-device	usb-tablet	usb_version	高级属性	无	无	仅清单，ALS 未开放	待验	<uint32>   -  (default: 2)
+device	usb-tablet		输入	tablet + -usb	als args ID / start ID	JNI GZVM，按配置启用	主线启动组合，非全部取值	未披露
+device	usb-tablet	attached	输入	无	无	仅清单，ALS 未开放	待验	<bool>
+device	usb-tablet	display	输入	无	无	仅清单，ALS 未开放	待验	<str>
+device	usb-tablet	head	输入	无	无	仅清单，ALS 未开放	待验	<uint32>          -  (default: 0)
+device	usb-tablet	msos-desc	输入	无	无	仅清单，ALS 未开放	待验	<bool>       - on/off (default: on)
+device	usb-tablet	pcap	输入	无	无	仅清单，ALS 未开放	待验	<str>
+device	usb-tablet	port	输入	无	无	仅清单，ALS 未开放	待验	<str>
+device	usb-tablet	serial	输入	无	无	仅清单，ALS 未开放	待验	<str>
+device	usb-tablet	usb_version	输入	无	无	仅清单，ALS 未开放	待验	<uint32>   -  (default: 2)
 device	usb-uas		高级属性	无	无	仅清单，ALS 未开放	待验	未披露
 device	usb-uas	attached	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>
 device	usb-uas	log-scsi-req	高级属性	无	无	仅清单，ALS 未开放	待验	<uint32>  -  (default: 0)
@@ -3030,12 +3030,12 @@ options	-S		高级属性	无	无	仅清单，ALS 未开放	待验	-S            
 options	-accel		系统	固定 gzvm	als args ID / start ID	JNI GZVM，按配置启用	主线启动组合，非全部取值	-accel [accel=]accelerator[,prop=value[,...]]
 options	-action		高级属性	无	无	仅清单，ALS 未开放	待验	-action reboot=reset|shutdown | -action shutdown=poweroff|pause | -action panic=pause|shutdown|exit-failure|none | -action watchdog=reset|shutdown|poweroff|inject-nmi|pause|debug|none
 options	-add-fd		高级属性	无	无	仅清单，ALS 未开放	待验	-add-fd fd=fd,set=set[,opaque=opaque]
-options	-append		高级属性	extraArgs	als args / start ID --once FILE	独立 argv，-global 仅标量设备属性	按组合验证	-append cmdline use 'cmdline' as kernel command line
+options	-append		高级属性	extraArgs	als args / start ID --once FILE	需 -kernel	固定取值组合，详见 ALS-FOUNDATION	-append cmdline use 'cmdline' as kernel command line
 options	-audio		高级属性	无	无	仅清单，ALS 未开放	待验	-audio [driver=]driver[,prop=value[,...]] | -audio [driver=]driver,model=value[,prop=value[,...]]
 options	-audiodev		声音	audioInput,audioOutput	als args ID / start ID	JNI GZVM，按配置启用	代码接入，本轮待验	-audiodev [driver=]driver,id=id[,prop=value[,...]] | -audiodev none,id=id,[,prop=value[,...]] | -audiodev wav,id=id[,prop=value[,...]]
 options	-bios		启动	uefiPath	als args ID / start ID	JNI GZVM，按配置启用	主线启动组合，非全部取值	-bios file      set the filename for the BIOS
 options	-blockdev		高级属性	无	无	仅清单，ALS 未开放	待验	-blockdev [driver=]driver[,node-name=N][,discard=ignore|unmap]
-options	-boot		高级属性	extraArgs	als args / start ID --once FILE	独立 argv，-global 仅标量设备属性	按组合验证	-boot [order=drives][,once=drives][,menu=on|off]
+options	-boot		高级属性	extraArgs	als args / start ID --once FILE	菜单取决于固件，介质优先级用 cdromFirst	固定取值组合，详见 ALS-FOUNDATION	-boot [order=drives][,once=drives][,menu=on|off]
 options	-cdrom		高级属性	无	无	仅清单，ALS 未开放	待验	-cdrom file     use 'file' as CD-ROM image
 options	-chardev		高级属性	无	无	仅清单，ALS 未开放	待验	-chardev help | -chardev null,id=id[,mux=on|off][,logfile=PATH][,logappend=on|off] | -chardev socket,id=id[,host=host],port=port[,to=to][,ipv4=on|off][,ipv6=on|off][,nodelay=on|off] | -chardev socket,id=id,path=path[,server=on|off][,wait=on|off][,telnet=on|off][,websocket=on|off][,reconnect-ms=milliseconds] | -chardev udp,id=id[,host=host],port=port[,localaddr=localaddr] | -chardev msmouse,id=id[,mux=on|off][,logfile=PATH][,logappend=on|off] | -chardev vc,id=id[[,width=width][,height=height]][[,cols=cols][,rows=rows]] | -chardev ringbuf,id=id[,size=size][,logfile=PATH][,logappend=on|off] | -chardev file,id=id,path=path[,input-path=input-file][,mux=on|off][,logfile=PATH][,logappend=on|off] | -chardev pipe,id=id,path=path[,mux=on|off][,logfile=PATH][,logappend=on|off] | -chardev pty,id=id[,path=path][,mux=on|off][,logfile=PATH][,logappend=on|off] | -chardev stdio,id=id[,mux=on|off][,signal=on|off][,logfile=PATH][,logappend=on|off] | -chardev serial,id=id,path=path[,mux=on|off][,logfile=PATH][,logappend=on|off] | -chardev parallel,id=id,path=path[,mux=on|off][,logfile=PATH][,logappend=on|off]
 options	-compat		高级属性	无	无	仅清单，ALS 未开放	待验	-compat [deprecated-input=accept|reject|crash|warn][,deprecated-output=accept|hide] | -compat [unstable-input=accept|reject|crash|warn][,unstable-output=accept|hide] | -compat [insecure-input=accept|reject|crash|warn]
@@ -3047,7 +3047,7 @@ options	-device		硬件	displayDevice,keyboard,tablet,network,disk,cdrom,cdromFi
 options	-dfilter		高级属性	无	无	仅清单，ALS 未开放	待验	-dfilter range,..  filter debug output to range of addresses (useful for -d cpu,exec,etc..)
 options	-display		显示	displayDevice,width,height	als args ID / start ID	JNI GZVM，按配置启用	主线启动组合，非全部取值	-display vnc=<display>[,<optargs>] | -display egl-headless[,rendernode=<file>] | -display none
 options	-drive		磁盘	disk,diskPaths,cdrom,isoPaths	als args ID / start ID	JNI GZVM，按配置启用	主线启动组合，非全部取值	-drive [file=file][,if=type][,bus=n][,unit=m][,media=d][,index=i]
-options	-dtb		高级属性	extraArgs	als args / start ID --once FILE	独立 argv，-global 仅标量设备属性	按组合验证	-dtb    file    use 'file' as device tree image
+options	-dtb		高级属性	extraArgs	als args / start ID --once FILE	需 -kernel，必须匹配设备地址布局	固定取值组合，详见 ALS-FOUNDATION	-dtb    file    use 'file' as device tree image
 options	-dump-vmstate		高级属性	无	无	仅清单，ALS 未开放	待验	-dump-vmstate <file>
 options	-echr		高级属性	无	无	仅清单，ALS 未开放	待验	-echr chr       set terminal escape character instead of ctrl-a
 options	-enable-kvm		高级属性	无	无	当前加速器清单仅 gzvm	待验	-enable-kvm     enable KVM full virtualization support
@@ -3058,7 +3058,7 @@ options	-fsdev		高级属性	无	无	仅清单，ALS 未开放	待验	-fsdev loc
 options	-full-screen		高级属性	无	无	仅清单，ALS 未开放	待验	-full-screen    start in full screen
 options	-fw_cfg		高级属性	无	无	仅清单，ALS 未开放	待验	-fw_cfg [name=]<name>,file=<file> | -fw_cfg [name=]<name>,string=<str>
 options	-gdb		高级属性	无	无	仅清单，ALS 未开放	待验	-gdb dev        accept gdb connection on 'dev'. (QEMU defaults to starting
-options	-global		高级属性	extraArgs	als args / start ID --once FILE	独立 argv，-global 仅标量设备属性	按组合验证	-global driver.property=value | -global driver=driver,property=property,value=value
+options	-global		高级属性	extraArgs	als args / start ID --once FILE	仅标量属性，禁用受管属性和 event_idx=on，需匹配设备	固定取值组合，详见 ALS-FOUNDATION	-global driver.property=value | -global driver=driver,property=property,value=value
 options	-h		构建信息	无	-h	独立程序只读帮助	待验	-h or -help     display this help and exit
 options	-hda		高级属性	无	无	仅清单，ALS 未开放	待验	-hda/-hdb file  use 'file' as hard disk 0/1 image
 options	-hdb		高级属性	无	无	仅清单，ALS 未开放	待验	-hda/-hdb file  use 'file' as hard disk 0/1 image
@@ -3067,33 +3067,33 @@ options	-hdd		高级属性	无	无	仅清单，ALS 未开放	待验	-hdc/-hdd fi
 options	-help		构建信息	无	-help	独立程序只读帮助	待验	-h or -help     display this help and exit
 options	-icount		高级属性	无	无	仅清单，ALS 未开放	待验	-icount [shift=N|auto][,align=on|off][,sleep=on|off][,rr=record|replay,rrfile=<filename>[,rrsnapshot=<snapshot>]]
 options	-incoming		高级属性	无	无	仅清单，ALS 未开放	待验	-incoming tcp:[host]:port[,to=maxport][,ipv4=on|off][,ipv6=on|off] | -incoming rdma:host:port[,ipv4=on|off][,ipv6=on|off] | -incoming unix:socketpath | -incoming fd:fd | -incoming file:filename[,offset=offset] | -incoming exec:cmdline | -incoming <channel> | -incoming defer
-options	-initrd		高级属性	extraArgs	als args / start ID --once FILE	独立 argv，-global 仅标量设备属性	按组合验证	-initrd file    use 'file' as initial ram disk
+options	-initrd		高级属性	extraArgs	als args / start ID --once FILE	需 -kernel	固定取值组合，详见 ALS-FOUNDATION	-initrd file    use 'file' as initial ram disk
 options	-iscsi		高级属性	无	无	仅清单，ALS 未开放	待验	-iscsi [user=user][,password=password][,password-secret=secret-id]
-options	-k		高级属性	extraArgs	als args / start ID --once FILE	独立 argv，-global 仅标量设备属性	按组合验证	-k language     use keyboard layout (for example 'fr' for French)
-options	-kernel		高级属性	extraArgs	als args / start ID --once FILE	独立 argv，-global 仅标量设备属性	按组合验证	-kernel bzImage use 'bzImage' as kernel image
+options	-k		高级属性	extraArgs	als args / start ID --once FILE	AGL 不按此参数映射实体键盘	兼容传参，无独立产品效果	-k language     use keyboard layout (for example 'fr' for French)
+options	-kernel		高级属性	extraArgs	als args / start ID --once FILE	独立 argv	固定取值组合，详见 ALS-FOUNDATION	-kernel bzImage use 'bzImage' as kernel image
 options	-loadvm		高级属性	无	无	仅清单，ALS 未开放	待验	-loadvm [tag|id]
 options	-m		系统	memMiB	als args ID / start ID	JNI GZVM，按配置启用	主线启动组合，非全部取值	-m [size=]megs[,slots=n,maxmem=size]
 options	-machine		高级属性	无	无	仅清单，ALS 未开放	待验	-machine [type=]name[,prop=value[,...]]
 options	-mem-path		高级属性	无	无	仅清单，ALS 未开放	待验	-mem-path FILE  provide backing storage for guest RAM
-options	-mem-prealloc		高级属性	extraArgs	als args / start ID --once FILE	独立 argv，-global 仅标量设备属性	按组合验证	-mem-prealloc   preallocate guest memory (use with -mem-path)
+options	-mem-prealloc		高级属性	extraArgs	als args / start ID --once FILE	独立 argv	固定取值组合，详见 ALS-FOUNDATION	-mem-prealloc   preallocate guest memory (use with -mem-path)
 options	-mon		高级属性	无	无	仅清单，ALS 未开放	待验	-mon [chardev=]name[,mode=readline|control][,pretty=on|off]
 options	-monitor		高级属性	无	无	仅清单，ALS 未开放	待验	-monitor dev    redirect the monitor to char device 'dev'
-options	-msg		高级属性	extraArgs	als args / start ID --once FILE	独立 argv，-global 仅标量设备属性	按组合验证	-msg [timestamp=on|off][,guest-name=on|off]
+options	-msg		高级属性	extraArgs	als args / start ID --once FILE	独立 argv	固定取值组合，详见 ALS-FOUNDATION	-msg [timestamp=on|off][,guest-name=on|off]
 options	-mtdblock		高级属性	无	无	仅清单，ALS 未开放	待验	-mtdblock file  use 'file' as on-board Flash memory image
-options	-name		高级属性	extraArgs	als args / start ID --once FILE	独立 argv，-global 仅标量设备属性	按组合验证	-name string1[,process=string2][,debug-threads=on|off]
+options	-name		高级属性	extraArgs	als args / start ID --once FILE	独立 argv	固定取值组合，详见 ALS-FOUNDATION	-name string1[,process=string2][,debug-threads=on|off]
 options	-net		高级属性	无	无	仅清单，ALS 未开放	待验	-net nic[,macaddr=mac][,model=type][,name=str][,addr=str][,vectors=v] | -net [passt|tap|bridge|socket][,option][,option][,...]
 options	-netdev		网络	network,networks	als args ID / start ID	JNI GZVM，按配置启用	主线启动组合，非全部取值	-netdev passt,id=str[,path=file][,quiet=on|off][,vhost-user=on|off] | -netdev tap,id=str[,fd=h][,fds=x:y:...:z][,ifname=name][,script=file][,downscript=dfile] | -netdev bridge,id=str[,br=bridge][,helper=helper] | -netdev l2tpv3,id=str,src=srcaddr,dst=dstaddr[,srcport=srcport][,dstport=dstport] | -netdev socket,id=str[,fd=h][,listen=[host]:port][,connect=host:port] | -netdev socket,id=str[,fd=h][,mcast=maddr:port[,localaddr=addr]] | -netdev socket,id=str[,fd=h][,udp=host:port][,localaddr=host:port] | -netdev stream,id=str[,server=on|off],addr.type=inet,addr.host=host,addr.port=port[,to=maxport][,numeric=on|off][,keep-alive=on|off][,mptcp=on|off][,addr.ipv4=on|off][,addr.ipv6=on|off][,reconnect-ms=milliseconds] | -netdev stream,id=str[,server=on|off],addr.type=unix,addr.path=path[,abstract=on|off][,tight=on|off][,reconnect-ms=milliseconds] | -netdev stream,id=str[,server=on|off],addr.type=fd,addr.str=file-descriptor[,reconnect-ms=milliseconds] | -netdev dgram,id=str,remote.type=inet,remote.host=maddr,remote.port=port[,local.type=inet,local.host=addr] | -netdev dgram,id=str,remote.type=inet,remote.host=maddr,remote.port=port[,local.type=fd,local.str=file-descriptor] | -netdev dgram,id=str,local.type=inet,local.host=addr,local.port=port[,remote.type=inet,remote.host=addr,remote.port=port] | -netdev dgram,id=str,local.type=unix,local.path=path[,remote.type=unix,remote.path=path] | -netdev dgram,id=str,local.type=fd,local.str=file-descriptor | -netdev vhost-user,id=str,chardev=dev[,vhostforce=on|off] | -netdev vhost-vdpa,id=str[,vhostdev=/path/to/dev][,vhostfd=h] | -netdev hubport,id=str,hubid=n[,netdev=nd]
 options	-nic		高级属性	无	无	仅清单，ALS 未开放	待验	-nic [tap|bridge|passt|l2tpv3|vhost-user|socket][,option][,...][mac=macaddr] | -nic none       use it alone to have zero network devices (the default is to
-options	-no-reboot		高级属性	extraArgs	als args / start ID --once FILE	独立 argv，-global 仅标量设备属性	按组合验证	-no-reboot      exit instead of rebooting
+options	-no-reboot		高级属性	extraArgs	als args / start ID --once FILE	独立 argv	固定取值组合，详见 ALS-FOUNDATION	-no-reboot      exit instead of rebooting
 options	-no-shutdown		高级属性	无	无	仅清单，ALS 未开放	待验	-no-shutdown    stop before shutdown
-options	-no-user-config		高级属性	extraArgs	als args / start ID --once FILE	独立 argv，-global 仅标量设备属性	按组合验证	-no-user-config
-options	-nodefaults		高级属性	extraArgs	als args / start ID --once FILE	独立 argv，-global 仅标量设备属性	按组合验证	-nodefaults     don't create default devices
+options	-no-user-config		高级属性	extraArgs	als args / start ID --once FILE	仅兼容，不切换 ALS 配置	兼容传参，无独立产品效果	-no-user-config
+options	-nodefaults		高级属性	extraArgs	als args / start ID --once FILE	独立 argv	固定取值组合，详见 ALS-FOUNDATION	-nodefaults     don't create default devices
 options	-nographic		高级属性	无	无	仅清单，ALS 未开放	待验	-nographic      disable graphical output and redirect serial I/Os to console
-options	-numa		高级属性	extraArgs	als args / start ID --once FILE	独立 argv，-global 仅标量设备属性	按组合验证	-numa node[,mem=size][,cpus=firstcpu[-lastcpu]][,nodeid=node][,initiator=node] | -numa node[,memdev=id][,cpus=firstcpu[-lastcpu]][,nodeid=node][,initiator=node] | -numa dist,src=source,dst=destination,val=distance | -numa cpu,node-id=node[,socket-id=x][,core-id=y][,thread-id=z] | -numa hmat-lb,initiator=node,target=node,hierarchy=memory|first-level|second-level|third-level,data-type=access-latency|read-latency|write-latency[,latency=lat][,bandwidth=bw] | -numa hmat-cache,node-id=node,size=size,level=level[,associativity=none|direct|complex][,policy=none|write-back|write-through][,line=size]
+options	-numa		高级属性	extraArgs	als args / start ID --once FILE	单节点，覆盖全部 vCPU 和内存	固定取值组合，详见 ALS-FOUNDATION	-numa node[,mem=size][,cpus=firstcpu[-lastcpu]][,nodeid=node][,initiator=node] | -numa node[,memdev=id][,cpus=firstcpu[-lastcpu]][,nodeid=node][,initiator=node] | -numa dist,src=source,dst=destination,val=distance | -numa cpu,node-id=node[,socket-id=x][,core-id=y][,thread-id=z] | -numa hmat-lb,initiator=node,target=node,hierarchy=memory|first-level|second-level|third-level,data-type=access-latency|read-latency|write-latency[,latency=lat][,bandwidth=bw] | -numa hmat-cache,node-id=node,size=size,level=level[,associativity=none|direct|complex][,policy=none|write-back|write-through][,line=size]
 options	-object		磁盘	iothread	als args ID / start ID	JNI GZVM，按配置启用	主线启动组合，非全部取值	-object TYPENAME[,PROP1=VALUE1,...]
 options	-only-migratable		高级属性	无	无	仅清单，ALS 未开放	待验	-only-migratable     allow only migratable devices
 options	-option-rom		高级属性	无	无	仅清单，ALS 未开放	待验	-option-rom rom load a file, rom, into the option ROM space
-options	-overcommit		高级属性	extraArgs	als args / start ID --once FILE	独立 argv，-global 仅标量设备属性	按组合验证	-overcommit [mem-lock=on|off|on-fault][cpu-pm=on|off]
+options	-overcommit		高级属性	extraArgs	als args / start ID --once FILE	仅 mem-lock=off，预分配用 -mem-prealloc	固定取值组合，详见 ALS-FOUNDATION	-overcommit [mem-lock=on|off|on-fault][cpu-pm=on|off]
 options	-parallel		高级属性	无	无	仅清单，ALS 未开放	待验	-parallel dev   redirect the parallel port to char device 'dev'
 options	-pflash		高级属性	无	无	仅清单，ALS 未开放	待验	-pflash file    use 'file' as a parallel flash image
 options	-pidfile		高级属性	无	无	仅清单，ALS 未开放	待验	-pidfile file   write PID to 'file'
@@ -3101,12 +3101,12 @@ options	-plugin		高级属性	无	无	仅清单，ALS 未开放	待验	-plugin [
 options	-qmp		管理	内部运行编号	als shutdown / restart	JNI GZVM，按配置启用	主线启动组合，非全部取值	-qmp dev        like -monitor but opens in 'control' mode
 options	-qmp-pretty		高级属性	无	无	仅清单，ALS 未开放	待验	-qmp-pretty dev like -qmp but uses pretty JSON formatting
 options	-readconfig		高级属性	无	无	仅清单，ALS 未开放	待验	-readconfig <file>
-options	-rtc		高级属性	extraArgs	als args / start ID --once FILE	独立 argv，-global 仅标量设备属性	按组合验证	-rtc [base=utc|localtime|<datetime>][,clock=host|rt|vm][,driftfix=none|slew]
+options	-rtc		高级属性	extraArgs	als args / start ID --once FILE	独立 argv	固定取值组合，详见 ALS-FOUNDATION	-rtc [base=utc|localtime|<datetime>][,clock=host|rt|vm][,driftfix=none|slew]
 options	-run-with		高级属性	无	无	仅清单，ALS 未开放	待验	-run-with [async-teardown=on|off][,chroot=dir]
 options	-s		高级属性	无	无	仅清单，ALS 未开放	待验	-s              shorthand for -gdb tcp::1234
 options	-sandbox		高级属性	无	无	仅清单，ALS 未开放	待验	-sandbox on[,obsolete=allow|deny][,elevateprivileges=allow|deny|children]
 options	-sd		高级属性	无	无	仅清单，ALS 未开放	待验	-sd file        use 'file' as SecureDigital card image
-options	-seed		高级属性	extraArgs	als args / start ID --once FILE	独立 argv，-global 仅标量设备属性	按组合验证	-seed number       seed the pseudo-random number generator
+options	-seed		高级属性	extraArgs	als args / start ID --once FILE	重复 DTB 熵，仅用于复现实验	固定取值组合，详见 ALS-FOUNDATION	-seed number       seed the pseudo-random number generator
 options	-semihosting		高级属性	无	无	仅清单，ALS 未开放	待验	-semihosting    semihosting mode
 options	-semihosting-config		高级属性	无	无	仅清单，ALS 未开放	待验	-semihosting-config [enable=on|off][,target=native|gdb|auto][,chardev=id][,userspace=on|off][,arg=str[,...]]
 options	-serial		串口	serial	als args ID / start ID	JNI GZVM，按配置启用	主线启动组合，非全部取值	-serial dev     redirect the serial port to char device 'dev'
@@ -3116,14 +3116,14 @@ options	-smbios		高级属性	无	无	仅清单，ALS 未开放	待验	-smbios f
 options	-smp		系统	cpuCores	als args ID / start ID	JNI GZVM，按配置启用	主线启动组合，非全部取值	-smp [[cpus=]n][,maxcpus=maxcpus][,drawers=drawers][,books=books][,sockets=sockets]
 options	-snapshot		高级属性	无	无	仅清单，ALS 未开放	待验	-snapshot       write to temporary files instead of disk image files
 options	-trace		诊断	BuildConfig.DEBUG	无	仅调试构建	待验	-trace [[enable=]<pattern>][,events=<file>][,file=<file>]
-options	-usb		高级属性	extraArgs	als args / start ID --once FILE	独立 argv，-global 仅标量设备属性	按组合验证	-usb            enable on-board USB host controller (if not enabled by default)
+options	-usb		高级属性	extraArgs	als args / start ID --once FILE	启用 xHCI，按 keyboard、tablet 提供虚拟 USB 输入	固定取值组合，详见 ALS-FOUNDATION	-usb            enable on-board USB host controller (if not enabled by default)
 options	-usbdevice		高级属性	无	无	仅清单，ALS 未开放	待验	-usbdevice name add the host or guest USB device 'name'
-options	-uuid		高级属性	extraArgs	als args / start ID --once FILE	独立 argv，-global 仅标量设备属性	按组合验证	-uuid %08x-%04x-%04x-%04x-%012x
+options	-uuid		高级属性	extraArgs	als args / start ID --once FILE	独立 argv	固定取值组合，详见 ALS-FOUNDATION	-uuid %08x-%04x-%04x-%04x-%012x
 options	-version		构建信息	无	-version	独立程序只读帮助	待验	-version        display version information and exit
 options	-vga		高级属性	无	无	仅清单，ALS 未开放	待验	-vga [std|cirrus|vmware|qxl|xenfb|tcx|cg3|virtio|none]
 options	-virtfs		高级属性	无	无	仅清单，ALS 未开放	待验	-virtfs local,path=path,mount_tag=tag,security_model=mapped-xattr|mapped-file|passthrough|none | -virtfs synth,mount_tag=tag[,id=id][,readonly=on][,max_xattr=max]
 options	-vnc		高级属性	无	无	仅清单，ALS 未开放	待验	-vnc <display>  shorthand for -display vnc=<display>
-options	-watchdog-action		高级属性	extraArgs	als args / start ID --once FILE	独立 argv，-global 仅标量设备属性	按组合验证	-watchdog-action reset|shutdown|poweroff|inject-nmi|pause|debug|none
+options	-watchdog-action		高级属性	extraArgs	als args / start ID --once FILE	SBSA，需客户机驱动启用，不支持 NMI	固定取值组合，详见 ALS-FOUNDATION	-watchdog-action reset|shutdown|poweroff|inject-nmi|pause|debug|none
 options	-xen-attach		高级属性	无	无	当前加速器清单仅 gzvm	待验	-xen-attach     attach to existing xen domain
 options	-xen-domid		高级属性	无	无	当前加速器清单仅 gzvm	待验	-xen-domid id   specify xen guest domain id
 options	-xen-domid-restrict		高级属性	无	无	当前加速器清单仅 gzvm	待验	-xen-domid-restrict     restrict set of available xen operations

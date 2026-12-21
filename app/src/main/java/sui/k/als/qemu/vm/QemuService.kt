@@ -21,6 +21,8 @@ open class QemuService : Service() {
     private var started = false
     private var loaded = false
     private var nativeRunning = false
+    private var usbKeyboard = false
+    private var nextUsbKey = 0L
     private var stopping = false
     private var finished = false
     private var restartPending = false
@@ -94,9 +96,19 @@ open class QemuService : Service() {
         }
 
         override fun key(token: Long, scanCode: Int, down: Boolean) {
-            if (active(token)) {
-                VMNative.key(scanCode, down)
+            val at = synchronized(lock) {
+                if (!active(token)) return
+                if (!usbKeyboard) 0L else {
+                    // QEMU HID buffers 16 scancodes. Pace bursts at the USB poll interval.
+                    val due = maxOf(SystemClock.uptimeMillis(), nextUsbKey)
+                    nextUsbKey = due + 10
+                    due
+                }
             }
+            if (at == 0L) VMNative.key(scanCode, down)
+            else main.postAtTime({
+                if (active(token)) VMNative.key(scanCode, down)
+            }, at)
         }
 
         override fun stop(token: Long) {
@@ -197,6 +209,7 @@ open class QemuService : Service() {
             }
             if (!stopped()) {
                 synchronized(lock) {
+                    usbKeyboard = "-usb" in prepared.args
                     nativeRunning = true
                 }
                 replyRunning()

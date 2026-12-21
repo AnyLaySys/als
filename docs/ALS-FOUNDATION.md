@@ -202,3 +202,41 @@ PLC110，原厂 f2631913，QEMU 42fa1ae88，11 个 JNI 库通过核验，签名 
 - 旧版 -numa 缺 memdev 导致板级初始化失败，现为单节点生成匹配内存。单独 -usb 不枚举控制器，现显式创建设备，query-pci 返回 alsusb。旧网络残留清理的 stderr 曾干扰 READY，已隔离，未刻意复现崩溃竞态。
 - 20 项同开，ARM64 Image + initramfs + Alpine 3.25.1 ISO。外部 DTB 原长 1048576，QEMU 扩成 2117152 时黑屏，仅裁尾到 7297 即可登录。正式版用原文件启动，按实例生成紧凑副本并在退出清理，原文件摘要不变。EFI zboot 误用直启被拦截。QMP 11 项，名称 UUID 与 PCI 已查，客体 /proc/cmdline 为 console=tty0，nproc 为 2。旧版 reboot 后主进程重拉，修复后 -no-reboot 停机。另测 UEFI 15 项组合，正常 reboot 后 PID 11724 换成 12109，再次登录，poweroff 停机。refs 和 ip_forward 归零，测试配置和临时目录已清，日常配置摘要 09a9ae02… 未变。
 - 语义边界见 als-cli.md。未穷举值、顺序和任意重复属性。未实测看门狗到期动作、随机种子重复性、RTC 漂移、锁页及预分配实际驻留、全局属性逐设备生效。-k 不接管 AGL 键位，-no-user-config 是兼容开关。本轮没有重跑 Ubuntu 或双实例压力测试。
+
+## product39–40 高级参数实效与双实例
+
+PLC110 原厂模块，GZVM，挂载 Alpine 3.25.1 ISO。以下设备实验使用同一份 qemu-42fa1ae88 构建的独立可执行文件，QTest 只读写虚拟设备寄存器，QMP 采集状态。没有修改手机硬件寄存器。APK 双实例另测。
+
+|参数|实测与适用范围|
+|---|---|
+|-seed|123、123、456 三次 dumpdtb SHA256 前缀 c21f155f、c21f155f、2e6afc1f，仅证明 DTB 种子可重复|
+|-rtc|PL031 设 2024-01-01T12:00:00，clock=host，读数 0x6592a941 至 0x6592a95f，宿主与设备均过 30 秒。未测长期漂移|
+|-boot|menu=on/off 对应 fw_cfg 0x0e 读取 1/0，固件自行决定是否显示菜单|
+|-nodefaults|query-chardev 中自动创建的 serial0 和 parallel0 消失，显式指定的设备保留|
+|-msg|同一无效设备错误按 timestamp=on/off 出现或去掉 ISO 时间戳|
+|-global|serial 与 indirect_desc 同时设值，qtree 读回 ALS39、false。event_idx=on 仍为 false，见 qemu-gzvm hw/virtio/virtio-bus.c。拒绝强开、重复目标和 ALS 管理的属性。其他专家属性随目标设备而定|
+|-mem-prealloc、-overcommit|2 GiB，-S，VmRSS 70496 至 2166780 KiB。root 独立进程锁页 VmLck 5344404 KiB。旧 APK 工作进程锁页时 VmRSS 超过 5 GiB，随后异常退出，不据此断言 OOM。现仅允许 mem-lock=off|
+|-watchdog-action|写 SBSA WOR 与 WCS 启动，两级超时 WCS 1 至 7。QMP 实测 reset → RESET、shutdown → POWERDOWN、poweroff → 退出、pause → STOP 和 watchdog、debug → timer fired、none → 继续运行。nmi 返回 machine does not provide NMIs，已拒绝。由测试端启动计时，不能证明每个系统都装有驱动并主动喂狗|
+|-usb|product39 Ubuntu 到 GDM，但 virtio-keyboard 的 vring-desc 和 used-idx 均为 0，电源键重启超时。热接 usb-kbd 后回车进入密码页，电源键正常关机。product40 在 -usb 下用 xHCI 对应的 USB 键盘、数位板，未启用时保留 VirtIO|
+|-name、-uuid、-numa|双实例 query-name、query-uuid 与 info numa 分别核对，节点 0 均为 2048 MiB，CPU 0–3 和 0–1|
+|-kernel、-initrd、-dtb、-append、-no-reboot|product38 直启及重启行为见上节|
+|-k、-no-user-config|AGL 无键位映射作用和构建兼容空操作，不列为可用键位或配置切换功能|
+
+product39 在 release 类重跑固定取值子集，589824 接受，458752 拒绝。APK 拒绝两种锁页、NMI、强开 event_idx、改 MAC 与队列数。Ubuntu 与 Alpine 同开各 1500/1500，Ubuntu 关机超时期间 Alpine 1200/1200。不能将该轮记作重启通过。
+
+## product40–41 实机问题复现和修复
+
+- product40，-usb 下用 USB HID。Ubuntu GDM 回车进入密码页，触控返回，切回 Alpine 后 Ubuntu 可以正常后台重启。双机各 1500/1500，重启期间 Alpine 1200/1200。ADB input text 快速连发遇到漏键、重复键。QEMU hw/input/hid.c 的键盘队列容量为 16 个扫描码。product41 按工作进程错开 USB 扫描码发送，保留 VirtIO 路径，原长命令可正常获取 DHCP 地址。
+- Ubuntu 重启画面显示 sbsa-gwdt 驱动因 0x0f001000 的资源冲突报 EBUSY。Alpine /proc/iomem 证实 PCI ECAM 占用 0x0f000000–0x0fffffff。qemu-gzvm 382e99936 只调整 GZVM 板级映射，保留 ECAM，将 SBSA 刷新与控制页移至 0x090d0000 与 0x090d1000。使用外部 DTB 时需匹配这一映射。
+- product41 正式版使用 Actions 50870918228 普通构建，两台 QMP info mtree 均读到新地址。Ubuntu 重启后读回 WOR=195000000，WCS=0，表示驱动已配置计数但未启用。Alpine virt 3.25.1 的 modprobe sbsa_gwdt 返回模块不存在，WOR=0。Ubuntu、Alpine 网络各 1800/1800，Ubuntu 后台重启时 Alpine 1500/1500。二者正常关机。见 als41-proof.tar。
+- 单独检查时长发现看门狗默认按 1 GHz 运行，手机实际 CNTFRQ_EL0 为 13000000 Hz。写 WOR=6500000 预期两级共 1 秒，product41 仅 14 毫秒就触发。此前六种动作测试仅证明动作分发，不证明到期时间正确。qemu-gzvm cb48f51a3 在未指定 cntfrq 时读取宿主寄存器。scripts/checks/gzvm-watchdog.sh 在含同构建 qemu-gzvm/、alpine.iso、firmware.fd 的临时目录运行，参数为实测频率和首轮秒数，例如 sh check.sh 13000000 30。该脚本写客户机虚拟寄存器，使用只读 ISO。
+
+## product42 最终正式版验收
+
+PLC110，原厂 gzvm f2631913，qemu-gzvm cb48f51a3，Actions 50873169102 的 normal 与 diagnostic 均成功。APK 使用 normal，原签名覆盖安装，SHA256 cf028589ce0fda9ddff64163e43fe5e251a0cffadb3e76effedf132682a0c99a。11 个 JNI 库通过包内核对。重新探测仅 3 项文件摘要变化，已更新清单和 CLI 设备映射。9 种虚拟磁盘重新通过创建、写入、转换和比对，3 种无创建支持。见 als42-probe.tgz。
+
+- 手机读取 CNTFRQ_EL0 为 13 MHz。两实例 QMP 时钟均为 13000000，Ubuntu WOR 为 195000000，Alpine 为 0。独立程序 QTest 写入 195000000，QMP pause 30013 ms；其余五种动作写入 6500000，各 1003 ms。时间从测试端发出使能前开始算，包含调度开销。这里验证了两级 WOR 到期路径，无客户机主动喂狗测试。
+- ALS UEFI 两台同开 15 项。Ubuntu 4 核 2048 MiB 临时 QCOW2，Alpine 2 核 2048 MiB 只读 ISO。两路不同 UUID、名称、序列号、io0/io1、TAP、MAC、QMP 和运行编号。回车、触控、快速 DHCP 命令正常。宿主到两客户机 ICMP 各 3000/3000，时长约 42 和 44 秒。Ubuntu 后台重启 PID 21123 → 22940，回到 GDM，Alpine 1500/1500。Alpine reboot PID 21284 → 23685，重新到登录提示。两者正常关机。
+- 20 项同开，Alpine 直启使用对应新 DTB，登录可见 console=tty0 与 nproc 2，reboot 因 -no-reboot 正常停机。证据 als42-proof.tar、als42-alpine.png、als42-ubuntu.png、als42-reboot.png、als42-a-back.png、als42-direct.png。
+- 仅删除本轮两台测试机和对应 15 份运行日志，batch39 已删除。日常 config 摘要 09a9ae02…、Ubuntu 原盘 inode、分配块数、长度和 mtime 未变。保留非本轮脚本创建的「新建虚拟机 4」。原厂模块 refs=0，ip_forward=0。
+- 结论限于上述硬件、值与组合。未穷举所有属性、取值和排列，未做长期 RTC 漂移和持续网络浸泡测试。-k 和 -no-user-config 不作为 AGL 的可操作功能。用户暂缓的 Gunyah、真实音频、实体 USB 键盘、超大盘整盘备份、长时功耗和断电续传未计入此次通过项。
