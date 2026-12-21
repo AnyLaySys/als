@@ -30,6 +30,7 @@ data class QemuGzvmConfig(
     override val network: Boolean = true,
     val extraArgs: List<String> = emptyList(),
     val networks: List<String> = listOf("nat"),
+    val links: Map<String, NetLink> = emptyMap(),
     val tcpForwards: Map<Int, Int> = emptyMap(),
     override val tablet: Boolean = true,
     override val keyboard: Boolean = true,
@@ -47,7 +48,8 @@ fun QemuGzvmConfig.toQemuGzvmJson(): String =
         .put("efiVirtioRomPath", efiVirtioRomPath)
         .put("isoPaths", isoPaths.toJsonArray()).put("diskPaths", diskPaths.toJsonArray()).put("cpuCores", cpuCores)
         .put("memMiB", memMiB).put("width", width).put("height", height)
-        .put("cdromFirst", cdromFirst).put("cdrom", cdrom).put("disk", disk).put("iothread", iothread).put("tcpForwards", JSONObject(tcpForwards.mapKeys { it.key.toString() })).put("network", network).put("networks", networks.toJsonArray()).put("tablet", tablet)
+        .put("cdromFirst", cdromFirst).put("cdrom", cdrom).put("disk", disk).put("iothread", iothread).put("tcpForwards", JSONObject(tcpForwards.mapKeys { it.key.toString() })).put("network", network).put("networks", networks.toJsonArray())
+        .put("links",JSONObject(links.mapValues{it.value.json()})).put("tablet", tablet)
         .put("keyboard", keyboard).put("hideKeyboard", hideKeyboard).put("softKeyboard", softKeyboard)
         .put("displayDevice", displayDevice).put("audioOutput", audioOutput).put("audioInput", audioInput)
         .put("serial", serial).put("extraArgs", extraArgs.toJsonArray())
@@ -85,6 +87,9 @@ fun parseQemuGzvmConfigJson(text: String): QemuGzvmConfig {
                 require(names.first() == "nat" || (json.optJSONObject("tcpForwards")?.length() ?: 0) == 0)
             }
         } ?: base.networks,
+        links = json.optJSONObject("links")?.let { obj ->
+            obj.keys().asSequence().associateWith { key -> NetLink.read(obj.getJSONObject(key)).also { require(it.mode==key) } }
+        }.orEmpty(),
         tcpForwards = json.optJSONObject("tcpForwards")?.let { ports ->
             ports.keys().asSequence().associate { key ->
                 val host = key.toInt()

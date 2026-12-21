@@ -101,38 +101,6 @@ internal fun Machine(name:String,status:String,c:QemuGzvmConfig?,files:List<Stri
 internal fun networkName(k:String)=when(k){"nat"->"NAT 上网";"host"->"仅宿主";else->"隔离网络"}
 
 @Composable
-internal fun Connections(reload:Int, profiles:List<Pair<GzvmProfile,QemuGzvmConfig?>>,edit:(String)->Unit){
-    val ports by produceState<JSONArray?>(null,reload){
-        value=withContext(Dispatchers.IO){runCatching{JSONArray(tool("networks"))}.getOrNull()}
-    }
-    var mode by rememberSaveable {mutableStateOf("nat")}
-    val modes=listOf("nat","host","isolated")
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-        modes.forEach{ k->FilterChip(k==mode,{mode=k},{Text(networkName(k))}) }
-    }
-    Caption(when(mode){"nat"->"通过手机联网，首张网卡支持 TCP 转发";"host"->"仅与宿主机通信";else->"不经过宿主机转发上网"})
-    val rows=ports?.let{a->(0 until a.length()).map{a.getJSONObject(it)}.find{it.optString("mode")==mode}?.optJSONArray("ports")}
-    Panel {
-        if(rows==null) Text("暂未获取端口信息")
-        else for(i in 0 until rows.length()){
-            val r=rows.getJSONObject(i)
-            val id=r.optString("profile")
-            Line(r.getString("device"),if(r.isNull("subnet")) "无子网" else r.getString("subnet")){
-                Text(if(r.isNull("profile")) "空闲" else profiles.find{it.first.id==id}?.second?.name ?: "已连接",Modifier.widthIn(max=150.dp),maxLines=1,overflow=TextOverflow.Ellipsis,color=MaterialTheme.colorScheme.primary)
-            }
-        }
-    }
-    Caption("虚拟机网卡")
-    Panel {
-        profiles.forEach{(p,c)->if(c!=null){
-            val index=c.networks.indexOf(mode)
-            val detail=if(!c.network || index<0) "未接入 · 配置网卡" else "网卡 ${index+1}"+if(index==0 && mode=="nat") c.tcpForwards.entries.joinToString(""){"   ${it.key} → ${it.value}"} else ""
-            Entry(if(mode=="nat") R.drawable.globe_vm else if(mode=="host") R.drawable.topology else R.drawable.lock_vm,c.name,detail){edit(p.id)}
-        }}
-    }
-}
-
-@Composable
 internal fun Driver(status:String,enabled:Boolean,details:()->Unit,change:(String)->Unit,importFile:(String)->Unit){
     val fields=status.split(" ").associate{it.substringBefore("=") to it.substringAfter("=")}
     val choices=mapOf("auto" to "自动匹配","system" to "系统","builtin" to "内置","imported" to "已导入")

@@ -29,6 +29,7 @@ class VMDisplay(context: Context) : FrameLayout(context) {
 
     fun configure(width: Int, height: Int, hideKeyboard: Boolean, softKeyboard: Boolean) {
         display.configure(width, height)
+        if (hideKeyboard && keyboard.visibility == VISIBLE) keyboard.release()
         keyboard.visibility = if (hideKeyboard) GONE else VISIBLE
         softKeyboardButton.visibility = if (softKeyboard) VISIBLE else GONE
     }

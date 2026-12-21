@@ -103,7 +103,8 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
                 else -> if (profile == "config") "52" else "02"
             } + ":" + suffix
             args += listOf("-netdev", "tap,id=net$index,ifname=tap$index,script=no,downscript=no")
-            args += listOf("-device", "virtio-net-pci,netdev=net$index,mac=$mac")
+            val mtu = links[mode]?.let { ",host_mtu="+it.mtu }.orEmpty()
+            args += listOf("-device", "virtio-net-pci,netdev=net$index,mac=$mac$mtu")
         }
     } else args += listOf("-nic", "none")
     // Select one input transport. Some guests enumerate virtio-input without initializing its queues.
@@ -133,12 +134,20 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
     return args.toTypedArray()
 }
 
+internal fun QemuGzvmConfig.resolvedNetworks(): QemuGzvmConfig {
+    if (links.isEmpty()) return this
+    val library = savedLinks()
+    return copy(links = links.mapValues { (_, link) ->
+        library.find { it.id == link.id && it.mode == link.mode } ?: link
+    })
+}
+
 internal fun QemuGzvmConfig.toVMLaunch() = VMLaunch(
     width = width,
     height = height,
     workDir = sui.k.als.ALSApplication.instance.filesDir.path,
     backend = VMBackend.Gzvm,
-    configuration = toQemuGzvmJson(),
+    configuration = resolvedNetworks().toQemuGzvmJson(),
     hideKeyboard = hideKeyboard,
     softKeyboard = softKeyboard
 )

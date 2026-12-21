@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.*
 import androidx.core.view.*
 import sui.k.als.R
+import sui.k.als.Session
 
 class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     private val worker = VMRuntime.selected
@@ -414,12 +415,17 @@ internal fun VMScreen(launch: VMLaunch, onRetry: () -> Unit, onConsole: () -> Un
             }
         }
     } else {
-        AndroidView(factory = {
-            VMDisplay(it).apply {
-                configure(displayWidth, displayHeight, launch.hideKeyboard, launch.softKeyboard)
-            }
-        }, modifier = modifier.fillMaxSize(), update = {
-            it.configure(displayWidth, displayHeight, launch.hideKeyboard, launch.softKeyboard)
-        })
+        var hidden by remember(launch){mutableStateOf(launch.hideKeyboard)}
+        Box(modifier.fillMaxSize()){
+            AndroidView(factory = {
+                VMDisplay(it).apply {
+                    configure(displayWidth, displayHeight, hidden, launch.softKeyboard)
+                }
+            }, modifier = Modifier.fillMaxSize(), update = {
+                it.configure(displayWidth, displayHeight, hidden, launch.softKeyboard)
+            })
+
+            Session(launch,hidden,{hidden=!hidden},onConsole)
+        }
     }
 }

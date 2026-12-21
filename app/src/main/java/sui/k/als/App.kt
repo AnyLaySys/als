@@ -63,6 +63,9 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
     var query by rememberSaveable { mutableStateOf("") }
     var onlyLive by rememberSaveable { mutableStateOf(false) }
     var creating by rememberSaveable { mutableStateOf(false) }
+    var monitorSection by rememberSaveable{mutableIntStateOf(0)}
+    var monitorId by rememberSaveable {mutableStateOf("auto")}
+    var diskSource by rememberSaveable {mutableStateOf("")}
     var disks by rememberSaveable { mutableStateOf(false) }
     var result by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
@@ -85,7 +88,7 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
             .putExtra("destination", Destination.Gzvm.name).putExtra("profile",UUID.randomUUID().toString()).putExtra("source",source))
     }
     BackHandler(active || tab!=0){ if(tab!=0) tab=0 else (context as android.app.Activity).moveTaskToBack(true) }
-    if(disks){ DiskTools { disks=false }; return }
+    if(disks){ DiskTools(diskSource) { disks=false }; return }
     val live=VMRuntime.workers.count { it.busy }
     val gz="gzvm" in backends
     val wide=LocalConfiguration.current.screenWidthDp>=700
@@ -100,12 +103,14 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
                 NavigationRailItem(tab==i,{tab=i},{Icon(painterResource(icons[i]),null)},label={Text(t)})
             } }
             states.SaveableStateProvider(tab) {
-                LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(18.dp,16.dp,18.dp,28.dp)){
-                    item {
+                if(tab==3)Monitor(machines.associate {it.first.id to it.second?.name},monitorId,{monitorId=it},monitorSection,{monitorSection=it},reload,{reload++}){args->
+                    if(args[1]=="delete")confirm="删除这份运行日志？" to {inspect(*args)} else inspect(*args)
+                } else LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(18.dp,16.dp,18.dp,28.dp)){
+                    if(tab==0 || tab==4)item {
                         Row(verticalAlignment=Alignment.CenterVertically) {
                             Text(tabs[tab],Modifier.weight(1f),style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
                             if(tab==0 && gz) Button({ creating=true }) { Icon(painterResource(R.drawable.add),null);Text("新建") }
-                            if(tab==1) Button({disks=true},enabled=!active){Text("磁盘工具")}
+
                             if(tab>=2) IconButton({reload++}){Icon(painterResource(R.drawable.refresh_vm),"刷新")}
                         }
                         if(working) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -154,7 +159,7 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
                                             }
                                             if(running){
                                                 option("串口控制台"){VMRuntime.select(w);onConsole()}
-                                                option("性能"){inspect("stats",p.id)}
+                                                option("性能"){monitorId=p.id;monitorSection=0;tab=3}
                                                 option("关机"){inspect("shutdown",p.id)}
                                                 option("重启"){inspect("restart",p.id)}
                                                 option("强制停止"){confirm="强制停止可能导致数据丢失" to {inspect("force-stop",p.id)}}
@@ -179,38 +184,12 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
                                 }
                             }
                         }
-                        1 -> {
-                            if(active) item {Text("关机后可使用磁盘工具",style=MaterialTheme.typography.bodySmall)}
-                            val media=machines.flatMap { (_,c)->c?.media().orEmpty().map { it to c?.name } }.groupBy({it.first},{it.second})
-                            items(media.keys.toList()){ path ->
-                                Line(path.substringAfterLast('/'),media[path]!!.joinToString()+"\n"+path,{ inspect("disk","info",path) }){
-                                    TextButton({inspect("disk","graph",path)}){ Text("依赖") }
-                                }
-                            }
-                            if(media.isEmpty()) item {Text("尚未挂载磁盘或安装镜像")}
-                        }
+                        1 -> item { DiskShelf(machines,active){diskSource=it;disks=true} }
                         2 -> item {
-                            key(live,revision){
-                                Connections(reload,machines){ id->
-                                    if(VMRuntime.find(id)?.busy==true) inspect("stats",id)
-                                    else context.startActivity(android.content.Intent(context,MainActivity::class.java)
-                                        .putExtra("destination",Destination.Gzvm.name).putExtra("profile",id).putExtra("section","网络"))
-                                }
-                            }
-                        }
-                        3 -> {
-                            items(VMRuntime.workers.filter {it.busy}) { w ->
-                                val id=w.currentLaunch?.profileId ?: return@items
-                                Line(machines.find { it.first.id==id }?.second?.name ?: id,"PID "+w.pid,{inspect("stats",id)}){
-                                    TextButton({inspect("diagnose",id)}){Text("诊断")}
-                                }
-                            }
-                            item {
-                                Panel { Entry(R.drawable.controls,"后台任务","查看进度和执行结果"){inspect("tasks","list")} }
-                                Text("运行日志",Modifier.padding(top=22.dp),style=MaterialTheme.typography.titleLarge)
-                                key(reload,live){ History(machines.associate {it.first.id to it.second?.name}) { args ->
-                                    if(args[1]=="delete") confirm="删除这份运行日志？" to {inspect(*args)} else inspect(*args)
-                                } }
+                            Networks(machines){id->
+                                if(VMRuntime.find(id)?.busy==true){monitorId=id;monitorSection=0;tab=3}
+                                else context.startActivity(android.content.Intent(context,MainActivity::class.java)
+                                    .putExtra("destination",Destination.Gzvm.name).putExtra("profile",id).putExtra("section","网络"))
                             }
                         }
                         4 -> item {
@@ -250,71 +229,6 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
 }
 
 internal fun QemuGzvmConfig.media()=((if(disk) diskPaths else emptyList())+(if(cdrom) isoPaths else emptyList())).filter(String::isNotBlank)
-
-@Composable
-private fun History(names:Map<String,String?>,exec:(Array<String>)->Unit){
-    data class Record(val file:java.io.File,val pinned:Boolean,val owner:String?,val time:Long,val size:Long)
-    val logs by produceState<List<Record>>(emptyList()){
-        value=withContext(Dispatchers.IO){
-            ALSApplication.instance.filesDir.resolve("runs").listFiles().orEmpty().filter{it.extension=="log"}.map{f->
-                val id=f.nameWithoutExtension
-                Record(f,f.resolveSibling("$id.pin").exists(),runCatching{f.resolveSibling("$id.owner").readText().trim()}.getOrNull(),f.lastModified(),f.length())
-            }.sortedWith(compareByDescending<Record>{it.pinned}.thenByDescending{it.time})
-        }
-    }
-    var selected by rememberSaveable {mutableStateOf("")}
-    val record=logs.find{it.file.nameWithoutExtension==selected}
-    if(record!=null){
-        var filter by rememberSaveable {mutableStateOf("")}
-        var version by remember {mutableIntStateOf(0)}
-        val body by produceState("读取中…",selected,version){
-            value=withContext(Dispatchers.IO){
-                runCatching{java.io.RandomAccessFile(record.file,"r").use{f->
-                    val size=f.length().coerceAtMost(131072).toInt()
-                    val offset=f.length()-size
-                    f.seek(offset)
-                    (if(offset>0)"仅显示末尾 128 KiB\n" else "")+ByteArray(size).also{f.readFully(it)}.decodeToString()
-                }}.getOrElse{it.toString()}
-            }
-        }
-        androidx.compose.ui.window.Dialog({selected=""},properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
-            ALSScaffold(names[record.owner] ?: "运行日志",selected.take(8),{selected=""},actions={
-                TextButton({exec(arrayOf("diagnose","history",selected));selected=""}){Text("诊断")}
-                IconButton({version++}){Icon(painterResource(R.drawable.refresh_vm),"刷新")}
-            }){pad->
-                Column(Modifier.padding(pad).padding(horizontal=16.dp).fillMaxSize()){
-                    ALSTextField("筛选日志行",filter){filter=it}
-                    val lines=remember(body,filter){body.lines().filter{it.contains(filter,true)}}
-                    SelectionContainer {
-                        LazyColumn { items(lines){line->
-                            Text(line,Modifier.padding(vertical=5.dp),fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace,
-                                style=MaterialTheme.typography.bodySmall,color=if(" E/" in line)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
-                        } }
-                    }
-                }
-            }
-        }
-    }
-    if(logs.isEmpty()) Text("暂无记录")
-    logs.forEach { (file,pinned,owner,time,size)->
-        val id=file.nameWithoutExtension
-        var menu by remember(id) {mutableStateOf(false)}
-        val stamp=android.text.format.DateFormat.format("MM-dd  HH:mm:ss",time)
-        Line((if(pinned)"★ " else "")+(names[owner] ?: "历史实例 · "+id.take(6)),"$stamp    ·    "+android.text.format.Formatter.formatShortFileSize(LocalContext.current,size),{selected=id}){
-            Box {
-                IconButton({menu=true}){Icon(painterResource(R.drawable.more_vm),"日志操作")}
-                DropdownMenu(menu,{menu=false}){
-                    listOf("保存" to "save", (if(pinned) "取消置顶" else "置顶") to (if(pinned) "unpin" else "pin"),"删除" to "delete").forEach{ (label,k)->
-                        DropdownMenuItem({Text(label)},{
-                            menu=false
-                            exec(if(k=="save") arrayOf("logs",k,id,"$alsDir/backups/$id.log") else arrayOf("logs",k,id))
-                        })
-                    }
-                }
-            }
-        }
-    }
-}
 
 private fun describeResult(text:String):String? {
     if(text.startsWith("[")){

@@ -1,0 +1,209 @@
+package sui.k.als
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.*
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import kotlinx.coroutines.*
+import org.json.*
+import sui.k.als.qemu.gzvm.*
+import sui.k.als.qemu.vm.*
+import sui.k.als.ui.*
+import java.io.File
+
+private val modes=listOf("nat","host","isolated")
+private fun defaults()=modes.map{NetLink(it,networkName(it),it)}
+private fun icon(mode:String)=when(mode){"nat"->R.drawable.globe_vm;"host"->R.drawable.topology;else->R.drawable.lock_vm}
+private fun QemuGzvmConfig.link(mode:String)=links[mode] ?: defaults().first{it.mode==mode}
+
+@Composable
+internal fun NetworkFields(cfg:QemuGzvmConfig,change:(QemuGzvmConfig)->Unit,ports:String,setPorts:(String)->Unit){
+    val library=remember{savedLinks()}
+    var picking by rememberSaveable{mutableStateOf("")}
+    val choices=(library+defaults()+cfg.links.values).distinctBy{it.id}
+    cfg.networks.forEachIndexed{i,k->
+        val net=choices.first{it.id==cfg.link(k).id}
+        Entry(icon(k),"网卡 "+(i+1)+"   /   "+net.name,networkName(k)+"    ·    MTU "+net.mtu){picking=k}
+        if(cfg.networks.size>1)Row{
+            if(i>0)TextButton({change(cfg.copy(networks=listOf(k)+(cfg.networks-k)))},enabled=ports.isBlank()){Text("设为首卡")}
+            TextButton({change(cfg.copy(networks=cfg.networks-k,links=cfg.links-k))},enabled=k!="nat" || ports.isBlank()){Text("移除")}
+        }
+    }
+    if(cfg.networks.size<3)Action("＋ 添加网卡"){picking="+"}
+    if(picking!=""){
+        Caption("选择网络   ·   每种模式可接一张网卡")
+        choices.filter{(it.mode==picking || it.mode !in cfg.networks) && (picking!="nat" || ports.isBlank() || it.mode=="nat")}.forEach{net->
+            Entry(icon(net.mode),net.name,networkName(net.mode)+"    ·    MTU "+net.mtu){
+                val next=if(picking=="+")cfg.networks+net.mode else cfg.networks.map{if(it==picking)net.mode else it}
+                val map=cfg.links-picking
+                change(cfg.copy(networks=next,links=if(net.id in modes) map else map+(net.mode to net)))
+                picking=""
+            }
+        }
+        TextButton({picking=""}){Text("取消")}
+    }
+    if(cfg.networks.first()=="nat"){
+        Caption("本机 TCP 转发   /   127.0.0.1 → 客户机 .10")
+        val rows=if(ports.isBlank())emptyList() else ports.split(",")
+        rows.forEachIndexed{i,pair->
+            val h=pair.substringBefore(":")
+            val g=pair.substringAfter(":","")
+            fun update(v:String){setPorts(rows.toMutableList().apply{set(i,v)}.joinToString(","))}
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                ALSTextField("本机",h,Modifier.weight(1f),numeric=true){update("$it:$g")}
+                Text("→")
+                ALSTextField("客户机",g,Modifier.weight(1f),numeric=true){update("$h:$it")}
+                IconButton({setPorts(rows.filterIndexed{j,_->i!=j}.joinToString(","))}){Icon(painterResource(R.drawable.delete),"删除转发")}
+            }
+        }
+        TextButton({setPorts((rows+":").joinToString(","))}){Text("＋ 添加端口转发")}
+    }else Caption("首卡选择 NAT 可启用 TCP 转发")
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun Networks(profiles:List<Pair<GzvmProfile,QemuGzvmConfig?>>,edit:(String)->Unit){
+    var links by remember{mutableStateOf(savedLinks())}
+    val used=profiles.flatMap{it.second?.links?.values.orEmpty()}
+    val all=(links+defaults()+used).distinctBy{it.id}
+    var selected by rememberSaveable{mutableStateOf("")}
+    val net=all.find{it.id==selected}
+    if(selected!=""){
+        val ime=WindowInsets.isImeVisible
+        BackHandler(!ime){selected=""}
+        var name by rememberSaveable{mutableStateOf(net?.name.orEmpty())}
+        var mode by rememberSaveable{mutableStateOf(net?.mode ?: "nat")}
+        var mtu by rememberSaveable{mutableStateOf(net?.mtu?.toString() ?: "1500")}
+        Panel{
+            Caption(if(net==null)"新网络" else "修改网络   ·   下次启动生效")
+            ALSTextField("名称",name){name=it}
+            if(net==null)Strip(modes.map(::networkName),modes.indexOf(mode)){mode=modes[it]}
+            ALSTextField("TAP MTU",mtu,numeric=true,supporting="1280–1500 字节  ·  同步至 VirtIO 网卡"){mtu=it}
+            Caption(when(mode){"nat"->"自动跟随手机上行，支持本机 TCP 转发";"host"->"仅连接手机，无默认网关";else->"无 DHCP，不连接宿主或外网"})
+            val valid=name.isNotBlank() && all.none{it.id!=selected && it.name==name.trim()} && (mtu.toIntOrNull() ?: 0) in 1280..1500
+            if(name.isNotBlank() && !valid)Text("请检查重名或 MTU 范围",color=MaterialTheme.colorScheme.error)
+            Row(verticalAlignment=Alignment.CenterVertically){
+                TextButton({selected=""}){Text("取消")}
+                if(net!=null && used.none{it.id==net.id})TextButton({saveLink(net,true);links=savedLinks();selected=""}){Text("移除网络")}
+                Spacer(Modifier.weight(1f))
+                if(valid)Action("保存"){saveLink(NetLink(net?.id ?: java.util.UUID.randomUUID().toString(),name.trim(),mode,mtu.toInt()));links=savedLinks();selected=""}
+            }
+        }
+        return
+    }
+    Head("网络","每台虚拟机独立分配 TAP 和子网"){Action("＋ 新建"){selected="+"}}
+    val runtime=VMRuntime.workers.filter{it.busy}.mapNotNull{w->w.currentLaunch?.takeIf{it.backend==VMBackend.Gzvm}?.let{it.profileId to (w.slot to parseQemuGzvmConfigJson(it.configuration))}}.toMap()
+    all.forEach{link->
+        val k=link.mode
+        val devices=profiles.filter{(p,c)->
+            val conf=runtime[p.id]?.second ?: c
+            conf?.network==true && k in conf.networks && conf.link(k).id==link.id
+        }
+        if(link.id !in modes || k=="nat" || devices.isNotEmpty())Panel{
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp),modifier=Modifier.padding(vertical=10.dp)){
+                Glyph(icon(k))
+                Column(Modifier.weight(1f)){
+                    Text(link.name,fontWeight=FontWeight.Bold,fontSize=18.sp)
+                    Text((if(link.id in modes)"" else networkName(k)+"  ·  ")+"MTU "+link.mtu+"  ·  "+devices.size+" 台",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if(link.id !in modes)TextButton({selected=link.id}){Text("编辑")} else Text("内置",fontSize=12.sp)
+            }
+            if(devices.isEmpty())Caption("在虚拟机的网络设置中引用")
+            devices.forEach{(p,c)->
+                val live=runtime[p.id]
+                val conf=live?.second ?: c!!
+                val i=live?.let{VMNetwork.index(it.first,k)}
+                val detail=if(i==null)"未连接   ·   网卡 "+(conf.networks.indexOf(k)+1) else "tap$i   ·   "+if(k=="isolated")"无子网" else "100.99."+ (99+i)+".0/24"
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    val tint=if(live==null)MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary
+                    Canvas(Modifier.width(34.dp).height(60.dp)){
+                        val x=16.dp.toPx()
+                        drawLine(tint,androidx.compose.ui.geometry.Offset(x,0f),androidx.compose.ui.geometry.Offset(x,center.y),2.dp.toPx())
+                        drawLine(tint,androidx.compose.ui.geometry.Offset(x,center.y),androidx.compose.ui.geometry.Offset(size.width,center.y),2.dp.toPx())
+                        drawCircle(tint,4.dp.toPx(),androidx.compose.ui.geometry.Offset(x,center.y))
+                    }
+                    Box(Modifier.weight(1f).padding(start=8.dp)){Line(conf.name,detail,{edit(p.id)}){Icon(painterResource(R.drawable.next_vm),null)}}
+                }
+                if(k=="nat")conf.tcpForwards.forEach{(h,g)->Caption("TCP   127.0.0.1:$h   →   .10:$g")}
+            }
+        }
+    }
+}
+
+@Composable
+internal fun catalog(iso:Boolean):List<String>{
+    val dir=if(iso)"$alsDir/iso" else images
+    val paths by produceState(emptyList<String>(),dir){
+        value=withContext(Dispatchers.IO){runCatching{rootRead("find $dir -maxdepth 1 -type f -print0").split('\u0000').filter{it.isNotBlank() && !it.contains('\n')}.sorted()}.getOrDefault(emptyList())}
+    }
+    return paths
+}
+@Composable
+internal fun LibraryPick(iso:Boolean,choose:(String)->Unit){
+    var open by rememberSaveable{mutableStateOf(false)}
+    val options=catalog(iso)
+    if(options.isNotEmpty()){
+        TextButton({open=!open}){Text(if(open)"收起资源库" else "从资源库选择  ·  "+options.size)}
+        if(open)options.forEach{path->Entry(R.drawable.disc_vm,File(path).name,File(path).parent.orEmpty()){choose(path);open=false}}
+    }
+}
+@Composable
+internal fun DiskShelf(profiles:List<Pair<GzvmProfile,QemuGzvmConfig?>>,active:Boolean,tools:(String)->Unit){
+    var tab by rememberSaveable{mutableIntStateOf(0)}
+    var selected by rememberSaveable{mutableStateOf("")}
+    val iso=tab==1
+    val local=catalog(iso)
+    val owners=profiles.flatMap{(_,c)->if(c==null)emptyList() else (if(iso)c.isoPaths else c.diskPaths).filter{it.isNotBlank()}.map{it to c.name}}.groupBy({it.first},{it.second})
+    val paths=(local+owners.keys).distinct()
+    val sizes by produceState(emptyMap<String,Long>(),paths){
+        value=withContext(Dispatchers.IO){paths.mapNotNull{path->runCatching{path to rootRead("stat -c %b "+quote(path)).trim().toLong()*512}.getOrNull()}.toMap()}
+    }
+    if(selected.isNotEmpty()){
+        BackHandler{selected=""}
+        Head("介质详情",File(selected).name){Action("返回"){selected=""}}
+        Panel{
+            SelectionContainer{Caption(selected)}
+            Caption("引用   ·   "+(owners[selected]?.joinToString() ?: "无"))
+            Caption("实际占用   ·   "+(sizes[selected]?.let(::bytes) ?: "未采集"))
+            if(!active && !iso)Action("克隆或创建差分盘"){tools(selected)}
+        }
+        if(active){Caption("所有实例关机后可检查磁盘链");return}
+        Caption("磁盘链   /   当前文件 → 底盘")
+        val chain by produceState("",selected){
+            value=withContext(Dispatchers.IO){runCatching{tool("disk","info",selected)}.getOrElse{it.toString()}}
+        }
+        if(chain.isEmpty())LinearProgressIndicator(Modifier.fillMaxWidth())
+        else if(chain.startsWith("["))JSONArray(chain).rows().forEachIndexed{i,node->
+            Panel{
+                Caption(if(i==0)"当前文件" else "↳  上级 $i")
+                Text(File(node.getString("filename")).name,fontWeight=FontWeight.Bold)
+                Caption(node.getString("format").uppercase()+"   ·   虚拟容量 "+bytes(node.getLong("virtual-size")))
+            }
+        }else Text(chain)
+        return
+    }
+    Head("磁盘","资源库与外部引用"){if(!active)Action("＋ 新建"){tools("")}}
+    Strip(listOf("虚拟磁盘","安装镜像"),tab){tab=it}
+    Caption(paths.size.toString()+" 个文件    /    实际占用 "+bytes(sizes.values.sum())+if(sizes.size<paths.size)"  ·  部分未采集" else "")
+    if(paths.isEmpty())Blank(R.drawable.disc_vm,"暂无介质",if(iso)"将 ISO 放入 $alsDir/iso" else "创建磁盘后可在硬件设置中引用")
+    paths.forEach{path->
+        Panel{
+            Entry(if(iso)R.drawable.disc_vm else R.drawable.storage,File(path).name,
+                (if(path in local)"资源库" else "外部引用")+"    ·    "+(sizes[path]?.let(::bytes) ?: "未采集")){selected=path}
+            HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
+            Caption(owners[path]?.joinToString("   /   ") ?: "未引用")
+        }
+    }
+}

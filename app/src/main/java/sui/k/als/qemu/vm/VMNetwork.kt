@@ -18,10 +18,12 @@ internal class VMNetwork(val slot: Int) {
         val current by lazy { VMNetwork(if (android.app.Application.getProcessName().endsWith(":qemu2")) 1 else 0) }
     }
     private val secondary = mutableListOf<VMNetwork>()
-    fun configureNetworks(names: List<String>, forwards: Map<Int, Int>) {
+    private var mtu = 1500
+    fun configureNetworks(names: List<String>, forwards: Map<Int, Int>, sizes: Map<String, Int>) {
         for (name in names) {
-            if (name == "nat") configure(VMBackend.Gzvm, forwards)
+            if (name == "nat") { mtu = sizes[name] ?: 1500; configure(VMBackend.Gzvm, forwards) }
             else VMNetwork(index(slot, name)).also {
+                it.mtu = sizes[name] ?: 1500
                 secondary.add(it)
                 it.acquire()
             }
@@ -263,6 +265,7 @@ internal class VMNetwork(val slot: Int) {
         done
         ip tuntap add dev $device mode tap
         trap cleanup EXIT
+        ip link set dev $device mtu $mtu
         ip link set dev $device alias "als-qemu-$owner-${'$'}forward"
         if [ $slot -ge 2 ]; then echo 1 >/proc/sys/net/ipv6/conf/$device/disable_ipv6; fi
         if [ $slot -ge 4 ]; then iptables -w 5 -I INPUT 1 -i $device -j DROP; fi
@@ -284,7 +287,7 @@ internal class VMNetwork(val slot: Int) {
         iptables -w 5 -t nat -I POSTROUTING 1 -s $subnet ! -o $device -j MASQUERADE
         fi
         if [ -x /system/bin/dnsmasq ]; then
-            /system/bin/dnsmasq -d -C /dev/null -p 0 -z -i $device -I lo -9 -K -F $prefix.10,$prefix.10,1h $dnsOption </dev/null >/dev/null 2>&1 9>&- &
+            /system/bin/dnsmasq -d -C /dev/null -p 0 -z -i $device -I lo -9 -K -F $prefix.10,$prefix.10,1h -O 26,$mtu $dnsOption </dev/null >/dev/null 2>&1 9>&- &
             dhcp=$!
         fi
         fi

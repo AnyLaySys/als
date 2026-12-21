@@ -11,6 +11,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 import sui.k.als.R
+import sui.k.als.Strip
+import sui.k.als.Panel
 
 private fun diskOperation(context: Context, mode: Int, source: String, name: String, size: String, format: String): String {
     val output = quote("$images/$name.$format")
@@ -45,13 +47,13 @@ private fun diskOperation(context: Context, mode: Int, source: String, name: Str
 }
 
 @Composable
-internal fun DiskTools(back: () -> Unit) {
+internal fun DiskTools(initial:String="",back: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val modes = listOf(R.string.disk_new, R.string.disk_info, R.string.disk_copy, R.string.disk_overlay)
-    var mode by remember { mutableIntStateOf(0) }
+    var mode by remember { mutableIntStateOf(if(initial.isEmpty())0 else 2) }
     var name by remember { mutableStateOf("") }
-    var source by remember { mutableStateOf("") }
+    var source by remember { mutableStateOf(initial) }
     var size by remember { mutableStateOf("32") }
     var format by remember { mutableStateOf("qcow2") }
     var result by remember { mutableStateOf("") }
@@ -62,13 +64,8 @@ internal fun DiskTools(back: () -> Unit) {
         Column(Modifier.padding(padding).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (!running) {
-                modes.indices.chunked(2).forEach { pair ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        pair.forEach { i ->
-                            FilterChip(mode == i, { mode = i; result = "" }, { Text(stringResource(modes[i])) }, Modifier.weight(1f))
-                        }
-                    }
-                }
+                Strip(listOf("创建","信息","转换","差分"),mode){mode=it;result=""}
+                Panel {
                 if (mode != 0) {
                     ALSPathField(stringResource(R.string.disk_source), source) { source = it }
                     ImagePicker(path = source) { source = it }
@@ -79,6 +76,7 @@ internal fun DiskTools(back: () -> Unit) {
                     if (mode != 3) ALSChoiceField("磁盘格式",fmt,listOf("qcow2","raw","vdi","vhdx","vmdk","vpc","qcow","qed","parallels")) { format=it }
                     Text("$images/$name.$fmt", style = MaterialTheme.typography.bodySmall)
                     Text(stringResource(R.string.disk_help), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 }
                 val done = stringResource(R.string.disk_done)
                 Button(onClick = {

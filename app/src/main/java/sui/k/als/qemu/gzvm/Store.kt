@@ -21,7 +21,7 @@ internal class GzvmProfile(val id: String) : QemuConfigStore<QemuGzvmConfig> {
         val source = file(context)
         if (!source.baseFile.exists() && !File(source.baseFile.path + ".bak").exists()) {
             QemuGzvmConfig()
-        } else parseQemuGzvmConfigJson(source.readFully().decodeToString())
+        } else parseQemuGzvmConfigJson(source.readFully().decodeToString()).resolvedNetworks()
     }
 
     override fun save(context: Context, config: QemuGzvmConfig) = synchronized(profileRevision) {
