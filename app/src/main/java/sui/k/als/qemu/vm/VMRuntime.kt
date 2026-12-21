@@ -183,9 +183,9 @@ object VMRuntime {
             return@onMain
         }
         val stopped = state == VMRunState.Stopping
+        failureMessage = if (stopped) null else error
         release(connection)
         state = if (stopped) VMRunState.Stopped else VMRunState.Failed
-        failureMessage = if (stopped) null else error
     }
 
     private fun lost(current: ServiceConnection) = onMain {
@@ -218,6 +218,21 @@ object VMRuntime {
     private fun release(current: ServiceConnection?) {
         if (current == null || connection !== current) {
             return
+        }
+        launch?.let { vm ->
+            val files = ALSApplication.instance.filesDir
+            files.resolve("${vm.runId}.qmp").delete()
+            val result = failureMessage ?: when {
+                restarting -> "Restarting"
+                cleanExit || state == VMRunState.Stopping -> "Stopped"
+                else -> "QEMU process exited unexpectedly"
+            }
+            runCatching {
+                files.resolve("runs").mkdirs()
+                files.resolve("runs/${vm.runId}.log").appendText(
+                    "${System.currentTimeMillis()} manager vm=${vm.profileId} $result\n"
+                )
+            }.onFailure { Log.error("VM", "Cannot record run result", it) }
         }
         connection = null
         qemu = null

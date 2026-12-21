@@ -10,15 +10,15 @@ internal object Log {
     private lateinit var pending: File
     private var installed = false
 
-    fun install(context: Context, clear: Boolean = true) {
+    fun install(context: Context, run: java.util.UUID? = null) {
         synchronized(lock) {
             if (installed) {
                 return
             }
-            path = File(context.filesDir, "als.log").path
+            path = File(context.filesDir, if (run == null) "als.log" else "runs/$run.log").path
             android.system.Os.setenv("ALS_PRIVATE_LOG", path, true)
             pending = File(context.filesDir, "als.${Process.myPid()}.log.pending")
-            if (clear) {
+            if (run == null) {
                 runCatching { File(path).delete() }
             }
             pending.delete()

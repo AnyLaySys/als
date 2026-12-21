@@ -6,7 +6,7 @@ class ALSApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
-        Log.install(this, getProcessName() == packageName)
+        if (getProcessName() == packageName) Log.install(this)
     }
 
     companion object {

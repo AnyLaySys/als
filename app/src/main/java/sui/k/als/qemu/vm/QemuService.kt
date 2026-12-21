@@ -143,6 +143,9 @@ class QemuService : Service() {
         var status: Int? = null
         var error: Throwable? = null
         try {
+            val run = java.util.UUID.fromString(org.json.JSONObject(value.configuration).getString("_run"))
+            Log.install(this, run)
+            Log.info("VM", "run=$run backend=${value.backend}")
             VMNative.load(value.backend)
             var prepared = value.backend.prepare(value.configuration)
             val initialSurface = synchronized(lock) {

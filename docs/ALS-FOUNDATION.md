@@ -84,3 +84,17 @@ product15 正式版 SHA-256 为 71e504a10391a2451ebf485d720b09388554089df3ca92a9
 本机仅一块托管 RAW。离线建立同文件系统硬链接，撤销并重建。Ubuntu 使用新路径为只读底盘，临时 QCOW2 可写，进入 GDM，关机返回 0，qemu-img check 无错。原盘 inode 1674403、块数 36516512、长度 512174850048、mtime 1797711980 均未变。配置改写后恢复并逐字节比对，再次迁移成功。Alpine ISO 只读启动、关机返回 0。清理临时配置、差分盘、测试 ISO 和旧盘入口后链接数为 1。未对任意用户差分链做批量自动搬迁。
 
 证据见 outputs/module14.log、als15-gdm.png、als15-layout.log、als15-before.json、als15-after.json。
+
+## 3 · 常驻服务与 CLI 单实例 · 已验证
+
+PLC110 原厂 gzvm，QEMU 42fa1ae88，product19 正式版 SHA-256 为 95b5cabbc68217e39e77f4fd31108f604dec1769c75a39ed7a43b3b056e5c267。通过 [CLI](als-cli.md) 和 scripts/check-als-cli.sh 核对旧版导入、导出一致性、更新、参数预览、拒绝版本 8 和删除。界面与命令行共享配置。首次安装后需打开 ALS 启动管理服务。
+
+- Alpine Live 退到桌面后 attach 保持 PID 9725，显式硬重启切换到 10490。未处理电源键时 45 秒超时后继续运行，客户机内 poweroff 成功。
+- Ubuntu 差分盘两次 restart，PID 18248 → 18960 → 20438，三次进入 GDM。三次退出均为 0，最后 shutdown 返回 Stopped，tap0 释放，模块引用归零，差分盘检查无错。见 outputs/als19-cycles.log。
+- CLI restart 等待原进程退出再创建新进程。未启用原地 QMP system_reset。多实例隔离另验。
+
+## 4 · 单实例退出与恢复 · 已验证
+
+PLC110 原厂 gzvm，QEMU 42fa1ae88。product19 Alpine 通过客户机 reboot 重建进程并回到登录，poweroff 正常。强杀后发现残留 QMP 文件，product20 已修复。正式版 SHA-256 为 6f489df4ea4b68321dae8461a52f17a83a7145d9c46c5446fa040da24b0dcde3。
+
+product20 的 files/runs/<run>.log 分别记录 2bad09f2 缺失 ISO 返回 ENOENT、01ccddb5 只读 Live 强杀后 Failed、8e1c10dc 重开到登录并 poweroff 返回 0。强杀后三秒检查 QMP、tap0 均消失，原厂模块引用 0。见 outputs/als20-runs.tar。客户机内重启沿用同一启动编号。管理进程本身被杀、多实例、日志管理和端口冲突另验。
