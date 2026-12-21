@@ -39,3 +39,7 @@ VMNative.load 使用 APK 中的 libqemu-gzvm.so。固件和 ROM 默认位于 /da
 直接运行 assembleRelease 只生成未签名包。脚本另用 apksigner 读取 ALS_SIGNING_DIR（默认 ~/.local/share/als-signing）中的 release.p12（别名 als）和 release.pass。
 密钥和口令文件只允许构建用户读取，需在仓库外安全备份。保留对应的 R8 mapping 和原生符号表用于崩溃定位。
 两版包名相同、签名不同，不能直接覆盖彼此。脚本不自动卸载或清除数据。
+
+## 更新手机现有的默认 GZVM 固件
+
+仅用于从旧版 0e611fd5 升级到 edk2-aarch64-gzvm ea45227be 的 CI 固件。将该构建的 fd 文件放到手机 /data/local/tmp/edtlb-ci.fd，关闭虚拟机并保持 ALS 前台，再通过 adb shell su -c sh 的标准输入运行 scripts/update-gzvm-uefi.sh。脚本校验两个 SHA-256，保留同目录 .bak-0e611fd5 备份并原子替换默认文件。自定义路径、其他版本和 UEFI 变量均保持原样。此操作独立于 APK 安装。
