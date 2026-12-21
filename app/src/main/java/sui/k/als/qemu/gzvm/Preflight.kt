@@ -76,7 +76,16 @@ object QemuGzvmPreflight {
             config.diskPaths.filter(String::isNotBlank).forEach { path ->
                 check(File(path).exists()) { "Missing disk: $path" }
                 val mode = if (path.gzvmReadOnlyDisk()) "r" else "rw"
-                RandomAccessFile(path, mode).use { }
+                RandomAccessFile(path, mode).use { disk ->
+                    // A renamed QCOW image must never be exposed as a writable raw disk.
+                    if (path.gzvmDiskFormat() == "raw" && disk.length() >= 8 && disk.readInt() == 0x514649fb) {
+                        val version = disk.readInt()
+                        require(version !in 1..3) {
+                            "QCOW header conflicts with raw disk name: $path (use " +
+                                (if (version == 1) ".qcow)" else ".qcow2)")
+                        }
+                    }
+                }
             }
         }
         if (config.cdrom) {

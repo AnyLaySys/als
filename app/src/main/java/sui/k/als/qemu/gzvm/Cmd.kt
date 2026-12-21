@@ -18,7 +18,7 @@ fun QemuGzvmConfig.qemuDisplayDeviceArgument(
 
 private fun String.qemuDrivePath() = replace(",", ",,")
 
-private fun String.gzvmDiskFormat(): String = when (val ext = File(this).extension.lowercase()) {
+internal fun String.gzvmDiskFormat(): String = when (val ext = File(this).extension.lowercase()) {
     "qcow2", "qcow", "vdi", "vhdx", "vmdk", "vpc", "qed", "parallels" -> ext
     "vhd" -> "vpc"
     "bochs", "cloop", "dmg" -> ext

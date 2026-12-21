@@ -14,6 +14,13 @@ reject() {
 }
 als disk create "$d/blank.qcow2" qcow2 64M
 als disk check "$d/blank.qcow2"
+reject als disk create "$d/wrong.img" qcow2 64M
+reject als disk branch "$d/blank.qcow2" "$d/wrong.img"
+reject als disk clone "$d/blank.qcow2" "$d/wrong.img"
+reject als disk convert "$d/blank.qcow2" "$d/wrong.qcow2" raw
+reject als disk flatten "$d/blank.qcow2" "$d/wrong.img"
+test ! -e "$d/wrong.img"
+test ! -e "$d/wrong.qcow2"
 als disk convert "$iso" "$d/base.qcow2" qcow2
 als disk branch "$d/base.qcow2" "$d/left.qcow2"
 als disk branch "$d/base.qcow2" "$d/right.qcow2"

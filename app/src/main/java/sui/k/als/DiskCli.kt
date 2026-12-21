@@ -1,6 +1,7 @@
 package sui.k.als
 
 import android.system.Os
+import sui.k.als.qemu.gzvm.gzvmDiskFormat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -43,7 +44,10 @@ internal class DiskCli(private val rpc: (JSONObject) -> Any) {
         return info
     }
 
-    private fun output(target: File, write: (File) -> Unit): String {
+    private fun output(target: File, format: String, write: (File) -> Unit): String {
+        require(target.path.gzvmDiskFormat() == format) {
+            "Destination name does not match $format format: $target"
+        }
         check(!target.exists()) { "Destination exists: $target" }
         val temp = File(target.parentFile, ".als-${java.util.UUID.randomUUID()}")
         try {
@@ -159,15 +163,15 @@ internal class DiskCli(private val rpc: (JSONObject) -> Any) {
                         chain(path(2))
                         img(args[1], "--output=json", path(2).path)
                     }
-                    "create" -> output(path(2)) {
+                    "create" -> output(path(2), format(3)) {
                         require(args[4].matches(Regex("[1-9][0-9]*[KMGT]?")))
                         img("create", "-f", format(3), it.path, args[4])
                     }
-                    "branch" -> output(path(3)) {
+                    "branch" -> output(path(3), "qcow2") {
                         val fmt = chain(path(2)).getJSONObject(0).getString("format")
                         img("create", "-f", "qcow2", "-F", fmt, "-b", path(2).canonicalPath, it.path)
                     }
-                    "clone", "convert", "flatten" -> output(path(3)) {
+                    "clone", "convert", "flatten" -> {
                         val info = chain(path(2))
                         val fmt = when (args[1]) {
                             "clone" -> info.getJSONObject(0).getString("format")
@@ -175,7 +179,7 @@ internal class DiskCli(private val rpc: (JSONObject) -> Any) {
                             else -> "qcow2"
                         }
                         require(fmt in formats)
-                        convert(path(2), it, fmt)
+                        output(path(3), fmt) { convert(path(2), it, fmt) }
                     }
                     "merge" -> error("In-place merge disabled. Use disk flatten SOURCE NEW.qcow2")
                     else -> error("Unknown disk operation")
