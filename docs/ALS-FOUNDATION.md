@@ -102,3 +102,7 @@ product20 的 files/runs/<run>.log 分别记录 2bad09f2 缺失 ISO 返回 ENOEN
 ### B · 光盘与磁盘混合启动 · 已验证
 
 PLC110 原厂 gzvm，QEMU 42fa1ae88。product21 正式版 SHA-256 为 99f08e3bca32d7bf2fc1ccb8761c00e03b0644da7ee10d7f444980b98449b688。scripts/check-als-cli.sh 回归通过。第 7 版可选 cdromFirst 默认 false。临时 1 GiB QCOW2 和 Alpine Live 启动两次均到登录，poweroff 后 Stopped。query-block 证实 dr0 可写、cd0 只读各一个。重新编辑为硬盘优先后 args 显示 dr0 为 1，恢复光盘优先后 qom-get 实测 dr0 与其后端均为 2、cd0 与其后端均为 1。ISO 摘要未变，QCOW2 检查无错。见 outputs/als21-qmp.jsonl 和 als21-order.log。未执行系统安装。
+
+## 5 · 并发前提已验证，应用并发待验
+
+PLC110 原厂模块，独立 qemu-system-aarch64 42fa1ae88，product21 私有固件。两进程共享只读 Alpine 3.25.1 ISO，分别使用独立串口与 QMP，无网络。每台 2 核 1024 MiB 时首次退出 2459041799，QMP internal-error。仅改为每台 2048 MiB 后两台均登录，先后正常关机。4 核 2048 MiB 也通过。两台写入各自 Live 内存盘的 /tmp/owner，第一台关机后第二台仍读出 pair2。最终模块引用 0。见 outputs/als21-pair.tar。该对照未确定最低可用内存，不设硬编码下限。ALS 进程、显示、输入、写盘互斥和网络隔离仍待验。
