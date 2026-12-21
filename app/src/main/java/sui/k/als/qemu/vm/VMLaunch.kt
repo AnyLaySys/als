@@ -12,6 +12,8 @@ internal data class VMLaunch(
     val hideKeyboard: Boolean = false,
     val softKeyboard: Boolean = false,
     val consolePid: Int = -1,
+    val profileId: String? = null,
+    val runId: String = java.util.UUID.randomUUID().toString(),
 )
 
 internal data class VMPreparedLaunch(
@@ -25,7 +27,10 @@ internal fun VMBackend.prepare(configuration: String, allowCapture: Boolean = tr
 
     VMBackend.Gzvm -> parseQemuGzvmConfigJson(configuration).let {
         val config = if (allowCapture) it else it.copy(audioInput = false)
-        VMPreparedLaunch(config.toQemuGzvmArgs(), config.audioOutput && config.audioInput) {
+        val run = java.util.UUID.fromString(org.json.JSONObject(configuration).getString("_run"))
+        val path = sui.k.als.ALSApplication.instance.filesDir.resolve("$run.qmp")
+        val args = config.toQemuGzvmArgs() + arrayOf("-qmp", "unix:$path,server=on,wait=off")
+        VMPreparedLaunch(args, config.audioOutput && config.audioInput) {
             QemuGzvmPreflight.run(config)
         }
     }

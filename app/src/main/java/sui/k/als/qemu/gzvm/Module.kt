@@ -11,7 +11,7 @@ internal object GzvmModule {
     private val dir get() = File(app.noBackupFilesDir, "gzvm")
 
     fun stage() {
-        for (name in listOf("gzvm.ko", "module.sh")) {
+        for (name in listOf("gzvm.ko", "module.sh", "als")) {
             val target = AtomicFile(File(dir, name))
             val stream = target.startWrite()
             try {

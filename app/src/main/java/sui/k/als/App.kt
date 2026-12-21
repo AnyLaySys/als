@@ -27,7 +27,7 @@ fun App(
     active: Boolean,
     onDisplay: () -> Unit,
     onConsole: () -> Unit,
-    onStart: (QemuGzvmConfig) -> Unit,
+    onStart: (QemuGzvmConfig, String) -> Unit,
     onEdit: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -157,7 +157,7 @@ fun App(
                         }
                         Row(verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { cfg?.let(onStart) }, enabled = !active && !busy && media.isNotEmpty() && cfg?.validPaths() == true,
+                            Button(onClick = { cfg?.let { onStart(it, profile.id) } }, enabled = !active && !busy && media.isNotEmpty() && cfg?.validPaths() == true,
                                 modifier = Modifier.weight(1f)) { Text(stringResource(R.string.start)) }
                             FilledTonalButton(onClick = { onEdit(profile.id) }, enabled = !active && !busy && cfg != null,
                                 modifier = Modifier.weight(1f)) { Text(stringResource(R.string.vm_edit)) }

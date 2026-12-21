@@ -1,0 +1,4 @@
+#!/system/bin/sh
+set -e
+export CLASSPATH=$(pm path sui.k.als | head -1 | cut -d: -f2)
+exec app_process / sui.k.als.Cli "$@"

@@ -87,10 +87,10 @@ fun Hub(destination: Destination, onNavigate: (Destination) -> Unit) {
         instance
     }
 
-    val startGzvm: (sui.k.als.qemu.gzvm.QemuGzvmConfig) -> Unit = {
+    val startGzvm: (sui.k.als.qemu.gzvm.QemuGzvmConfig, String) -> Unit = { config, id ->
         if (!VMRuntime.state.active) {
             val console = createQemuConsole()
-            HubState.vmLaunch = it.toGzvmVMLaunch().copy(consolePid = console.session.pid)
+            HubState.vmLaunch = config.toGzvmVMLaunch().copy(profileId = id, consolePid = console.session.pid)
             VMRuntime.prepare(HubState.vmLaunch!!)
             onNavigate(Destination.Display)
         }
@@ -135,7 +135,7 @@ fun Hub(destination: Destination, onNavigate: (Destination) -> Unit) {
 
         Destination.Gzvm -> QemuGzvm(
             started = vmState.active,
-            onCreate = startGzvm,
+            onCreate = { startGzvm(it, activity?.intent?.getStringExtra("profile") ?: "config") },
             onDisplay = { onNavigate(Destination.Display) },
             onConsole = {
                 if (HubState.qemuConsole == null) createQemuConsole()

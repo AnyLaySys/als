@@ -15,6 +15,7 @@ internal class GzvmProfile(val id: String) : QemuConfigStore<QemuGzvmConfig> {
     }
 
     private fun file(context: Context) = AtomicFile(File(context.filesDir, "qemu/gzvm/$id.json"))
+    fun exists(context: Context) = id == "config" || file(context).baseFile.isFile
 
     override fun load(context: Context): QemuGzvmConfig = synchronized(profileRevision) {
         val source = file(context)

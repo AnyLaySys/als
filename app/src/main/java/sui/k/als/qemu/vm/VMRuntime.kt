@@ -19,6 +19,7 @@ object VMRuntime {
     private var qemu: Qemu? = null
     private var bound = false
     private var restarting = false
+    private var cleanExit = false
     private var token = 0L
     var reachedRunning = false
         private set
@@ -27,6 +28,7 @@ object VMRuntime {
     var failureMessage by mutableStateOf<String?>(null)
         private set
 
+    internal val busy get() = state in listOf(VMRunState.Starting, VMRunState.Running, VMRunState.Stopping)
     internal val currentLaunch: VMLaunch?
         get() = launch
 
@@ -38,6 +40,7 @@ object VMRuntime {
     }
 
     private fun begin(value: VMLaunch, preserveSurface: Boolean) {
+        cleanExit = false
         token++
         reachedRunning = false
         launch = value
@@ -132,7 +135,7 @@ object VMRuntime {
                 token,
                 value.backend.name,
                 value.workDir,
-                value.configuration,
+                org.json.JSONObject(value.configuration).put("_run", value.runId).toString(),
                 value.consolePid,
                 surface,
                 refreshRate,
@@ -162,16 +165,17 @@ object VMRuntime {
         if (value != token) {
             return@onMain
         }
-        if (status == qemuRestartStatus && state != VMRunState.Stopping) {
-            restarting = true
-            state = VMRunState.Starting
+        if (status == qemuRestartStatus) {
+            restarting = state != VMRunState.Stopping
+            if (restarting) state = VMRunState.Starting
             call { it.restart(token) }
             return@onMain
         }
-        val stopped = state == VMRunState.Stopping || status == 0
-        release(connection)
-        state = if (stopped) VMRunState.Stopped else VMRunState.Failed
-        failureMessage = if (stopped) null else "QEMU exited with status $status"
+        // QEMU has returned, but Android can still bind to its dying service.
+        // Publish Stopped only after onServiceDisconnected.
+        cleanExit = true
+        failureMessage = if (state == VMRunState.Stopping || status == 0) null else "QEMU exited with status $status"
+        state = VMRunState.Stopping
     }
 
     private fun receiveFailed(value: Long, error: String) = onMain {
@@ -192,6 +196,10 @@ object VMRuntime {
         val value = launch
         val stopped = state == VMRunState.Stopping
         release(current)
+        if (cleanExit) {
+            state = if (failureMessage == null) VMRunState.Stopped else VMRunState.Failed
+            return@onMain
+        }
         if (restart && value != null) {
             begin(value, true)
             return@onMain

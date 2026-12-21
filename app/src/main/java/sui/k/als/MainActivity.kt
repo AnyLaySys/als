@@ -24,6 +24,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Log.info("ALS", "MainActivity created")
         val destination = destination
+        startForegroundService(Intent(this, ManagerService::class.java))
         setContent {
             val font = remember {
                 runCatching {
@@ -46,7 +47,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        if (destination == Destination.Backends && isFinishing) HubState.close()
+        if (destination == Destination.Backends && isFinishing && !sui.k.als.qemu.vm.VMRuntime.busy) HubState.close()
         Log.info("ALS", "MainActivity destroyed")
         super.onDestroy()
     }
