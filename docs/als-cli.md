@@ -108,3 +108,5 @@ Use als networks to show port assignments. Set network to false to omit all NICs
 Use als disk grow SOURCE NEW.qcow2 BYTES to flatten and enlarge an offline image into a fresh copy. Size must be larger and divisible by 512. Grow guest partitions and filesystems separately.
 
 Use als disk graph PATH... with files or directories. The result covers scanned roots and ancestors, grouping hard links by device and inode. Inspect errors for missing or locked media. Directly attached ALS disks use exclusive write locks. Local QCOW backing files take shared locks in the worker. External programs and non-QCOW backing formats are outside this lock protocol.
+
+Prefix disk, backup or restore with als tasks submit instead of als to obtain a job UUID. Use als tasks list, als tasks show UUID and als tasks delete UUID. A separate root worker owns the job. Percent is per phase for conversion and comparison. Null means the command does not publish progress. Deletion removes a terminal record only. Jobs do not resume after a reboot.

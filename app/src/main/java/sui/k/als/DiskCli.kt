@@ -10,16 +10,34 @@ import java.io.RandomAccessFile
 import java.util.zip.ZipFile
 
 // Runs in the same root app_process as Cli. Long copies never block the manager.
-internal class DiskCli(private val rpc: (JSONObject) -> Any) {
+internal class DiskCli(private val rpc: (JSONObject) -> Any, private val progress: ((String, Double?) -> Unit)? = null) {
     private val locks = mutableMapOf<String, java.nio.channels.FileLock>()
     private val tmp = File("/data/local/als/tmp/disk-${java.util.UUID.randomUUID()}")
     private val bundle = File(tmp, "qemu-gzvm")
 
     private fun command(vararg args: String): String {
-        val proc = ProcessBuilder(*args).redirectErrorStream(true).apply {
+        val image = args[0].endsWith("/qemu-img")
+        val phase = if (image) args[1] else File(args[0]).name
+        progress?.invoke(phase, null)
+        val report = image && progress != null && phase in listOf("compare", "convert")
+        val actual = args.toMutableList()
+        if (report) actual.add(2, "-p")
+        val proc = ProcessBuilder(actual).redirectErrorStream(true).apply {
             if (args[0].endsWith("/qemu-img")) environment()["LD_LIBRARY_PATH"] = "$bundle/lib"
         }.start()
-        val output = proc.inputStream.bufferedReader().use { it.readText().trim() }
+        val output = proc.inputStream.bufferedReader().use { reader ->
+            if (!report) reader.readText().trim() else buildString {
+                var last = -1
+                reader.forEachLine { line ->
+                    val value = line.substringAfter('(').substringBefore('/').trim().toDoubleOrNull()
+                    if (value == null) appendLine(line)
+                    else if (value.toInt() != last) {
+                        last = value.toInt()
+                        progress?.invoke(phase, value)
+                    }
+                }
+            }
+        }
         check(proc.waitFor() == 0) { output.ifBlank { "Disk operation failed" } }
         return output
     }
