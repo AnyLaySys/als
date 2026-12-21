@@ -39,4 +39,10 @@ product12 正式版 SHA-256 为 020650bcea4ee3a279039842d6fd32d552efd030d3976b04
 
 - 导入第 8 版，出现无法读写配置提示，私有目录仍只有 config.json。
 - 导入第 2 版，isoPath 迁移为 isoPaths，audio=false 迁移为 audioOutput=false，默认固件路径迁移到私有目录。保存后核对 CPU 4、内存 2048、636×1400、独立 I/O 开启、磁盘关闭。启动后核对 QEMU 的 ISO 文件描述符为只读，见 outputs/als12-uefi.png。
-- 原第 7 版 Ubuntu 配置保持 92147b1790ae8f04341610271e4effe022b5571e6cb7101e2a45bfc76e4e2221。第 1、3 至 6 版未逐版实测。
+- 原第 7 版 Ubuntu 配置保持 92147b1790ae8f04341610271e4effe022b5571e6cb7101e2a45bfc76e4e2221。第 1 至 7 版构造样本均已通过正式版文件导入并回读。第 1 版使用设备默认分辨率，第 3 至 7 版保留 800×600，自定义固件路径保留。第 4 至 7 版双磁盘顺序不变，第 6、7 版 audioOutput 优先于旧 audio 字段。证据见 outputs/als12-config.tgz。仅第 2 版样本用于启动。
+
+## 输入专项 · 部分通过
+
+- product12 + Alpine 3.25.1 ISO。屏幕 F2 进入 UEFI，M96BT2 蓝牙键盘（Bus 0005）用方向键和 Enter 选择介质，进入 GRUB 和 Linux。登录后 echo alsbt 有回显，Ctrl+C 中断 sleep 60。用户确认重连，随后实体键盘输入 poweroff 正常返回列表，QEMU 返回 0，原厂模块引用归零。见 outputs/als12-bluetooth.png、outputs/als12-ctrl.png。
+- USB 实物缺失，未验证。蓝牙 Esc、F2、GRUB 手动操作、桌面和跨实例切换仍待验。蓝牙连接时 ADB input text 进入输入法候选框，未送达客户机，需单独检查软键盘提交路径。
+- 七个临时配置和 cfg12 已清理。未替换模块，未修改日常镜像。
