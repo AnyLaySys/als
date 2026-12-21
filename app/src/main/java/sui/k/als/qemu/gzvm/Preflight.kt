@@ -17,13 +17,32 @@ object QemuGzvmPreflight {
 
     private fun lockMedia(config: QemuGzvmConfig) {
         val media = mutableMapOf<String, Boolean>()
-        fun add(path: String, writable: Boolean) {
+        fun add(path: String, writable: Boolean): String {
             val st = Os.stat(path)
             val key = "${st.st_dev}-${st.st_ino}"
             val previous = media.put(key, writable)
             check(previous == null || (!previous && !writable)) { "Duplicate writable disk: $path" }
+            return key
         }
-        if (config.disk) config.diskPaths.filter(String::isNotBlank).forEach { add(it, !it.gzvmReadOnlyDisk()) }
+        if (config.disk) config.diskPaths.filter(String::isNotBlank).forEach { path ->
+            var file = File(path)
+            val seen = mutableSetOf(add(path, !path.gzvmReadOnlyDisk()))
+            while (true) {
+                val parent = RandomAccessFile(file, "r").use { disk ->
+                    if (disk.length() < 20 || disk.readInt() != 0x514649fb || disk.readInt() !in 1..3) return@use null
+                    val offset = disk.readLong()
+                    if (offset == 0L) return@use null
+                    val size = disk.readInt()
+                    require(size in 1..4096 && offset in 20..disk.length() - size) { "Invalid backing reference: $file" }
+                    disk.seek(offset)
+                    val name = ByteArray(size).also { disk.readFully(it) }.decodeToString()
+                    require(!name.contains(':') || name.startsWith('/')) { "Expected local backing file" }
+                    file.resolveSibling(name)
+                } ?: break
+                check(seen.add(add(parent.path, false))) { "Backing cycle at $parent" }
+                file = parent
+            }
+        }
         if (config.cdrom) config.isoPaths.filter(String::isNotBlank).forEach { add(it, false) }
         val dir = File(sui.k.als.ALSApplication.instance.noBackupFilesDir, "media-locks")
         dir.mkdirs()

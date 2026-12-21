@@ -186,3 +186,4 @@ PLC110，原厂 f2631913，QEMU 42fa1ae88，11 个 JNI 库通过核验，签名 
 - product29 3546331d…，临时参数启动 Alpine，3 核，free -m 报告 1465 MiB，eth0 可见。启动前后导出逐字节相同。未知参数拒绝。1024 MiB 对照有一次 CPU0 INTERNAL_ERROR，进程仍在。2048 MiB 对照识别为 2 核。发现关闭网络仍枚举默认网卡，下一项修复。
 - product30 504f201a…，同一配置临时接入 NAT、仅主机、隔离。eth0/1/2 地址前缀 02/06/0a。前两张获得 100.99.99.10 和 100.99.101.10，访问各自网关均 2/2，手机访问仅主机网卡 3/3。隔离口 DHCP 失败符合预期。仅主机口经指定路由访问 TEST-NET 超时，FORWARD 丢弃计数为零，未证实具体丢包位置。关机无 TAP，IP 转发恢复 0，系统表 1002 保持 dummy0。无覆盖重启后只有 lo 和两核。参考 DroidVM-Daemon c9db120 的 vm/boot_plan.cpp、vm/nic.cpp 和 network/ports.h。ALS 保留独立 TAP 设计，不接管宿主上行端口。
 - product31 6ffb98a7…，Alpine 差分盘扩至 536870912 字节新盘，compare 通过，check-errors 为 0，底盘和叶盘摘要不变。拒绝缩小和覆盖。仅用新盘启动，客户机 vda 为 1048576 个扇区。
+- product32 4689f589…，两叶共用一底盘，图查询返回 3 节点及双向关系。启动左叶进入 Alpine 后，经硬链接启动底盘写入被拒，首机 PID 18655 不变，运行盘查询报告占用。关机后底盘摘要不变。参考 vm/qemu_disk_graph.cpp 的父节点只读约束。

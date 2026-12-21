@@ -14,7 +14,7 @@ object Cli {
             val op = args.firstOrNull() ?: "help"
             if (op == "help") {
                 println("als stats ID | logs list [ID] | logs save/export RUN FILE | logs pin/unpin/delete RUN | logs prune")
-                println("als disk grow SOURCE NEW.qcow2 BYTES | create PATH FORMAT SIZE | info/check/map PATH | branch/clone/flatten SOURCE DEST | convert SOURCE DEST FORMAT")
+                println("als disk graph PATH... | grow SOURCE NEW.qcow2 BYTES | create PATH FORMAT SIZE | info/check/map PATH | branch/clone/flatten SOURCE DEST | convert SOURCE DEST FORMAT")
                 println("als backup ID NEW_DIR | restore BACKUP NEW_DIR")
                 println("als list|networks|status [ID]|create FILE|import FILE|show ID|export ID|args ID [--once FILE]|update ID FILE|delete ID|start ID [--once FILE]|attach ID|shutdown ID|restart ID [--hard]|force-stop ID")
                 return

@@ -106,3 +106,5 @@ For a disposable disk use disk branch first, then pass diskPaths with the branch
 Use als networks to show port assignments. Set network to false to omit all NICs. With network enabled, networks defaults to ["nat"]. Use ["nat","host","isolated"] to attach three independent adapters. Each mode has one dedicated port per worker. Only NAT has an uplink and supports tcpForwards. Put NAT first for forwarding. Host provides DHCP without a default route. Isolated has no host IP, DHCP or switch. These ports do not form a shared LAN.
 
 Use als disk grow SOURCE NEW.qcow2 BYTES to flatten and enlarge an offline image into a fresh copy. Size must be larger and divisible by 512. Grow guest partitions and filesystems separately.
+
+Use als disk graph PATH... with files or directories. The result covers scanned roots and ancestors, grouping hard links by device and inode. Inspect errors for missing or locked media. Directly attached ALS disks use exclusive write locks. Local QCOW backing files take shared locks in the worker. External programs and non-QCOW backing formats are outside this lock protocol.

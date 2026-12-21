@@ -1,6 +1,7 @@
 package sui.k.als
 
 import android.system.Os
+import android.system.OsConstants
 import sui.k.als.qemu.gzvm.gzvmDiskFormat
 import org.json.JSONArray
 import org.json.JSONObject
@@ -158,6 +159,42 @@ internal class DiskCli(private val rpc: (JSONObject) -> Any) {
                 "backup" -> backup(args[1], path(2))
                 "restore" -> restore(path(1), path(2))
                 else -> when (args[1]) {
+                    "graph" -> {
+                        val nodes = JSONObject()
+                        val errors = JSONObject()
+                        fun node(file: File): JSONObject {
+                            val stat = Os.stat(file.path)
+                            val key = "${stat.st_dev}-${stat.st_ino}"
+                            return nodes.optJSONObject(key) ?: JSONObject().put("path", file.canonicalPath)
+                                .put("children", JSONArray()).also { nodes.put(key, it) }
+                        }
+                        for (arg in args.drop(2)) {
+                            val root = File(arg).absoluteFile
+                            require(root.exists()) { "Missing: $root" }
+                            val files = if (root.isDirectory) root.walkTopDown().onEnter {
+                                !OsConstants.S_ISLNK(Os.lstat(it.path).st_mode)
+                            }.filter { it.isFile && it.extension.lowercase() in formats + listOf("img", "vhd") }
+                            else sequenceOf(root)
+                            for (file in files) try {
+                                val list = chain(file)
+                                var child: JSONObject? = null
+                                for (i in 0 until list.length()) {
+                                    val entry = list.getJSONObject(i)
+                                    val current = node(File(entry.getString("filename"))).put("format", entry.getString("format"))
+                                    child?.let {
+                                        val children = current.getJSONArray("children")
+                                        val path = it.getString("path")
+                                        if ((0 until children.length()).none { n -> children.getString(n) == path }) children.put(path)
+                                        it.put("parent", current.getString("path"))
+                                    }
+                                    child = current
+                                }
+                            } catch (e: Exception) {
+                                errors.put(file.path, e.message ?: "Unavailable")
+                            }
+                        }
+                        JSONObject().put("nodes", nodes).put("errors", errors).toString()
+                    }
                     "info" -> chain(path(2)).toString()
                     "check", "map" -> {
                         chain(path(2))
