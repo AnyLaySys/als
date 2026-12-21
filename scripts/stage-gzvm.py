@@ -80,3 +80,20 @@ else:
     manifest.parent.mkdir(parents=True, exist_ok=True)
     manifest.write_text(json.dumps(hashes, sort_keys=True))
 print(len(libs), "JNI libraries", hashlib.sha256(libs["libqemu-gzvm.so"]).hexdigest())
+
+# Standalone binaries use versioned SONAMEs, unlike the JNI build.
+asset = root / "app/src/main/assets/disk-tools.tar"
+with tempfile.TemporaryDirectory() as tmp:
+    tools = Path(tmp) / asset.name
+    with tarfile.open(args.bundle) as src, tarfile.open(tools, "w") as dst:
+        for entry in src:
+            if entry.name == "qemu-gzvm/qemu-img" or re.fullmatch(r"qemu-gzvm/lib/lib[\w.+-]+", entry.name):
+                if not entry.isfile():
+                    raise SystemExit("Expected regular file " + entry.name)
+                dst.addfile(entry, src.extractfile(entry))
+        dst.getmember("qemu-gzvm/qemu-img")
+    if args.apk:
+        with zipfile.ZipFile(args.apk) as apk:
+            assert apk.read("assets/" + asset.name) == tools.read_bytes()
+    else:
+        asset.write_bytes(tools.read_bytes())

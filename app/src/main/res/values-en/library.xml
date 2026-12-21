@@ -1,0 +1,28 @@
+<resources>
+    <string name="library">Machines</string>
+    <string name="tools">Disk tools</string>
+    <string name="import_vm">Import JSON</string>
+    <string name="unsupported">No GZVM or Gunyah device found. Check your kernel modules and retry.</string>
+    <string name="browse">Browse files</string>
+    <string name="parent_dir">Up</string>
+    <string name="images_dir">Images</string>
+    <string name="phone_dir">Phone</string>
+    <string name="disk_new">Create disk</string>
+    <string name="disk_info">Inspect</string>
+    <string name="disk_copy">Convert or clone</string>
+    <string name="disk_overlay">Create overlay</string>
+    <string name="disk_target">New name in Images</string>
+    <string name="disk_size">Size (GiB)</string>
+    <string name="disk_run">Run</string>
+    <string name="disk_help">Outputs are new files. Keep the backing disk unchanged and in place when using overlays.</string>
+    <string name="general_tab">General</string>
+    <string name="storage_tab">Storage</string>
+    <string name="display_tab">Input</string>
+    <string name="advanced_tab">More</string>
+    <string name="library_empty">Empty or inaccessible directory</string>
+    <string name="backend_retry">Scan again</string>
+    <string name="disk_source">Absolute source path</string>
+    <string name="disk_done">Completed</string>
+    <string name="disk_wait">Working. Keep ALS open.</string>
+    <string name="disk_import">New profile from file</string>
+</resources>

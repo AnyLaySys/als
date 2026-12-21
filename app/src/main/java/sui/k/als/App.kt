@@ -15,7 +15,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 import sui.k.als.qemu.gzvm.*
-import sui.k.als.ui.ALSScaffold
+import sui.k.als.ui.*
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import sui.k.als.qemu.vm.validPaths
 import java.util.UUID
 
@@ -70,13 +72,45 @@ fun App(
         dismissButton = { TextButton(onClick = { stopping = false }) {
             Text(stringResource(android.R.string.cancel))
         } })
-    ALSScaffold(title = stringResource(R.string.vm_library), subtitle = "ALS", actions = {
-        TextButton(onClick = { create(null) }, enabled = !active && !busy) {
-            Text(stringResource(R.string.profile_new))
-        }
+    var tools by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (tools && !active) {
+        DiskTools { tools = false }
+        return
+    }
+    val gz = "gzvm" in backends
+    Scaffold(floatingActionButton = {
+        if (!active && gz && !busy) ExtendedFloatingActionButton(
+            onClick = { create(null) },
+            icon = { Icon(painterResource(R.drawable.add), null) },
+            text = { Text(stringResource(R.string.profile_new)) },
+            containerColor = MaterialTheme.colorScheme.primary)
     }) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        LazyColumn(Modifier.padding(padding).fillMaxSize(),
+            contentPadding = PaddingValues(20.dp, 22.dp, 20.dp, 108.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            item {
+                Text("ALS   /   " + backends.joinToString("  ·  ") { it.uppercase() },
+                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                Text(stringResource(R.string.library), style = MaterialTheme.typography.headlineLarge,
+                    fontWeight = FontWeight.Bold, modifier = Modifier.padding(vertical = 8.dp))
+                if (!active && !busy) Row(verticalAlignment = Alignment.CenterVertically) {
+                    FilledTonalButton(onClick = { tools = true }) { Text(stringResource(R.string.tools)) }
+                    if (gz) ImagePicker(json = true) { path ->
+                        val profile = GzvmProfile(UUID.randomUUID().toString())
+                        change({
+                            val text = rootRead("test -f ${quote(path)} && head -c 65537 ${quote(path)}")
+                            require(text.toByteArray().size <= 65536 && org.json.JSONObject(text).getInt("schemaVersion") == 7)
+                            val config = parseQemuGzvmConfigJson(text)
+                            require(config.validPaths() && config.cpuCores > 0 && config.memMiB > 0)
+                            profile.save(context, config)
+                        }) { onEdit(profile.id) }
+                    }
+                }
+            }
+            if (backends.isEmpty()) item {
+                Text(stringResource(R.string.unsupported))
+                TextButton({ scope.launch { runCatching { detect() } } }) { Text(stringResource(R.string.backend_retry)) }
+            }
             if (active) item {
                 Button(onClick = onDisplay, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.vm_return))
@@ -90,20 +124,25 @@ fun App(
                     }
                 }
             }
-            items(machines, key = { it.first.id }) { (profile, cfg) ->
+            if (gz) items(machines, key = { it.first.id }) { (profile, cfg) ->
                 var menu by remember { mutableStateOf(false) }
                 Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
                     Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("QEMU  /  GZVM", style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                            if (profile == defaultProfile) Text(stringResource(R.string.vm_default),
-                                style = MaterialTheme.typography.labelMedium)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                                Icon(painterResource(R.drawable.preview), null, Modifier.padding(12.dp).size(26.dp),
+                                    tint = MaterialTheme.colorScheme.primary)
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(cfg?.name?.ifBlank { stringResource(R.string.profile_new) }
+                                    ?: stringResource(R.string.profile_error), style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (profile == defaultProfile) Text(stringResource(R.string.vm_default),
+                                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            }
                         }
-                        Text(cfg?.name?.ifBlank { stringResource(R.string.profile_new) }
-                            ?: stringResource(R.string.profile_error), style = MaterialTheme.typography.headlineSmall,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
                         val media = cfg?.let {
                             (if (it.disk) it.diskPaths else emptyList()) +
                                 (if (it.cdrom) it.isoPaths else emptyList())
@@ -138,9 +177,9 @@ fun App(
                     }
                 }
             }
-            item {
+            if ("gunyah" in backends) item {
                 OutlinedButton(onClick = onQemuGunyah, enabled = !active && !busy, modifier = Modifier.fillMaxWidth()) {
-                    Text("QEMU Gunyah")
+                    Text("Gunyah  ·  " + stringResource(R.string.vm_edit))
                 }
             }
         }

@@ -49,16 +49,13 @@ fun Splash(onTimeout: () -> Unit) {
         if (inputPath.isEmpty()) inputPath = suDir
         val worked = withContext(Dispatchers.IO) {
             runCatching {
-                Runtime.getRuntime().exec(arrayOf(suDir, "-v")).waitFor() == 0
+                detect(); true
             }.getOrDefault(false)
         }
         checking = false
         if (!worked) {
             failed = true
             return@LaunchedEffect
-        }
-        withContext(Dispatchers.IO) {
-            QemuGunyahConfigStore.load(context)
         }
         onTimeout()
     }

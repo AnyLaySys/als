@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 7,
+  "name": "Alpine Live",
+  "cpuCores": 4,
+  "memMiB": 2048,
+  "cdrom": true,
+  "isoPaths": ["/data/local/tmp/als/images/alpine.iso"],
+  "disk": false,
+  "diskPaths": [],
+  "iothread": true,
+  "network": true,
+  "width": 636,
+  "height": 1400,
+  "softKeyboard": true
+}

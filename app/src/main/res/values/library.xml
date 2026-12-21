@@ -1,0 +1,28 @@
+<resources>
+    <string name="library">虚拟机库</string>
+    <string name="tools">磁盘工具</string>
+    <string name="import_vm">导入 JSON</string>
+    <string name="unsupported">未发现 GZVM 或 Gunyah 设备，请检查内核模块后重试。</string>
+    <string name="browse">浏览文件</string>
+    <string name="parent_dir">上一级</string>
+    <string name="images_dir">镜像库</string>
+    <string name="phone_dir">手机存储</string>
+    <string name="disk_new">新建磁盘</string>
+    <string name="disk_info">查看信息</string>
+    <string name="disk_copy">转换或克隆</string>
+    <string name="disk_overlay">创建覆盖盘</string>
+    <string name="disk_target">新文件名（保存在镜像库）</string>
+    <string name="disk_size">容量（GiB）</string>
+    <string name="disk_run">执行</string>
+    <string name="disk_help">只生成新文件，保留原盘。覆盖盘依赖原盘，请勿移动或写入原盘。</string>
+    <string name="general_tab">常规</string>
+    <string name="storage_tab">存储</string>
+    <string name="display_tab">交互</string>
+    <string name="advanced_tab">高级</string>
+    <string name="library_empty">无法读取目录或目录为空</string>
+    <string name="backend_retry">重新检测</string>
+    <string name="disk_source">源文件绝对路径</string>
+    <string name="disk_done">操作完成</string>
+    <string name="disk_wait">正在处理，请保持应用打开</string>
+    <string name="disk_import">从文件新建配置</string>
+</resources>

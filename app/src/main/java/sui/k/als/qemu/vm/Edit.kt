@@ -93,25 +93,26 @@ internal fun QemuEditor(
 ) {
     ALSScaffold(title = title, onBack = onBack) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).imePadding().padding(horizontal = 12.dp)) {
+            var page by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf(R.string.general_tab, R.string.storage_tab, R.string.display_tab, R.string.advanced_tab)
+                    .forEachIndexed { i, label ->
+                        FilterChip(page == i, { page = i }, { Text(stringResource(label)) }, Modifier.weight(1f))
+                    }
+            }
+            key(page) {
             Column(
                 Modifier.weight(1f).fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
+                if (page == 0) {
                 ALSSection(stringResource(R.string.basic_config)) {
                     ALSTextField(stringResource(R.string.config_name), state.name) {
                         onChange(
                             QemuEditorChange.Name(it)
                         )
-                    }
-                    ALSPathField(stringResource(R.string.uefi_path), state.uefiPath) {
-                        onChange(QemuEditorChange.UefiPath(it))
-                    }
-                    ALSPathField(
-                        stringResource(R.string.efi_virtio_rom_path), state.efiVirtioRomPath
-                    ) {
-                        onChange(QemuEditorChange.EfiVirtioRomPath(it))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ALSTextField(
@@ -132,6 +133,8 @@ internal fun QemuEditor(
                         }
                     }
                 }
+                }
+                if (page == 1) {
                 ALSSection(stringResource(R.string.storage)) {
                     ALSSwitchRow(stringResource(R.string.cdrom), checked = state.cdrom) {
                         onChange(QemuEditorChange.Cdrom(it))
@@ -144,7 +147,7 @@ internal fun QemuEditor(
                                     path,
                                     Modifier.weight(1f)
                                 ) { onChange(QemuEditorChange.IsoPath(index, it)) }
-                                ImagePicker(iso = true) { onChange(QemuEditorChange.IsoPath(index, it)) }
+                                ImagePicker(iso = true, path = path) { onChange(QemuEditorChange.IsoPath(index, it)) }
                                 if (state.isoPaths.size > 1) {
                                     ALSIconAction(
                                         R.drawable.delete, stringResource(R.string.remove_cdrom)
@@ -169,7 +172,7 @@ internal fun QemuEditor(
                                     path,
                                     Modifier.weight(1f)
                                 ) { onChange(QemuEditorChange.DiskPath(index, it)) }
-                                ImagePicker(iso = false) { onChange(QemuEditorChange.DiskPath(index, it)) }
+                                ImagePicker(iso = false, path = path) { onChange(QemuEditorChange.DiskPath(index, it)) }
                                 if (state.diskPaths.size > 1) {
                                     ALSIconAction(
                                         R.drawable.delete, stringResource(R.string.remove_disk)
@@ -189,6 +192,8 @@ internal fun QemuEditor(
                         onChange(QemuEditorChange.Iothread(it))
                     }
                 }
+                }
+                if (page == 2) {
                 ALSSection(stringResource(R.string.display_section)) {
                     ALSChoiceField(
                         stringResource(R.string.display_device),
@@ -254,6 +259,20 @@ internal fun QemuEditor(
                         onChange(QemuEditorChange.AudioOutput(it))
                     }
                 }
+                }
+                if (page == 3) {
+                ALSSection("UEFI") {
+                    ALSPathField(stringResource(R.string.uefi_path), state.uefiPath) {
+                        onChange(QemuEditorChange.UefiPath(it))
+                    }
+                    ImagePicker(path = state.uefiPath) { onChange(QemuEditorChange.UefiPath(it)) }
+                    ALSPathField(
+                        stringResource(R.string.efi_virtio_rom_path), state.efiVirtioRomPath
+                    ) {
+                        onChange(QemuEditorChange.EfiVirtioRomPath(it))
+                    }
+                    ImagePicker(path = state.efiVirtioRomPath) { onChange(QemuEditorChange.EfiVirtioRomPath(it)) }
+                }
                 ALSSection(stringResource(R.string.devices)) {
                     ALSSwitchRow(
                         stringResource(R.string.network), deviceCommands.network, state.network
@@ -271,6 +290,8 @@ internal fun QemuEditor(
                     Text(stringResource(R.string.qemu_arguments) + if (expanded) " −" else " +")
                 }
                 if (expanded) Text(qemuArguments(), style = MaterialTheme.typography.bodySmall)
+                }
+            }
             }
                 if (started) {
                     Row(
