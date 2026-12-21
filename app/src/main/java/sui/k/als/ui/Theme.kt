@@ -48,7 +48,7 @@ fun ALSTheme(content: @Composable () -> Unit) {
         lineHeight = lineHeight.sp
     )
     MaterialTheme(
-        colorScheme = Colors, typography = Typography(
+        colorScheme = if (androidx.compose.foundation.isSystemInDarkTheme()) Colors else lightColorScheme(primary=Color(0xFF006B58),secondaryContainer=Color(0xFFD0F3E9),onSecondaryContainer=Color(0xFF005443),surface=Color(0xFFFCFDFC),background=Color(0xFFFCFDFC),surfaceContainerLow=Color(0xFFF1F6F4),outlineVariant=Color(0xFFDCE5E2)), typography = Typography(
             displayLarge = style(57, 63),
             displayMedium = style(48, 54),
             displaySmall = style(45, 51),

@@ -1,0 +1,212 @@
+package sui.k.als.qemu.gzvm
+
+import android.app.Activity
+import androidx.activity.compose.*
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.*
+import sui.k.als.Line
+import sui.k.als.media
+import sui.k.als.ui.*
+import sui.k.als.qemu.vm.*
+
+@Composable
+internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back:()->Unit){
+    val context=LocalContext.current as Activity
+    val source=context.intent.getStringExtra("source")
+    var initial by rememberSaveable { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf("") }
+    LaunchedEffect(Unit){
+        if(initial==null) runCatching { withContext(Dispatchers.IO){
+            when {
+                source==null -> profile.load(context)
+                source.startsWith("copy:") -> GzvmProfile(source.drop(5)).load(context).let{it.copy(name=it.name+" 副本")}
+                source.startsWith("json:") -> {
+                    val path=quote(source.drop(5))
+                    val data=rootRead("test -f $path && head -c 65537 $path")
+                    require(data.toByteArray().size<=65536){"配置超过 64 KiB"}
+                    parseQemuGzvmConfigJson(data)
+                }
+                else -> QemuGzvmConfig(name="",disk=source=="已有磁盘",cdrom=source=="安装镜像",
+                    cdromFirst=source=="安装镜像",isoPaths=if(source=="安装镜像") listOf("") else emptyList(),
+                    extraArgs=listOf("-usb"))
+            }.toQemuGzvmJson()
+        } }.onSuccess { initial=it }.onFailure { error=it.toString() }
+    }
+    if(error.isNotEmpty()) AlertDialog({error=""},title={Text("请检查配置")},text={Text(error)},confirmButton={
+        TextButton({error="";if(initial==null) back()}){Text("关闭")}
+    })
+    val base=remember(initial){initial?.let(::parseQemuGzvmConfigJson)} ?: return
+    var cfg by rememberSaveable(stateSaver=Saver<QemuGzvmConfig,String>({it.toQemuGzvmJson()},{parseQemuGzvmConfigJson(it)})){mutableStateOf(base)}
+    var cpu by rememberSaveable {mutableStateOf(base.cpuCores.toString())}
+    var ram by rememberSaveable {mutableStateOf(base.memMiB.toString())}
+    var width by rememberSaveable {mutableStateOf(base.width.toString())}
+    var height by rememberSaveable {mutableStateOf(base.height.toString())}
+    val oldPorts=base.tcpForwards.entries.joinToString(","){it.key.toString()+":"+it.value}
+    var ports by rememberSaveable {mutableStateOf(oldPorts)}
+    val flags=listOf("-usb","-mem-prealloc","-no-reboot","-nodefaults","-no-user-config")
+    val original=remember(base){
+        val map=mutableMapOf<String,String>()
+        val iter=base.extraArgs.iterator()
+        while(iter.hasNext()){
+            val k=iter.next()
+            val v=if(k in flags) "1" else iter.next()
+            map[k]=map[k]?.let{it+"\n"+v} ?: v
+        }
+        map
+    }
+    var args by rememberSaveable { mutableStateOf(HashMap(original)) }
+    fun set(k:String,v:String){args=HashMap(args).apply{if(v.isBlank()) remove(k) else put(k,v)}}
+    var discard by remember {mutableStateOf(false)}
+    var preview by remember {mutableStateOf("")}
+    var section by rememberSaveable {mutableStateOf(when(source){"Linux 内核"->"启动";"安装镜像","已有磁盘"->"存储";else->""})}
+    val mic=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){ok->
+        cfg=cfg.copy(audioInput=ok,audioOutput=ok || cfg.audioOutput)
+    }
+    fun leave(){
+        if(cfg!=base || original!=args || ports!=oldPorts || cpu!=base.cpuCores.toString() || ram!=base.memMiB.toString() ||
+            width!=base.width.toString() || height!=base.height.toString()) discard=true else back()
+    }
+    BackHandler {leave()}
+    fun commit(mode:Int){
+        discard=false
+        runCatching {
+            fun positive(s:String,label:String)=s.toIntOrNull()?.takeIf {it>0} ?: error("$label 必须是正整数")
+            val routes=mutableMapOf<Int,Int>()
+            if(ports.isNotBlank()){
+                require(cfg.networks.first()=="nat"){"转发要求第一张网卡为 NAT，请调整顺序或清空转发"}
+                ports.split(",").forEach{
+                    val pair=it.trim().split(":")
+                    require(pair.size==2){"请使用 宿主端口:客户机端口"}
+                    val h=positive(pair[0],"宿主端口")
+                    require(h !in routes){"宿主端口重复"}
+                    routes[h]=positive(pair[1],"客户机端口")
+                }
+            }
+            val extra=if(args==original) base.extraArgs else args.toSortedMap().flatMap { (k,v)-> if(k in flags) listOf(k) else v.lines().filter(String::isNotBlank).flatMap{listOf(k,it)} }
+            val c=cfg.copy(cpuCores=positive(cpu,"CPU"),memMiB=positive(ram,"内存"),width=positive(width,"宽度"),
+                height=positive(height,"高度"),extraArgs=extra,tcpForwards=routes,name=cfg.name.trim())
+            require(c.name.isNotEmpty()){"请填写名称"}
+            require(c.validPaths()){"请使用绝对文件路径"}
+            val checked=parseQemuGzvmConfigJson(c.toQemuGzvmJson())
+            if(mode==2){preview=checked.toQemuGzvmArgs(profile=profile.id).joinToString("\n");return}
+            require(VMRuntime.find(profile.id)?.busy!=true){"请先关闭这台虚拟机"}
+            if(mode==1) require(c.media().isNotEmpty() || "-kernel" in args){"请先选择启动介质"}
+            profile.save(context,checked)
+            if(mode==1) start(checked)
+            back()
+        }.onFailure {error=it.message ?: it.toString()}
+    }
+    if(discard) AlertDialog({discard=false},title={Text("保存这次修改？")},confirmButton={TextButton({commit(0)}){Text("保存")}},
+        dismissButton={Row{TextButton(back){Text("放弃")};TextButton({discard=false}){Text("继续编辑")}}})
+    if(preview.isNotEmpty()) AlertDialog({preview=""},title={Text("启动预览 · 槽位 0")},text={
+        SelectionContainer { Text(preview,Modifier.verticalScroll(rememberScrollState()),style=MaterialTheme.typography.bodySmall) }
+    },confirmButton={TextButton({preview=""}){Text("关闭")}})
+    ALSScaffold(if(source==null) "硬件设置" else "新建虚拟机",onBack={leave()},actions={
+        TextButton({commit(2)}){Text("预览命令")}
+    }){pad->
+        Column(Modifier.padding(pad).fillMaxSize().imePadding()){
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                ALSTextField("虚拟机名称",cfg.name){cfg=cfg.copy(name=it)}
+                Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                    ALSTextField("vCPU",cpu,Modifier.weight(1f),numeric=true){cpu=it}
+                    ALSTextField("内存 · MiB",ram,Modifier.weight(1f),numeric=true){ram=it}
+                }
+                @Composable fun group(t:String,n:String,body:@Composable ()->Unit){
+                    Line(t,n,{section=if(section==t) "" else t}){Text(if(section==t) "收起" else "展开",color=MaterialTheme.colorScheme.primary)}
+                    if(section==t) body()
+                }
+                @Composable fun path(t:String,v:String,iso:Boolean?=null,f:(String)->Unit){
+                    ALSTextField(t,v,path=true,trailing={ImagePicker(iso,v,select=f)},onValueChange=f)
+                }
+                group("存储",cfg.media().joinToString {it.substringAfterLast('/')}.ifEmpty{"未选择介质"}){
+                    for(cd in listOf(false,true)){
+                        val t=if(cd) "安装镜像" else "磁盘"
+                        val files=if(cd) cfg.isoPaths else cfg.diskPaths
+                        fun replace(list:List<String>){cfg=if(cd) cfg.copy(isoPaths=list) else cfg.copy(diskPaths=list)}
+                        val enabled=if(cd) cfg.cdrom else cfg.disk
+                        ALSSwitchRow(t,checked=enabled){on->
+                            cfg=if(cd)cfg.copy(cdrom=on) else cfg.copy(disk=on)
+                            if(on && files.isEmpty()) replace(listOf(""))
+                        }
+                        if(enabled){
+                            files.forEachIndexed { i,v->
+                                Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+                                    Box(Modifier.weight(1f)){path(t+" "+(i+1),v,cd){s->replace(files.toMutableList().apply{set(i,s)})}}
+                                    if(files.size>1) TextButton({replace(files.filterIndexed{j,_->i!=j})}){Text("移除")}
+                                }
+                            }
+                            TextButton({replace(files+"")}){Text("+ 添加"+t)}
+                        }
+                    }
+                    if(cfg.disk || cfg.cdrom) ALSSwitchRow("独立 I/O 线程",checked=cfg.iothread){cfg=cfg.copy(iothread=it)}
+                    if(cfg.cdrom) ALSSwitchRow("优先从安装镜像启动",checked=cfg.cdromFirst){cfg=cfg.copy(cdromFirst=it)}
+                }
+                group("启动",args["-kernel"]?.substringAfterLast('/') ?: "UEFI"){
+                    path("固件",cfg.uefiPath){cfg=cfg.copy(uefiPath=it)}
+                    path("VirtIO ROM",cfg.efiVirtioRomPath){cfg=cfg.copy(efiVirtioRomPath=it)}
+                    path("Linux 内核",args["-kernel"].orEmpty()){set("-kernel",it)}
+                    if("-kernel" in args || args.keys.any{it in listOf("-initrd","-dtb","-append")}){
+                        for(k in listOf("-initrd","-dtb")) path(k,args[k].orEmpty()){set(k,it)}
+                        ALSTextField("内核参数",args["-append"].orEmpty()){set("-append",it)}
+                    }
+                    ALSTextField("启动选项 · -boot",args["-boot"].orEmpty(),placeholder="menu=on"){set("-boot",it)}
+                    ALSSwitchRow("重启时关机",checked="-no-reboot" in args){set("-no-reboot",if(it)"1" else "")}
+                }
+                group("网络",if(cfg.network) cfg.networks.joinToString("  /  ") else "未连接"){
+                    ALSSwitchRow("启用网络",checked=cfg.network){cfg=cfg.copy(network=it)}
+                    if(cfg.network){
+                        Text("按选择顺序添加网卡。首卡为 NAT 时可使用本机 TCP 转发。",style=MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                            listOf("nat","host","isolated").forEach {k->
+                                val on=k in cfg.networks
+                                FilterChip(on,{cfg=cfg.copy(networks=if(on) cfg.networks-k else cfg.networks+k)},{Text(k)},enabled=!on || cfg.networks.size>1)
+                            }
+                        }
+                        ALSTextField("TCP 转发 · 127.0.0.1",ports,placeholder="2222:22,8080:80",supporting="本机 1024–65535 → 客户机 1–65535"){ports=it}
+                    }
+                }
+                group("显示与输入",cfg.displayDevice+"   ·   "+if("-usb" in args)"USB" else "VirtIO"){
+                    ALSChoiceField("显示设备",cfg.displayDevice,listOf("virtio-gpu-gl-pci","ramfb","off")){cfg=cfg.copy(displayDevice=it)}
+                    if(cfg.displayDevice=="virtio-gpu-gl-pci") Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        ALSTextField("宽度",width,Modifier.weight(1f),numeric=true){width=it}
+                        ALSTextField("高度",height,Modifier.weight(1f),numeric=true){height=it}
+                    }
+                    ALSSwitchRow("USB 输入","xHCI · 关闭后使用 VirtIO","-usb" in args){set("-usb",if(it)"1" else "")}
+                    ALSSwitchRow("键盘",checked=cfg.keyboard){cfg=cfg.copy(keyboard=it)}
+                    ALSSwitchRow("绝对定位指针",checked=cfg.tablet){cfg=cfg.copy(tablet=it)}
+                    ALSSwitchRow("隐藏键盘按钮",checked=cfg.hideKeyboard){cfg=cfg.copy(hideKeyboard=it)}
+                    ALSSwitchRow("使用软键盘",checked=cfg.softKeyboard){cfg=cfg.copy(softKeyboard=it)}
+                    ALSSwitchRow("串口控制台",checked=cfg.serial){cfg=cfg.copy(serial=it)}
+                }
+                group("音频",if(cfg.audioOutput)"AAudio · 需要 virtio-snd 驱动" else "已关闭"){
+                    ALSSwitchRow("播放",checked=cfg.audioOutput){cfg=cfg.copy(audioOutput=it,audioInput=it && cfg.audioInput)}
+                    ALSSwitchRow("麦克风",checked=cfg.audioInput){if(it) mic.launch(android.Manifest.permission.RECORD_AUDIO) else cfg=cfg.copy(audioInput=false)}
+                }
+                group("高级参数","内存、时钟、看门狗与设备属性"){
+                    for((k,t) in listOf("-mem-prealloc" to "预分配内存","-nodefaults" to "不创建设备默认项","-numa" to "单 NUMA 节点")){
+                        ALSSwitchRow(t,k,k in args){set(k,if(!it) "" else if(k=="-numa") "node" else "1")}
+                    }
+                    ALSChoiceField("看门狗 · 需客户机启用 SBSA 驱动",args["-watchdog-action"]?:"关闭",
+                        listOf("关闭","reset","shutdown","poweroff","pause","debug","none")){set("-watchdog-action",if(it=="关闭")"" else it)}
+                    for((k,t) in listOf("-name" to "QEMU 名称","-uuid" to "UUID","-rtc" to "实时时钟","-seed" to "随机种子","-msg" to "日志选项","-global" to "设备属性 · 每行一条")){
+                        ALSTextField("$t  $k",args[k].orEmpty(),singleLine=k!="-global"){set(k,it)}
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+            Row(Modifier.padding(16.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                OutlinedButton({commit(0)},Modifier.weight(1f)){Text("保存")}
+                Button({commit(1)},Modifier.weight(1.5f)){Text("保存并启动")}
+            }
+        }
+    }
+}

@@ -53,10 +53,10 @@ internal fun DiskTools(back: () -> Unit) {
     var name by remember { mutableStateOf("") }
     var source by remember { mutableStateOf("") }
     var size by remember { mutableStateOf("32") }
-    var raw by remember { mutableStateOf(false) }
+    var format by remember { mutableStateOf("qcow2") }
     var result by remember { mutableStateOf("") }
     var running by remember { mutableStateOf(false) }
-    val fmt = if (raw && mode != 3) "raw" else "qcow2"
+    val fmt = if (mode == 3) "qcow2" else format
     androidx.activity.compose.BackHandler { if (!running) back() }
     ALSScaffold(stringResource(R.string.tools), onBack = { if (!running) back() }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(18.dp),
@@ -76,10 +76,7 @@ internal fun DiskTools(back: () -> Unit) {
                 if (mode != 1) {
                     ALSTextField(stringResource(R.string.disk_target), name) { name = it }
                     if (mode == 0) ALSTextField(stringResource(R.string.disk_size), size, numeric = true) { size = it }
-                    if (mode != 3) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(!raw, { raw = false }, { Text("QCOW2") })
-                        FilterChip(raw, { raw = true }, { Text("RAW") })
-                    }
+                    if (mode != 3) ALSChoiceField("磁盘格式",fmt,listOf("qcow2","raw","vdi","vhdx","vmdk","vpc","qcow","qed","parallels")) { format=it }
                     Text("$images/$name.$fmt", style = MaterialTheme.typography.bodySmall)
                     Text(stringResource(R.string.disk_help), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
