@@ -8,13 +8,16 @@ import sui.k.als.qemu.vm.toJsonArray
 
 internal const val gzvmSchemaVersion = 7
 internal const val bundledFirmware = "edk2-aarch64-gzvm.fd"
+internal const val bundledRom = "efi-virtio.rom"
+internal val defaultGzvmRom: String
+    get() = sui.k.als.ALSApplication.instance.filesDir.resolve("firmware/$bundledRom").path
 internal val defaultGzvmFirmware: String
     get() = sui.k.als.ALSApplication.instance.filesDir.resolve("firmware/$bundledFirmware").path
 
 data class QemuGzvmConfig(
     override val name: String = "Ubuntu",
     override val uefiPath: String = defaultGzvmFirmware,
-    override val efiVirtioRomPath: String = "$qemuGzvmDir/efi-virtio.rom",
+    override val efiVirtioRomPath: String = defaultGzvmRom,
     override val isoPaths: List<String> = emptyList(),
     override val diskPaths: List<String> = listOf(""),
     override val cpuCores: Int = Runtime.getRuntime().availableProcessors(),
@@ -56,7 +59,9 @@ fun parseQemuGzvmConfigJson(text: String): QemuGzvmConfig {
         uefiPath = json.optString("uefiPath", base.uefiPath).let {
             if (it == "$qemuGzvmDir/$bundledFirmware") base.uefiPath else it
         },
-        efiVirtioRomPath = json.optString("efiVirtioRomPath", base.efiVirtioRomPath),
+        efiVirtioRomPath = json.optString("efiVirtioRomPath", base.efiVirtioRomPath).let {
+            if (it == "$qemuGzvmDir/$bundledRom") base.efiVirtioRomPath else it
+        },
         isoPaths = json.readPaths("isoPaths", "isoPath", base.isoPaths),
         diskPaths = json.readPaths("diskPaths", "diskPath", base.diskPaths),
         cpuCores = json.optInt("cpuCores", base.cpuCores),

@@ -5,7 +5,7 @@ import android.os.*
 import java.io.*
 
 internal object Log {
-    private const val path = "/data/local/tmp/als/als.log"
+    private lateinit var path: String
     private val lock = Any()
     private lateinit var pending: File
     private var installed = false
@@ -15,6 +15,8 @@ internal object Log {
             if (installed) {
                 return
             }
+            path = File(context.filesDir, "als.log").path
+            android.system.Os.setenv("ALS_PRIVATE_LOG", path, true)
             pending = File(context.filesDir, "als.${Process.myPid()}.log.pending")
             if (clear) {
                 runCatching { File(path).delete() }

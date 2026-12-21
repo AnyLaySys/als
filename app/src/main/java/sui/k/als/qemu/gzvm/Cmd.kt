@@ -119,7 +119,7 @@ fun QemuGzvmConfig.toQemuGzvmArgs(): Array<String> {
 internal fun QemuGzvmConfig.toVMLaunch() = VMLaunch(
     width = width,
     height = height,
-    workDir = qemuGzvmDir,
+    workDir = sui.k.als.ALSApplication.instance.filesDir.path,
     backend = VMBackend.Gzvm,
     configuration = toQemuGzvmJson(),
     hideKeyboard = hideKeyboard,

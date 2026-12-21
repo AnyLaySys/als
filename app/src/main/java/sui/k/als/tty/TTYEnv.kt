@@ -13,4 +13,4 @@ object TTYEnv {
 }
 
 fun TerminalSession(env: TTYEnv, rows: Int, client: TerminalSessionClient): TerminalSession =
-    TerminalSession("sh", alsDir, env.args, env.env, rows, client)
+    TerminalSession("sh", sui.k.als.ALSApplication.instance.filesDir.path, env.args, env.env, rows, client)

@@ -16,7 +16,7 @@ import sui.k.als.tty.*
 import sui.k.als.qemu.gunyah.toVMLaunch as toGunyahVMLaunch
 import sui.k.als.qemu.gzvm.toVMLaunch as toGzvmVMLaunch
 
-const val alsDir = "/data/local/tmp/als"
+const val alsDir = "/data/local/als"
 
 enum class Destination {
     Backends, Gunyah, Gzvm, Sessions, Terminal, Display, Console

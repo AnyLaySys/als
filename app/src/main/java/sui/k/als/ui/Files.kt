@@ -26,6 +26,7 @@ internal var backends by mutableStateOf(emptySet<String>())
 internal suspend fun detect() {
     backends = withContext(Dispatchers.IO) {
         sui.k.als.qemu.gzvm.GzvmModule.stage()
+        rootRead("mkdir -p $alsDir/{images,iso,shared,backups,tmp}")
         rootRead("id -u | grep -qx 0 || exit 1; for b in gzvm gunyah; do if [ -c /dev/\$b ]; then echo \$b; fi; done")
             .lines().filter(String::isNotBlank).toSet()
     }
@@ -36,7 +37,7 @@ internal fun ImagePicker(iso: Boolean? = null, path: String = "", json: Boolean 
     var open by remember { mutableStateOf(false) }
     TextButton(onClick = { open = true }) { Text(stringResource(if (json) R.string.import_vm else R.string.browse)) }
     if (!open) return
-    var dir by remember { mutableStateOf(File(path).parent?.takeIf { it.startsWith("/") } ?: if (json) alsDir else images) }
+    var dir by remember { mutableStateOf(File(path).parent?.takeIf { it.startsWith("/") } ?: if (json) alsDir else if (iso == true) "$alsDir/iso" else images) }
     val entries by produceState<List<String>?>(null, dir) {
         value = null
         val d = quote(dir)

@@ -47,7 +47,7 @@ product12 正式版 SHA-256 为 020650bcea4ee3a279039842d6fd32d552efd030d3976b04
 - 按用户决定，USB 实体键盘未测且免验，Android 输入法提交不处理。蓝牙 Esc、F2、GRUB 手动操作和桌面未单独验证。单机专项到此结束，切换实例时按键释放和隔离随并发场景验收。
 - 七个临时配置和 cfg12 已清理。未替换模块，未修改日常镜像。
 
-## 下一轮底层交付 · 全部待验
+## 底层交付顺序
 
 按表逐项实现、实测、记录和清理，通过后再进入下一项。沿用现有界面和命令行做验收，先不重做界面。
 
@@ -63,3 +63,24 @@ product12 正式版 SHA-256 为 020650bcea4ee3a279039842d6fd32d552efd030d3976b04
 | 8 | 能力映射和正式版回归 | 逐项关联配置键、CLI、运行依赖、预定 UI 位置及限制。区分独立程序与 JNI。用同签名正式版完成 A 至 G 回归，恢复日常配置并清理。 |
 
 当前主线 a2beec6 的 VMRuntime 只有一个 launch，QemuService 只接受一份 request，清单只有一个 :qemu 进程。VMNetwork 固定 tap0，GZVM Cmd 固定 MAC，Log.kt 共用 als.log。并发前必须拆分这些资源。手工加载模块成功只证明候选模块可运行，应用自动回退仍需单独验收。
+
+## 1 · 模块管理 G · 已验证
+
+PLC110，Android 6.6.89-android15-8-g7e1f3c083cc6-abogki467167594-4k 内核，正式版 product14 SHA-256 为 132bf21f0f75b1cd0cd90fbe7e9f59d917b300978f2742eefbd5dff10010ae88。安装包实机回读一致。构建输入和操作命令见 gzvm-module.md。此轮只开放已核验的 lifecycle 模块，其他摘要拒绝。应用通过 APK 私有脚本管理，导入和主动切换使用 root 终端。
+
+| 场景 | 结果 |
+|---|---|
+| 自动 | 原厂 f2631913 切到内置 d85e3454，Alpine 3.25.1 Live 登录成功。引用为 1 时切回系统被拒绝，关机返回 0。 |
+| 导入 | 同大小文件改两个字节被拒绝，已导入的正确文件保持原摘要。按导入策略重载后 Alpine 登录、关机返回 0。 |
+| 受控故障 | 在单独 shell 进程中仅令候选 insmod 返回 1，实际卸载与原厂加载照常执行。blocked=builtin 保留，随后由 ALS 自动启动时保持原厂，Alpine 登录、关机返回 0。未诱发内核崩溃。 |
+| 收尾 | 显式选择 system，原厂 g7e1f3c083cc6 引用 0，清理测试导入和阻止标记。 |
+
+三次 QEMU returned 0 的设备日志时间戳分别为 1797837708137、1797837747950、1797837793888。首次验证发现 Android mksh 默认关闭子进程的锁描述符，已显式传递并验证互斥。未改系统分区。
+
+## 2 · 目录及配置迁移 · 已验证
+
+product15 正式版 SHA-256 为 71e504a10391a2451ebf485d720b09388554089df3ca92a9769080589985e436。原厂模块。应用私有 files 下为 qemu/gzvm 配置、firmware 固件与 als.log。APK 含 efi-virtio.rom，默认路径自动迁移。外部托管根目录 /data/local/als 下为 images、iso、shared、backups、tmp。旧调试程序和脚本保留。
+
+本机仅一块托管 RAW。离线建立同文件系统硬链接，撤销并重建。Ubuntu 使用新路径为只读底盘，临时 QCOW2 可写，进入 GDM，关机返回 0，qemu-img check 无错。原盘 inode 1674403、块数 36516512、长度 512174850048、mtime 1797711980 均未变。配置改写后恢复并逐字节比对，再次迁移成功。Alpine ISO 只读启动、关机返回 0。清理临时配置、差分盘、测试 ISO 和旧盘入口后链接数为 1。未对任意用户差分链做批量自动搬迁。
+
+证据见 outputs/module14.log、als15-gdm.png、als15-layout.log、als15-before.json、als15-after.json。

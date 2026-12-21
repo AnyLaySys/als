@@ -13,6 +13,7 @@ ko=${ALS_GZVM_KO:-app/src/main/assets/gzvm.ko}
 echo "$(sed -n 's/^sha=//p' app/src/main/assets/module.sh)  $ko" | sha256sum -c -
 if [[ ! "$ko" -ef app/src/main/assets/gzvm.ko ]]; then install -m 644 "$ko" app/src/main/assets/gzvm.ko; fi
 install -m 644 "$fd" app/src/main/assets/edk2-aarch64-gzvm.fd
+tar xOf "$bundle" qemu-gzvm/fw/efi-virtio.rom > app/src/main/assets/efi-virtio.rom
 python3 scripts/stage-gzvm.py "$bundle"
 python3 scripts/gzvm-capabilities.py "$bundle"
 ./gradlew assembleDebug --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process
@@ -22,6 +23,7 @@ release=$out/release/als-release.apk
 "$tools/apksigner" sign --ks "$keys/release.p12" --ks-key-alias als \
     --ks-pass "file:$keys/release.pass" --out "$release" "$out/release/app-release-unsigned.apk"
 for apk in "$out/debug/app-debug.apk" "$release"; do
+    unzip -p "$apk" assets/efi-virtio.rom | cmp - app/src/main/assets/efi-virtio.rom
     unzip -p "$apk" assets/gzvm.ko | cmp - "$ko"
     unzip -p "$apk" assets/module.sh | cmp - app/src/main/assets/module.sh
     unzip -p "$apk" assets/edk2-aarch64-gzvm.fd | cmp - "$fd"

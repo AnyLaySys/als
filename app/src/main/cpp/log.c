@@ -4,13 +4,13 @@
 #include <jni.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/uio.h>
 #include <time.h>
 #include <unistd.h>
 
-#define LOG_PATH "/data/local/tmp/als/als.log"
 
 static pthread_mutex_t stdio_mutex = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t log_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -80,9 +80,10 @@ static int log_open_locked(void) {
     if (log_fd >= 0) {
         return 0;
     }
-    mkdir("/data/local/tmp/als", 0755);
+    const char *path = getenv("ALS_PRIVATE_LOG");
+    if (!path) return -1;
     do {
-        log_fd = open(LOG_PATH, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
+        log_fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
     } while (log_fd < 0 && errno == EINTR);
     return log_fd < 0 ? -1 : 0;
 }
