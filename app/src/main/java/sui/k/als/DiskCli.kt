@@ -167,6 +167,20 @@ internal class DiskCli(private val rpc: (JSONObject) -> Any) {
                         require(args[4].matches(Regex("[1-9][0-9]*[KMGT]?")))
                         img("create", "-f", format(3), it.path, args[4])
                     }
+                    "grow" -> {
+                        val source = path(2)
+                        val size = args[4].toLong()
+                        require(size > chain(source).getJSONObject(0).getLong("virtual-size") && size % 512L == 0L) {
+                            "New byte size must be larger and sector aligned"
+                        }
+                        output(path(3), "qcow2") { dest ->
+                            convert(source, dest, "qcow2")
+                            img("resize", "-f", "qcow2", dest.path, size.toString())
+                            val info = JSONObject(img("info", "--output=json", dest.path))
+                            check(info.getLong("virtual-size") == size)
+                            img("compare", source.path, dest.path)
+                        }
+                    }
                     "branch" -> output(path(3), "qcow2") {
                         val fmt = chain(path(2)).getJSONObject(0).getString("format")
                         img("create", "-f", "qcow2", "-F", fmt, "-b", path(2).canonicalPath, it.path)

@@ -76,8 +76,9 @@ with (docs / 'als-mapping.tsv').open('w',encoding='utf-8-sig',newline='') as out
         if group=='io': limit='独立 qemu-io，APK 未分发'
         if group=='img' and name in img:
             cli,limit,test='als disk '+img[name],'APK 内 qemu-img，离线','第六阶段'
-        if group=='img' and name in ('commit','rebase','amend','resize'):
+        if group=='img' and name in ('commit','rebase','amend'):
             limit='修改链或原盘，当前禁用'
+        if group=='img' and name=='resize': cli,limit,test='als disk grow','仅扩容至新 QCOW2，不调整分区','product31'
         if group in ('blockdev','format','diskTests') and name in data['diskTests'] and not prop:
             place,key,limit,test='磁盘','diskPaths','按文件扩展名，驱动能力见原文',data['diskTests'][name]
             if test.startswith('create/'): cli='als disk create / convert'

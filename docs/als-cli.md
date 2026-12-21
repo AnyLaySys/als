@@ -104,3 +104,5 @@ For a disposable disk use disk branch first, then pass diskPaths with the branch
 ### Network ports
 
 Use als networks to show port assignments. Set network to false to omit all NICs. With network enabled, networks defaults to ["nat"]. Use ["nat","host","isolated"] to attach three independent adapters. Each mode has one dedicated port per worker. Only NAT has an uplink and supports tcpForwards. Put NAT first for forwarding. Host provides DHCP without a default route. Isolated has no host IP, DHCP or switch. These ports do not form a shared LAN.
+
+Use als disk grow SOURCE NEW.qcow2 BYTES to flatten and enlarge an offline image into a fresh copy. Size must be larger and divisible by 512. Grow guest partitions and filesystems separately.
