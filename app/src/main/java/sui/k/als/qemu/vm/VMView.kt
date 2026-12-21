@@ -63,16 +63,19 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     }
 
     private fun preferredRefreshRate(): Float {
-        // Keep the guest clock stable without requesting the panel's peak mode.
-        return display.refreshRate.coerceAtMost(60f)
+        val target = display
+        val current = target.mode
+        return target.supportedModes.asSequence().filter {
+            it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight
+        }.maxOfOrNull { it.refreshRate } ?: current.refreshRate
     }
 
     private fun applyFrameRate(surface: Surface) {
         if (refreshRate > 0f && surface.isValid) {
             surface.setFrameRate(
                 refreshRate,
-                Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
-                Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS
+                Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
+                Surface.CHANGE_FRAME_RATE_ALWAYS
             )
         }
     }
