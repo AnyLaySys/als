@@ -69,3 +69,22 @@ als show "$newid"
 ```
 
 Back up powered-off profiles only. The manifest records the source configuration, chain information, firmware and ROM references and SHA-256 checksums. Disk contents are flattened. Referenced ISO files are copied. Firmware and ROM remain external dependencies. There is no separate writable UEFI variable store in this launch mode. CPU state, RAM and snapshot history are excluded. Restore only trusted local backups, using a fresh directory. Check available space before copying.
+
+### TCP forwarding, samples and run logs
+
+For a GZVM guest with network enabled add `"tcpForwards":{"23801":8080}` to its profile. Host ports are decimal strings from 1024 to 65535. Values are guest TCP ports. ALS binds IPv4 loopback only. Other local applications can also connect. Start the guest DHCP client to obtain 100.99.99.10 or 100.99.100.10 depending on the worker. A port already in use fails preflight. Stop the guest before changing a mapping. No UDP or LAN listener is created.
+
+```sh
+als stats "$id"
+als logs list "$id"
+als logs pin "$run"
+als logs save "$run" /data/local/als/backups/raw.log
+als logs export "$run" /data/local/als/backups/events.txt
+als logs unpin "$run"
+als logs delete "$run"
+als logs prune
+```
+
+Stats are snapshots. CPU ticks and RSS pages come from the worker process. Multiply pages by pageBytes for resident bytes. Divide a difference in cpuTicks by ticksPerSecond for CPU seconds. TAP counters are host-side, so rx_bytes are guest transmissions. Sample across a single PID only. No guest CPU activity or EOI is inferred.
+
+Save is a private raw copy. Export only includes predefined lifecycle events. Both require new destinations. Active or pinned logs cannot be deleted. Prune manually removes completed, unpinned records with ownership metadata beyond seven days, twenty records per profile or 256 MiB total. Old records without ownership metadata are left alone.

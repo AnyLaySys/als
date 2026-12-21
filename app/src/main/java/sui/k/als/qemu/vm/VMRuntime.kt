@@ -36,6 +36,8 @@ internal object VMRuntime {
 }
 
 internal class VMInstance(val slot: Int) {
+    var pid = 0
+        private set
     var console: sui.k.als.tty.TTYInstance? = null
     private val main = Handler(Looper.getMainLooper())
     private var launch: VMLaunch? = null
@@ -69,8 +71,14 @@ internal class VMInstance(val slot: Int) {
     }
 
     private fun begin(value: VMLaunch, preserveSurface: Boolean) {
+        pid = 0
         cleanExit = false
         token++
+        value.profileId?.let { id ->
+            val dir = ALSApplication.instance.filesDir.resolve("runs")
+            dir.mkdirs()
+            dir.resolve("${value.runId}.owner").writeText(id)
+        }
         reachedRunning = false
         launch = value
         if (!preserveSurface) {
@@ -184,8 +192,9 @@ internal class VMInstance(val slot: Int) {
     private fun acceptsInput(): Boolean =
         state == VMRunState.Starting || state == VMRunState.Running
 
-    private fun receiveRunning(value: Long) = onMain {
+    private fun receiveRunning(value: Long, process: Int) = onMain {
         if (value == token && state == VMRunState.Starting) {
+            pid = process
             reachedRunning = true
             state = VMRunState.Running
         }
@@ -282,8 +291,8 @@ internal class VMInstance(val slot: Int) {
     }
 
     private val replies = object : QemuCallback.Stub() {
-        override fun running(token: Long) {
-            receiveRunning(token)
+        override fun running(token: Long, pid: Int) {
+            receiveRunning(token, pid)
         }
 
         override fun exited(token: Long, status: Int) {

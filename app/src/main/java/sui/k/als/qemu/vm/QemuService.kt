@@ -256,7 +256,7 @@ open class QemuService : Service() {
         val value = synchronized(lock) {
             if (finished || stopping) null else Finish(callback, request, token)
         } ?: return
-        runCatching { value.callback?.running(value.token) }
+        runCatching { value.callback?.running(value.token, android.os.Process.myPid()) }
     }
 
     private fun finishExited(status: Int) {

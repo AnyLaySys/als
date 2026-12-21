@@ -124,3 +124,9 @@ PLC110 原厂模块，QEMU 42fa1ae88，正式版 product23 SHA-256 77a897ab4f571
 PLC110 原厂模块，QEMU 42fa1ae88，product24 正式版 SHA-256 9df409bdbb5a2c2e549369d6e07a0110d92c022f87fc6c81d1253239adc601ce。scripts/check-als-storage.sh 在手机自带 root app_process 执行安装包内的磁盘工具。Alpine 3.25.1 混合 ISO 转 QCOW2，另建 64 MiB 数据盘。建立同级 left/right 分支，查询链和 map，克隆与独立化逐字节 compare。拒绝覆盖父盘和原地合并。先后调整 dr0/dr1 顺序，备份 left 与数据盘后移走原底盘，从新目录恢复为新配置。无光盘启动 d8cea613，Alpine 登录后看到 vda 和 vdb，运行中备份及克隆分别被 VM active 与 Disk in use 拦截。poweroff 返回 Stopped，恢复盘 check-errors 为 0，原盘和右分支摘要均未变。见 outputs/als24-storage.tar、als24-restored.png。
 
 只提供输出到新盘的合并。备份保留链清单和当前内容，固件及 ROM 为外部依赖。未验超大 Ubuntu 全量副本、原地修改与快照历史恢复。现有手机可用约 11 GiB，小于 Ubuntu 原盘实际占用。
+
+## 7 · 转发、统计与日志 F · 核心路径已验证
+
+PLC110 原厂模块，QEMU 42fa1ae88，正式版 product26 SHA-256 b17711f137077a284267cc159a0aca1b2bf050beaa242bf2c80507a8f57ad52b。product25 确认 127.0.0.1:23801 冲突返回 EADDRINUSE，第一台退出后第二台接管。修复回程优先级和异步 Binder PID 读取后 product26 再验，Alpine DHCP 分配 100.99.99.10，转发至 8080 回显 ALS26。进程 29049 与系统一致，TAP RX/TX 从 0 到 1932/1666 字节，CLI 硬重启只读 Live 后 PID 29765，运行编号 c7fdae0a → ddabac95，日志同属一个配置。关机后无转发进程及路由残留。
+
+原文保存、事件白名单导出、按配置查询、运行中拒删、收藏拒删、取消收藏再删、调整两条测试记录时间后只清掉未收藏的过期记录均通过。见 outputs/als26-network.tar。当前仅 IPv4 本机 TCP、手工 prune 历史记录；未实现活动文件自动分卷，20 条及 256 MiB 的边界未压测。

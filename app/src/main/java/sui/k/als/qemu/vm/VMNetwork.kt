@@ -19,6 +19,7 @@ internal class VMNetwork(val slot: Int) {
     private val egressTable = 1000 + slot
     private val interfaceName = Regex("[A-Za-z0-9_.:-]+")
     private val queue = LinkedBlockingQueue<Egress>()
+    private val listeners = mutableListOf<java.net.ServerSocket>()
     private var guard: Process? = null
     private var callback: ConnectivityManager.NetworkCallback? = null
     @Volatile private var following = false
@@ -35,6 +36,8 @@ internal class VMNetwork(val slot: Int) {
 
     @Synchronized
     fun close() {
+        listeners.forEach { it.close() }
+        listeners.clear()
         following = false
         callback?.let {
             runCatching {
@@ -51,7 +54,41 @@ internal class VMNetwork(val slot: Int) {
         }
     }
 
-    fun configure(backend: VMBackend) {
+    private fun forward(host: Int, guest: Int) {
+        val server = java.net.ServerSocket()
+        try {
+            server.reuseAddress = true
+            server.bind(java.net.InetSocketAddress("127.0.0.1", host))
+        } catch (e: java.io.IOException) {
+            server.close()
+            error("TCP 127.0.0.1:$host unavailable: ${e.message}")
+        }
+        listeners.add(server)
+        kotlin.concurrent.thread(isDaemon = true, name = "tcp-$host") {
+            while (!server.isClosed) {
+                val client = try { server.accept() } catch (_: java.io.IOException) { break }
+                kotlin.concurrent.thread(isDaemon = true, name = "to-$guest") {
+                    runCatching {
+                        client.use {
+                            java.net.Socket().use { target ->
+                                target.connect(java.net.InetSocketAddress("$prefix.10", guest), 5000)
+                                kotlin.concurrent.thread(isDaemon = true) {
+                                    runCatching {
+                                        client.getInputStream().copyTo(target.getOutputStream())
+                                        target.shutdownOutput()
+                                    }.onFailure { target.close() }
+                                }
+                                target.getInputStream().copyTo(client.getOutputStream())
+                            }
+                        }
+                    }.onFailure { Log.error("TCP", "$host to $guest: ${it.message}") }
+                }
+            }
+        }
+    }
+
+    fun configure(backend: VMBackend, forwards: Map<Int, Int> = emptyMap()) {
+        forwards.forEach { (host, guest) -> forward(host, guest) }
         acquire()
         val manager = ALSApplication.instance.getSystemService(ConnectivityManager::class.java)
         val initial = manager.activeNetwork?.let { network ->
@@ -144,7 +181,7 @@ internal class VMNetwork(val slot: Int) {
                 wait "${'$'}dhcp" 2>/dev/null
             fi
             $clearEgressCommand
-            ip rule del pref 101 to $subnet lookup main 2>/dev/null
+            ip rule del pref 99 to $subnet lookup main 2>/dev/null
             iptables -w 5 -D INPUT -i $device -j ACCEPT
             iptables -w 5 -D FORWARD -i $device ! -s $subnet -j DROP
             iptables -w 5 -D FORWARD -i $device -d 100.99.0.0/16 -j DROP
@@ -209,7 +246,7 @@ internal class VMNetwork(val slot: Int) {
         ip addr add $gateway dev $device
         ip link set $device up
         echo 1 >/proc/sys/net/ipv4/ip_forward
-        ip rule add pref 101 to $subnet lookup main
+        ip rule add pref 99 to $subnet lookup main
         iptables -w 5 -I INPUT 1 -i $device -j ACCEPT
         iptables -w 5 -I FORWARD 1 -i $device -j ACCEPT
         iptables -w 5 -I FORWARD 1 -i $device -d 100.99.0.0/16 -j DROP
@@ -217,7 +254,7 @@ internal class VMNetwork(val slot: Int) {
         iptables -w 5 -I FORWARD 1 -o $device -m state --state ESTABLISHED,RELATED -j ACCEPT
         iptables -w 5 -t nat -I POSTROUTING 1 -s $subnet ! -o $device -j MASQUERADE
         if [ -x /system/bin/dnsmasq ]; then
-            /system/bin/dnsmasq -d -C /dev/null -p 0 -z -i $device -I lo -9 -F $prefix.10,$prefix.50,1h $dnsOption </dev/null >/dev/null 2>&1 9>&- &
+            /system/bin/dnsmasq -d -C /dev/null -p 0 -z -i $device -I lo -9 -K -F $prefix.10,$prefix.10,1h $dnsOption </dev/null >/dev/null 2>&1 9>&- &
             dhcp=$!
         fi
         flock -u 9 9>&9

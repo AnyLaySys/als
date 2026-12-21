@@ -28,6 +28,7 @@ data class QemuGzvmConfig(
     override val disk: Boolean = true,
     override val iothread: Boolean = true,
     override val network: Boolean = true,
+    val tcpForwards: Map<Int, Int> = emptyMap(),
     override val tablet: Boolean = true,
     override val keyboard: Boolean = true,
     override val hideKeyboard: Boolean = false,
@@ -44,7 +45,7 @@ fun QemuGzvmConfig.toQemuGzvmJson(): String =
         .put("efiVirtioRomPath", efiVirtioRomPath)
         .put("isoPaths", isoPaths.toJsonArray()).put("diskPaths", diskPaths.toJsonArray()).put("cpuCores", cpuCores)
         .put("memMiB", memMiB).put("width", width).put("height", height)
-        .put("cdromFirst", cdromFirst).put("cdrom", cdrom).put("disk", disk).put("iothread", iothread).put("network", network).put("tablet", tablet)
+        .put("cdromFirst", cdromFirst).put("cdrom", cdrom).put("disk", disk).put("iothread", iothread).put("tcpForwards", JSONObject(tcpForwards.mapKeys { it.key.toString() })).put("network", network).put("tablet", tablet)
         .put("keyboard", keyboard).put("hideKeyboard", hideKeyboard).put("softKeyboard", softKeyboard)
         .put("displayDevice", displayDevice).put("audioOutput", audioOutput).put("audioInput", audioInput)
         .put("serial", serial)
@@ -74,6 +75,14 @@ fun parseQemuGzvmConfigJson(text: String): QemuGzvmConfig {
         disk = json.optBoolean("disk", base.disk),
         iothread = json.optBoolean("iothread", base.iothread),
         network = json.optBoolean("network", base.network),
+        tcpForwards = json.optJSONObject("tcpForwards")?.let { ports ->
+            ports.keys().asSequence().associate { key ->
+                val host = key.toInt()
+                val guest = ports.getInt(key)
+                require(host in 1024..65535 && key == host.toString() && guest in 1..65535) { "Invalid TCP port" }
+                host to guest
+            }
+        }.orEmpty(),
         tablet = json.optBoolean("tablet", base.tablet),
         keyboard = json.optBoolean("keyboard", base.keyboard),
         hideKeyboard = json.optBoolean("hideKeyboard", base.hideKeyboard),

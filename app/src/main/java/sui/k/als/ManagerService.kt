@@ -118,8 +118,9 @@ class ManagerService : Service() {
         }
     }
 
-    private fun status(worker: VMInstance) = JSONObject().put("slot", worker.slot).put("state", worker.state.name)
+    private fun status(worker: VMInstance) = JSONObject().put("pid", if (worker.busy) worker.pid else 0).put("slot", worker.slot).put("state", worker.state.name)
         .put("id", worker.currentLaunch?.profileId).put("run", worker.currentLaunch?.runId)
+        .put("network", worker.currentLaunch?.let { JSONObject(it.configuration).optBoolean("network") })
         .put("failure", worker.failureMessage)
         .put("keyboard", worker.currentLaunch?.let { JSONObject(it.configuration).optBoolean("keyboard") })
 }
