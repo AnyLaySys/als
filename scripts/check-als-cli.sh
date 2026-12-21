@@ -29,6 +29,11 @@ if als update "$first" "$dir/invalid.json"; then exit 1; fi
 als show "$first" > "$dir/copy.json"
 cmp "$dir/old.json" "$dir/copy.json"
 als args "$first" | grep -q sample.iso
+grep -q '"cdromFirst":false' "$dir/old.json"
+sed 's/"cdromFirst":false/"cdromFirst":true/' "$dir/old.json" > "$dir/changed.json"
+als update "$first" "$dir/changed.json"
+als export "$first" | grep -q '"cdromFirst":true'
+als args "$first" | grep -q 'drive=cd0[^"]*bootindex=1'
 als delete "$first"
 first=
 als delete "$second"

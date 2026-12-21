@@ -35,6 +35,7 @@ data class QemuGzvmConfig(
     override val displayDevice: String = "virtio-gpu-gl-pci",
     override val audioOutput: Boolean = true,
     override val audioInput: Boolean = false,
+    val cdromFirst: Boolean = false,
     override val serial: Boolean = true,
 ) : QemuEditorState
 
@@ -43,7 +44,7 @@ fun QemuGzvmConfig.toQemuGzvmJson(): String =
         .put("efiVirtioRomPath", efiVirtioRomPath)
         .put("isoPaths", isoPaths.toJsonArray()).put("diskPaths", diskPaths.toJsonArray()).put("cpuCores", cpuCores)
         .put("memMiB", memMiB).put("width", width).put("height", height)
-        .put("cdrom", cdrom).put("disk", disk).put("iothread", iothread).put("network", network).put("tablet", tablet)
+        .put("cdromFirst", cdromFirst).put("cdrom", cdrom).put("disk", disk).put("iothread", iothread).put("network", network).put("tablet", tablet)
         .put("keyboard", keyboard).put("hideKeyboard", hideKeyboard).put("softKeyboard", softKeyboard)
         .put("displayDevice", displayDevice).put("audioOutput", audioOutput).put("audioInput", audioInput)
         .put("serial", serial)
@@ -68,6 +69,7 @@ fun parseQemuGzvmConfigJson(text: String): QemuGzvmConfig {
         memMiB = json.optInt("memMiB", base.memMiB),
         width = if (version < 2) base.width else json.optInt("width", base.width),
         height = if (version < 2) base.height else json.optInt("height", base.height),
+        cdromFirst = json.optBoolean("cdromFirst", false),
         cdrom = json.optBoolean("cdrom", base.cdrom),
         disk = json.optBoolean("disk", base.disk),
         iothread = json.optBoolean("iothread", base.iothread),

@@ -98,3 +98,7 @@ PLC110 原厂 gzvm，QEMU 42fa1ae88，product19 正式版 SHA-256 为 95b5cabbc6
 PLC110 原厂 gzvm，QEMU 42fa1ae88。product19 Alpine 通过客户机 reboot 重建进程并回到登录，poweroff 正常。强杀后发现残留 QMP 文件，product20 已修复。正式版 SHA-256 为 6f489df4ea4b68321dae8461a52f17a83a7145d9c46c5446fa040da24b0dcde3。
 
 product20 的 files/runs/<run>.log 分别记录 2bad09f2 缺失 ISO 返回 ENOENT、01ccddb5 只读 Live 强杀后 Failed、8e1c10dc 重开到登录并 poweroff 返回 0。强杀后三秒检查 QMP、tap0 均消失，原厂模块引用 0。见 outputs/als20-runs.tar。客户机内重启沿用同一启动编号。管理进程本身被杀、多实例、日志管理和端口冲突另验。
+
+### B · 光盘与磁盘混合启动 · 已验证
+
+PLC110 原厂 gzvm，QEMU 42fa1ae88。product21 正式版 SHA-256 为 99f08e3bca32d7bf2fc1ccb8761c00e03b0644da7ee10d7f444980b98449b688。scripts/check-als-cli.sh 回归通过。第 7 版可选 cdromFirst 默认 false。临时 1 GiB QCOW2 和 Alpine Live 启动两次均到登录，poweroff 后 Stopped。query-block 证实 dr0 可写、cd0 只读各一个。重新编辑为硬盘优先后 args 显示 dr0 为 1，恢复光盘优先后 qom-get 实测 dr0 与其后端均为 2、cd0 与其后端均为 1。ISO 摘要未变，QCOW2 检查无错。见 outputs/als21-qmp.jsonl 和 als21-order.log。未执行系统安装。

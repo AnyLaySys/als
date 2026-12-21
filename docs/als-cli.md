@@ -29,3 +29,9 @@ als delete "$id"
 ```
 
 Start is asynchronous. Check status and the guest console for boot progress. The args preview describes the configured QEMU devices. Runtime QMP paths, JNI display surfaces and audio descriptors depend on the running process. The CLI requests power down via QMP, waits up to 45 seconds for Stopped and only then starts a fresh process for restart. A guest must handle the power button. On a live ISO without a power handler, issue poweroff in the guest. The explicit restart ID --hard and force-stop commands can lose unsaved data. Delete removes only the profile. The default config profile cannot be deleted.
+
+### Boot order
+
+For a GZVM installation profile, enable both disk and cdrom, supply diskPaths and isoPaths, and set cdromFirst to true. The first nonempty ISO receives bootindex 1 and the first disk receives bootindex 2. After installation set cdromFirst to false or disable cdrom. Existing profiles default to disk priority. Use als args ID to inspect the actual device arguments before launch.
+
+The manager writes application diagnostics to files/als.log. Worker logs live under files/runs/<run>.log in private app storage. Match the run value in als status. A guest-initiated reboot appends to the existing run.
