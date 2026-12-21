@@ -120,7 +120,7 @@ class ManagerService : Service() {
             "args" -> return JSONArray(launchConfig().toQemuGzvmArgs(withContext(Dispatchers.Main) { VMRuntime.find(id)?.slot ?: 0 }, id).toList())
             "start" -> return withContext(Dispatchers.Main) {
                 val config = launchConfig()
-                require(config.validPaths() && (config.disk && config.diskPaths.any(String::isNotBlank) ||
+                require(config.validPaths() && (config.extraArgs.contains("-kernel") || config.disk && config.diskPaths.any(String::isNotBlank) ||
                     config.cdrom && config.isoPaths.any(String::isNotBlank))) { "No boot media" }
                 val launch = config.toVMLaunch().copy(profileId = id)
                 val worker = VMRuntime.reserve(launch)

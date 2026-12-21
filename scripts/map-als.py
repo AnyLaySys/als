@@ -12,13 +12,14 @@ keys = {
     '-bios': ('启动','uefiPath'), '-L': ('启动','efiVirtioRomPath'),
     '-object': ('磁盘','iothread'), '-drive': ('磁盘','disk,diskPaths,cdrom,isoPaths'),
     '-device': ('硬件','displayDevice,keyboard,tablet,network,disk,cdrom,cdromFirst,audioOutput'),
-    '-netdev': ('网络','network'), '-display': ('显示','displayDevice,width,height'),
+    '-netdev': ('网络','network,networks'), '-display': ('显示','displayDevice,width,height'),
     '-serial': ('串口','serial'), '-audiodev': ('声音','audioInput,audioOutput'),
     '-qmp': ('管理','内部运行编号')
 }
+advanced = set('-no-reboot -mem-prealloc -usb -no-user-config -nodefaults -name -uuid -boot -rtc -kernel -append -initrd -dtb -k -seed -msg -global -numa -overcommit -watchdog-action'.split())
 devices = {
     'virtio-blk-pci': ('磁盘','disk,cdrom,cdromFirst,iothread'),
-    'virtio-net-pci': ('网络','network'), 'virtio-tablet-pci': ('输入','tablet'),
+    'virtio-net-pci': ('网络','network,networks'), 'virtio-tablet-pci': ('输入','tablet'),
     'virtio-keyboard-pci': ('输入','keyboard'), 'virtio-gpu-gl-pci': ('显示','displayDevice,width,height'),
     'ramfb': ('显示','displayDevice'), 'virtio-snd-pci': ('声音','audioOutput,audioInput')
 }
@@ -71,6 +72,8 @@ with (docs / 'als-mapping.tsv').open('w',encoding='utf-8-sig',newline='') as out
             place,cli,limit='构建信息',name,'独立程序只读帮助'
         if group=='options' and name in ('-enable-kvm','-xen-attach','-xen-domid','-xen-domid-restrict'):
             limit='当前加速器清单仅 gzvm'
+        if group=='options' and name in advanced:
+            key,cli,limit,test='extraArgs','als args / start ID --once FILE','独立 argv，-global 仅标量设备属性','按组合验证'
         if group=='compiled': limit,test='编译开关，不能推断运行支持','构建探测'
         if group=='trace': limit='独立程序事件名，正式版未按项开放'
         if group=='io': limit='独立 qemu-io，APK 未分发'

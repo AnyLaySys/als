@@ -13,11 +13,20 @@ object Cli {
         try {
             val op = args.firstOrNull() ?: "help"
             if (op == "help") {
+                println("als capabilities [TEXT ...]")
                 println("als tasks submit disk|backup|restore ... | tasks list | tasks show/delete ID")
                 println("als stats ID | logs list [ID] | logs save/export RUN FILE | logs pin/unpin/delete RUN | logs prune")
                 println("als disk graph PATH... | grow SOURCE NEW.qcow2 BYTES | create PATH FORMAT SIZE | info/check/map PATH | branch/clone/flatten SOURCE DEST | convert SOURCE DEST FORMAT")
                 println("als backup ID NEW_DIR | restore BACKUP NEW_DIR")
                 println("als list|networks|status [ID]|create FILE|import FILE|show ID|export ID|args ID [--once FILE]|update ID FILE|delete ID|start ID [--once FILE]|attach ID|shutdown ID|restart ID [--hard]|force-stop ID")
+                return
+            }
+            if (op == "capabilities") {
+                java.util.zip.ZipFile(System.getenv("CLASSPATH")).use { apk ->
+                    apk.getInputStream(apk.getEntry("assets/als-mapping.tsv")).bufferedReader().useLines { rows ->
+                        rows.filter { row -> args.drop(1).all { row.contains(it, true) } }.forEach(::println)
+                    }
+                }
                 return
             }
             if (op == "tasks") { println(TaskCli(::rpc).execute(args)); return }

@@ -16,6 +16,7 @@ install -m 644 "$fd" app/src/main/assets/edk2-aarch64-gzvm.fd
 tar xOf "$bundle" qemu-gzvm/fw/efi-virtio.rom > app/src/main/assets/efi-virtio.rom
 python3 scripts/stage-gzvm.py "$bundle"
 python3 scripts/gzvm-capabilities.py "$bundle"
+install -m 644 docs/als-mapping.tsv app/src/main/assets/als-mapping.tsv
 ./gradlew assembleDebug --max-workers=2 -Pkotlin.compiler.execution.strategy=in-process
 ./gradlew assembleRelease --max-workers=1 -Pkotlin.compiler.execution.strategy=in-process
 out=app/build/outputs/apk

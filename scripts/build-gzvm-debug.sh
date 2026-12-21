@@ -8,6 +8,7 @@ fi
 bundle=$(realpath "$1")
 cd "$(dirname "$0")/.."
 python3 scripts/stage-gzvm.py "$bundle"
+install -m 644 docs/als-mapping.tsv app/src/main/assets/als-mapping.tsv
 ./gradlew :app:assembleDebug
 apk=app/build/outputs/apk/debug/app-debug.apk
 python3 scripts/stage-gzvm.py "$bundle" --apk "$apk"

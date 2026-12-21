@@ -110,3 +110,13 @@ Use als disk grow SOURCE NEW.qcow2 BYTES to flatten and enlarge an offline image
 Use als disk graph PATH... with files or directories. The result covers scanned roots and ancestors, grouping hard links by device and inode. Inspect errors for missing or locked media. Directly attached ALS disks use exclusive write locks. Local QCOW backing files take shared locks in the worker. External programs and non-QCOW backing formats are outside this lock protocol.
 
 Prefix disk, backup or restore with als tasks submit instead of als to obtain a job UUID. Use als tasks list, als tasks show UUID and als tasks delete UUID. A separate root worker owns the job. Percent is per phase for conversion and comparison. Null means the command does not publish progress. Deletion removes a terminal record only. Jobs do not resume after a reboot.
+
+### Advanced launch settings
+
+als capabilities [TEXT ...] searches the packaged build inventory. In a profile or a one-time patch, extraArgs is a JSON array of individual arguments, without shell quoting. Example:
+
+```json
+{"extraArgs":["-name","ALS test","-rtc","base=utc","-global","virtio-blk-pci.disable-legacy=on"]}
+```
+
+Use als capabilities options extraArgs to list accepted switches. The parser accepts 20 switches, including direct kernel boot arguments. A global property must target a virtio device, ramfb or qemu-xhci and use a scalar value. QEMU validates device-specific combinations. Keep media, network and monitor management in the dedicated fields.

@@ -124,6 +124,7 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
     if (serial) {
         args += listOf("-serial", "mon:stdio")
     }
+    args.addAll(extraArgs)
     return args.toTypedArray()
 }
 

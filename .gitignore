@@ -13,3 +13,4 @@ app/src/main/assets/disk-tools.tar
 app/src/main/assets/edk2-aarch64-gzvm.fd
 app/src/main/assets/gzvm.ko
 app/src/main/assets/efi-virtio.rom
+/app/src/main/assets/als-mapping.tsv

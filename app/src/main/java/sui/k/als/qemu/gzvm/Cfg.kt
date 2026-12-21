@@ -28,6 +28,7 @@ data class QemuGzvmConfig(
     override val disk: Boolean = true,
     override val iothread: Boolean = true,
     override val network: Boolean = true,
+    val extraArgs: List<String> = emptyList(),
     val networks: List<String> = listOf("nat"),
     val tcpForwards: Map<Int, Int> = emptyMap(),
     override val tablet: Boolean = true,
@@ -49,7 +50,7 @@ fun QemuGzvmConfig.toQemuGzvmJson(): String =
         .put("cdromFirst", cdromFirst).put("cdrom", cdrom).put("disk", disk).put("iothread", iothread).put("tcpForwards", JSONObject(tcpForwards.mapKeys { it.key.toString() })).put("network", network).put("networks", networks.toJsonArray()).put("tablet", tablet)
         .put("keyboard", keyboard).put("hideKeyboard", hideKeyboard).put("softKeyboard", softKeyboard)
         .put("displayDevice", displayDevice).put("audioOutput", audioOutput).put("audioInput", audioInput)
-        .put("serial", serial)
+        .put("serial", serial).put("extraArgs", extraArgs.toJsonArray())
         .toString(2)
 
 fun parseQemuGzvmConfigJson(text: String): QemuGzvmConfig {
@@ -76,6 +77,7 @@ fun parseQemuGzvmConfigJson(text: String): QemuGzvmConfig {
         disk = json.optBoolean("disk", base.disk),
         iothread = json.optBoolean("iothread", base.iothread),
         network = json.optBoolean("network", base.network),
+        extraArgs = json.extraArguments(),
         networks = json.optJSONArray("networks")?.let { array ->
             List(array.length()) { array.getString(it) }.also { names ->
                 require(names.isNotEmpty() && names.distinct().size == names.size &&
