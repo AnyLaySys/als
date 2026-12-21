@@ -44,11 +44,51 @@ object QemuGzvmPreflight {
             }
         }
         if (config.cdrom) config.isoPaths.filter(String::isNotBlank).forEach { add(it, false) }
+        for (key in listOf("-kernel", "-initrd", "-dtb")) {
+            val index = config.extraArgs.indexOf(key)
+            if (index < 0) continue
+            val path = config.extraArgs[index + 1]
+            add(path, false)
+            RandomAccessFile(path, "r").use { file ->
+                require(file.length() > 0) { "Empty $key file" }
+                if (key == "-dtb") require(file.readInt() == 0xd00dfeed.toInt()) { "Invalid DTB header" }
+                if (key == "-kernel" && config.uefiPath.isBlank()) {
+                    file.seek(4)
+                    require(file.readInt() != 0x7a696d67) { "EFI zboot requires UEFI or an extracted ARM64 Image" }
+                }
+            }
+        }
         val dir = File(sui.k.als.ALSApplication.instance.noBackupFilesDir, "media-locks")
         dir.mkdirs()
         for ((key, write) in media) {
             val channel = RandomAccessFile(File(dir, key), "rw").channel
             locks += checkNotNull(channel.tryLock(0L, Long.MAX_VALUE, !write)) { "Disk in use: $key" }
+        }
+    }
+
+    // QEMU expands external DTBs to 2 * (length + 10000). ARM64 limits the result to 2 MiB.
+    internal fun prepareDtb(args: Array<String>, cache: File): File? {
+        val index = args.indexOf("-dtb")
+        if (index < 0) return null
+        val max = 1048576 - 10000
+        RandomAccessFile(args[index + 1], "r").use { input ->
+            if (input.length() <= max) return null
+            val header = java.nio.ByteBuffer.wrap(ByteArray(40).also { input.readFully(it) })
+            val total = header.getInt(4)
+            val end = header.getInt(12).toLong() + header.getInt(32)
+            require(header.getInt(20) == 17 && total <= input.length() && end in 40L..max.toLong() &&
+                end <= total && header.getInt(16) in 40 until header.getInt(8) &&
+                header.getInt(8).toLong() + header.getInt(36) <= header.getInt(12)) {
+                "External DTB too large, supply a compact v17 DTB"
+            }
+            val bytes = ByteArray(end.toInt())
+            input.seek(0)
+            input.readFully(bytes)
+            java.nio.ByteBuffer.wrap(bytes).putInt(4, bytes.size)
+            val copy = cache.resolve("virt-${VMNetwork.current.slot}.dtb")
+            copy.writeBytes(bytes)
+            args[index + 1] = copy.path
+            return copy
         }
     }
 

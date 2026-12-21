@@ -144,6 +144,7 @@ open class QemuService : Service() {
         var binder: Thread? = null
         var status: Int? = null
         var error: Throwable? = null
+        var dtb: java.io.File? = null
         try {
             val run = java.util.UUID.fromString(org.json.JSONObject(value.configuration).getString("_run"))
             Log.install(this, run)
@@ -170,6 +171,9 @@ open class QemuService : Service() {
                 }
                 Log.info("VM", "Preflight started")
                 prepared.preflight()
+                if (value.backend == VMBackend.Gzvm) {
+                    dtb = sui.k.als.qemu.gzvm.QemuGzvmPreflight.prepareDtb(prepared.args, cacheDir)
+                }
                 Log.info("VM", "Preflight passed")
             }
             if (!stopped()) {
@@ -197,6 +201,7 @@ open class QemuService : Service() {
                 }
                 replyRunning()
                 status = VMNative.run(value.workDir, prepared.args, audioInput?.readFd ?: -1)
+                if (status == qemuRestartStatus && "-no-reboot" in prepared.args) status = 0
             }
         } catch (value: Throwable) {
             error = value
@@ -208,6 +213,7 @@ open class QemuService : Service() {
             binder?.interrupt()
             binder?.join()
             runCatching { VMNative.restoreStdio() }
+            dtb?.delete()
             audioInput?.close()
         }
         if (stopped()) {

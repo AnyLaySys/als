@@ -124,7 +124,14 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
     if (serial) {
         args += listOf("-serial", "mon:stdio")
     }
-    args.addAll(extraArgs)
+    // The virt board does not instantiate USB or a watchdog from policy flags alone.
+    if ("-usb" in extraArgs) args += listOf("-device", "qemu-xhci,id=alsusb")
+    if ("-watchdog-action" in extraArgs) args += listOf("-device", "sbsa-gwdt,id=alswd")
+    val node = extraArgs.indexOf("-numa")
+    if (node < 0) args.addAll(extraArgs) else {
+        args += listOf("-object", "memory-backend-ram,id=als0,size=" + qemuMemArgument())
+        args += extraArgs.mapIndexed { index, value -> if (index == node + 1) "$value,memdev=als0" else value }
+    }
     return args.toTypedArray()
 }
 

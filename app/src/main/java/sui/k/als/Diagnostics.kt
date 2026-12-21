@@ -12,7 +12,7 @@ internal class Diagnostics(private val rpc: (JSONObject) -> Any) {
         "boot" to listOf("status", "version", "name", "uuid", "memory-size-summary"),
         "cpu" to listOf("cpus-fast"),
         "network" to listOf("rx-filter"),
-        "io" to listOf("blockstats", "iothreads"),
+        "io" to listOf("blockstats", "iothreads", "pci"),
         "display" to listOf("display-options")
     )
 

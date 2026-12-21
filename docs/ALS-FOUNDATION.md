@@ -192,3 +192,13 @@ PLC110，原厂 f2631913，QEMU 42fa1ae88，11 个 JNI 库通过核验，签名 
 - product35 13ad947fb4f64d344f4569d8365b330c9751424dfcb5578556f4e15abac7e040，发布签名 a0e707a7…，11 个 JNI 库核对通过。Ubuntu 临时差分盘进入 GDM，Alpine ISO 登录。并发 PID 27986、28153，分别返回 10 项 QMP 查询。单独执行 boot、cpu、network、io、display 返回 5、1、1、2、1 项。tap1/3 有独立 DHCP 流量，tap5 字节数为零。先关 Ubuntu，Alpine 5/5。正常 poweroff，Ubuntu 差分盘检查零错误，IP 转发恢复 0。历史查询定位 f89836c0 的 VCPU0 错误及 ddbeacbb 的磁盘冲突。见 outputs/als35-proof.tar 和 als35-{ubuntu,alpine}.png。
 
 七项扩展接口完成以上范围的验收。网络使用固定独立端口，未提供自定义交换机。磁盘扩容为离线新盘。任务不支持断电续传。高级参数保留服务托管资源，20 项可配置，清单其余条目按各自限制处理。诊断为只读快照，运行状态反映进程，不能证明客户机已启动或 EL2 已处理 EOI。一次 1024 MiB 启动错误仅识别，根因未确定。
+
+## product38 高级参数复核
+
+正式版 SHA256 b387c20aece68c4e27e086368fde3b67c1bde001a185ecad20a20c60997279ff，PLC110 原厂 f2631913，adb root 覆盖安装后摘要相同。证据 outputs/als38-proof.tar 和 als38-{guest,efi,reboot}.png。
+
+- scripts/checks/AdvancedMatrix.java 使用 release Kotlin 类、Kotlin 2.4.10 stdlib 与 org.json 20240303。20 项按固定值和顺序枚举 2^20 个子集。589824 接受且保序，458752 缺少内核被拒。手机正式版另测 13 组非法参数，全部拒绝。
+- 同构建独立 QEMU 实机挂只读 Alpine ISO，-S 监控器确认 prelaunch。20 单项和 190 对组合分别跑两轮，依赖项补内核，第二轮显式加入 xHCI 和 SBSA watchdog。无失败。该测试不执行客户机代码。
+- 旧版 -numa 缺 memdev 导致板级初始化失败，现为单节点生成匹配内存。单独 -usb 不枚举控制器，现显式创建设备，query-pci 返回 alsusb。旧网络残留清理的 stderr 曾干扰 READY，已隔离，未刻意复现崩溃竞态。
+- 20 项同开，ARM64 Image + initramfs + Alpine 3.25.1 ISO。外部 DTB 原长 1048576，QEMU 扩成 2117152 时黑屏，仅裁尾到 7297 即可登录。正式版用原文件启动，按实例生成紧凑副本并在退出清理，原文件摘要不变。EFI zboot 误用直启被拦截。QMP 11 项，名称 UUID 与 PCI 已查，客体 /proc/cmdline 为 console=tty0，nproc 为 2。旧版 reboot 后主进程重拉，修复后 -no-reboot 停机。另测 UEFI 15 项组合，正常 reboot 后 PID 11724 换成 12109，再次登录，poweroff 停机。refs 和 ip_forward 归零，测试配置和临时目录已清，日常配置摘要 09a9ae02… 未变。
+- 语义边界见 als-cli.md。未穷举值、顺序和任意重复属性。未实测看门狗到期动作、随机种子重复性、RTC 漂移、锁页及预分配实际驻留、全局属性逐设备生效。-k 不接管 AGL 键位，-no-user-config 是兼容开关。本轮没有重跑 Ubuntu 或双实例压力测试。

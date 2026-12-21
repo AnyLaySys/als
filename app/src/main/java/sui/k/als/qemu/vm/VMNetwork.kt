@@ -224,7 +224,7 @@ internal class VMNetwork(val slot: Int) {
             pid=$(echo "${'$'}alias" | cut -d- -f3)
             if [ ! -d "/proc/${'$'}pid" ]; then
                 forward=$(echo "${'$'}alias" | cut -d- -f4)
-                cleanup
+                cleanup 2>/dev/null
             fi
         fi
     """.trimIndent()

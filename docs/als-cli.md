@@ -124,3 +124,9 @@ Use als capabilities options extraArgs to list accepted switches. The parser acc
 ### Read-only diagnostics
 
 als diagnose ID [all|boot|cpu|network|io|display] reads worker counters, log evidence and the selected QMP query group. Use als diagnose history RUN for retained vCPU and resource failures. Running indicates process state. Check fault, resourceError, qmpError and query results separately. These reports contain local paths and addresses. Use logs export for a reduced event list before sharing.
+
+### Advanced argument limits on ARM64 GZVM
+
+Pass each argument as a JSON string. Repeat only -global. Use absolute paths for kernel, initrd and dtb. The last two and -append require -kernel. For direct Linux boot set uefiPath to the empty string and supply an ARM64 Image, not an EFI zboot wrapper. Supply a matching DTB only when necessary. The default generated tree follows the current devices. Large padded v17 trees with a final strings block are compacted in a per-worker cache copy.
+
+-numa node creates one RAM backend sized from memMiB. Multiple nodes and user supplied memory objects are not exposed. -usb adds qemu-xhci, without attaching a physical USB device. -watchdog-action adds an SBSA watchdog. Guest driver support and arming are separate. -no-reboot maps the GZVM worker's reset exit to a normal stop. -k is forwarded to QEMU and does not remap Android physical keys in the AGL frontend. -boot menu=on does not supersede per-device bootindex. Use cdromFirst for media priority. -no-user-config is a compatibility option on this build.
