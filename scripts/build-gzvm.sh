@@ -9,6 +9,9 @@ fwdir=../edk2-aarch64-gzvm/Build/ArmVirtGzvm-AArch64/RELEASE_GCC5/FV
 fd=${ALS_GZVM_FD:-$fwdir/edk2-aarch64-gzvm.fd}
 if [[ -z ${ALS_GZVM_FD:-} && ! -s "$fd" ]]; then fd="$fwdir/EDK2-AARCH64-GZVM.fd"; fi
 test -s "$fd" || { echo "Set ALS_GZVM_FD to the built ArmVirtGzvm firmware" >&2; exit 1; }
+ko=${ALS_GZVM_KO:-app/src/main/assets/gzvm.ko}
+echo "$(sed -n 's/^sha=//p' app/src/main/assets/module.sh)  $ko" | sha256sum -c -
+if [[ ! "$ko" -ef app/src/main/assets/gzvm.ko ]]; then install -m 644 "$ko" app/src/main/assets/gzvm.ko; fi
 install -m 644 "$fd" app/src/main/assets/edk2-aarch64-gzvm.fd
 python3 scripts/stage-gzvm.py "$bundle"
 python3 scripts/gzvm-capabilities.py "$bundle"
@@ -19,6 +22,8 @@ release=$out/release/als-release.apk
 "$tools/apksigner" sign --ks "$keys/release.p12" --ks-key-alias als \
     --ks-pass "file:$keys/release.pass" --out "$release" "$out/release/app-release-unsigned.apk"
 for apk in "$out/debug/app-debug.apk" "$release"; do
+    unzip -p "$apk" assets/gzvm.ko | cmp - "$ko"
+    unzip -p "$apk" assets/module.sh | cmp - app/src/main/assets/module.sh
     unzip -p "$apk" assets/edk2-aarch64-gzvm.fd | cmp - "$fd"
     "$tools/zipalign" -c -P 16 4 "$apk"
     "$tools/apksigner" verify --print-certs "$apk"

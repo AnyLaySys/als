@@ -24,6 +24,7 @@ object QemuGzvmPreflight {
                 throw e
             }
         }
+        GzvmModule.prepare()
         val error = VMNative.grantRoot()
         check(error == 0) {
             "KernelSU direct root failed: ${Os.strerror(error)} ($error)"

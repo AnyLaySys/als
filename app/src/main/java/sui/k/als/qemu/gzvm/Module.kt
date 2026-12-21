@@ -1,0 +1,36 @@
+package sui.k.als.qemu.gzvm
+
+import android.util.AtomicFile
+import java.io.File
+import sui.k.als.ALSApplication
+import sui.k.als.Log
+import sui.k.als.ui.su
+
+internal object GzvmModule {
+    private val app get() = ALSApplication.instance
+    private val dir get() = File(app.noBackupFilesDir, "gzvm")
+
+    fun stage() {
+        for (name in listOf("gzvm.ko", "module.sh")) {
+            val target = AtomicFile(File(dir, name))
+            val stream = target.startWrite()
+            try {
+                app.assets.open(name).use { it.copyTo(stream) }
+                target.finishWrite(stream)
+            } catch (e: Exception) {
+                target.failWrite(stream)
+                throw e
+            }
+        }
+    }
+
+    fun prepare() {
+        val script = File(dir, "module.sh")
+        if (!script.exists()) stage()
+        val process = ProcessBuilder(su, "-c", "sh $script apply")
+            .redirectErrorStream(true).start()
+        val result = process.inputStream.bufferedReader().use { it.readText().trim() }
+        Log.info("GZVM-module", result)
+        check(process.waitFor() == 0) { "GZVM: $result" }
+    }
+}
