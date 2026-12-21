@@ -88,6 +88,9 @@ fun QemuGzvmConfig.toQemuGzvmArgs(): Array<String> {
             args += listOf("-D", File(sui.k.als.ALSApplication.instance.cacheDir, "gzvm-trace.log").path)
             args += listOf("-trace", "enable=virtio_pci_mac_read", "-trace", "enable=virtio_net_mac_set")
             args += listOf("-trace", "enable=gzvm_interrupted_read")
+            if (File(sui.k.als.ALSApplication.instance.cacheDir, "trace-mmio-bytes").exists()) {
+                args += listOf("-trace", "enable=gzvm_byte_read")
+            }
         }
         args += listOf("-netdev", "tap,id=net,ifname=tap0,script=no,downscript=no")
         args += listOf("-device", "virtio-net-pci,netdev=net")
