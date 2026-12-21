@@ -86,7 +86,7 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
     }
     if (network) {
         if (sui.k.als.BuildConfig.DEBUG) {
-            args += listOf("-D", File(sui.k.als.ALSApplication.instance.cacheDir, "gzvm-trace.log").path)
+            args += listOf("-D", File(sui.k.als.ALSApplication.instance.cacheDir, "gzvm-trace-$slot.log").path)
             args += listOf("-trace", "enable=virtio_pci_mac_read", "-trace", "enable=virtio_net_mac_set")
             args += listOf("-trace", "enable=gzvm_interrupted_read")
             if (File(sui.k.als.ALSApplication.instance.cacheDir, "trace-mmio-bytes").exists()) {

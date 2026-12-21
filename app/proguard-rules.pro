@@ -21,3 +21,4 @@
 -keep class sui.k.als.qemu.vm.VMNative { *; }
 -keep class sui.k.als.qemu.vm.AGL { *; }
 -keep class sui.k.als.Cli { public static void main(java.lang.String[]); }
+-keep class sui.k.als.Log { native <methods>; }

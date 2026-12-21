@@ -2499,48 +2499,48 @@ device	virtio-sound-device	streams	高级属性	无	无	仅清单，ALS 未开�
 device	virtio-sound-device	use-disabled-flag	高级属性	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: on)
 device	virtio-sound-device	use-started	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>     - on/off (default: on)
 device	virtio-sound-device	x-disable-legacy-check	高级属性	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: off)
-device	virtio-sound-pci		高级属性	无	无	仅清单，ALS 未开放	待验	未披露
-device	virtio-sound-pci	acpi-index	高级属性	无	无	仅清单，ALS 未开放	待验	<uint32>    -  (default: 0)
-device	virtio-sound-pci	addr	高级属性	无	无	仅清单，ALS 未开放	待验	<str>             - Slot and optional function number, example: 06.0 or 06 (default: -1)
-device	virtio-sound-pci	aer	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>             - on/off (default: off)
-device	virtio-sound-pci	any_layout	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>      - on/off (default: on)
-device	virtio-sound-pci	ats	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>             - on/off (default: off)
-device	virtio-sound-pci	audiodev	高级属性	无	无	仅清单，ALS 未开放	待验	<str>         - ID of an audiodev to use as a backend
-device	virtio-sound-pci	busnr	高级属性	无	无	仅清单，ALS 未开放	待验	<busnr>
-device	virtio-sound-pci	chmaps	高级属性	无	无	仅清单，ALS 未开放	待验	<uint32>        -  (default: 0)
-device	virtio-sound-pci	disable-legacy	高级属性	无	无	仅清单，ALS 未开放	待验	<OnOffAuto> - on/off/auto (default: auto)
-device	virtio-sound-pci	disable-modern	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>  - on/off (default: off)
-device	virtio-sound-pci	event_idx	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>       - on/off (default: on)
-device	virtio-sound-pci	failover_pair_id	高级属性	无	无	仅清单，ALS 未开放	待验	<str>
-device	virtio-sound-pci	in_order	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>        - on/off (default: off)
-device	virtio-sound-pci	indirect_desc	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>   - on/off (default: on)
-device	virtio-sound-pci	ioeventfd	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>       - on/off (default: on)
-device	virtio-sound-pci	iommu_platform	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>  - on/off (default: off)
-device	virtio-sound-pci	jacks	高级属性	无	无	仅清单，ALS 未开放	待验	<uint32>         -  (default: 0)
-device	virtio-sound-pci	modern-pio-notify	高级属性	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: off)
-device	virtio-sound-pci	multifunction	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>   - on/off (default: off)
-device	virtio-sound-pci	notify_on_empty	高级属性	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: on)
-device	virtio-sound-pci	packed	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>          - on/off (default: off)
-device	virtio-sound-pci	page-per-vq	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>     - on/off (default: off)
-device	virtio-sound-pci	queue_reset	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>     - on/off (default: on)
-device	virtio-sound-pci	rombar	高级属性	无	无	仅清单，ALS 未开放	待验	<int32>         -  (default: -1)
-device	virtio-sound-pci	romfile	高级属性	无	无	仅清单，ALS 未开放	待验	<str>
-device	virtio-sound-pci	romsize	高级属性	无	无	仅清单，ALS 未开放	待验	<uint32>       -  (default: 4294967295)
-device	virtio-sound-pci	sriov-pf	高级属性	无	无	仅清单，ALS 未开放	待验	<str>
-device	virtio-sound-pci	streams	高级属性	无	无	仅清单，ALS 未开放	待验	<uint32>       -  (default: 2)
-device	virtio-sound-pci	use-disabled-flag	高级属性	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: on)
-device	virtio-sound-pci	use-started	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>     - on/off (default: on)
-device	virtio-sound-pci	vectors	高级属性	无	无	仅清单，ALS 未开放	待验	<uint32>       -  (default: 2)
-device	virtio-sound-pci	virtio-backend	高级属性	无	无	仅清单，ALS 未开放	待验	<child<virtio-sound-device>>
-device	virtio-sound-pci	virtio-pci-bus-master-bug-migration	高级属性	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: off)
-device	virtio-sound-pci	x-ats-page-aligned	高级属性	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: on)
-device	virtio-sound-pci	x-disable-legacy-check	高级属性	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: off)
-device	virtio-sound-pci	x-max-bounce-buffer-size	高级属性	无	无	仅清单，ALS 未开放	待验	<size> - Maximum buffer size allocated for bounce buffers used for mapped access to indirect DMA memory (default: 4096)
-device	virtio-sound-pci	x-pcie-ari-nextfn-1	高级属性	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: off)
-device	virtio-sound-pci	x-pcie-err-unc-mask	高级属性	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: on)
-device	virtio-sound-pci	x-pcie-ext-tag	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>  - on/off (default: on)
-device	virtio-sound-pci	x-pcie-lnksta-dllla	高级属性	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: on)
-device	virtio-sound-pci	x-pcie-pm-no-soft-reset	高级属性	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: off)
+device	virtio-sound-pci		声音	audioOutput,audioInput	als args ID / start ID	JNI GZVM，按配置启用	product27 Alpine 已枚举，单流，未验收发音频	未披露
+device	virtio-sound-pci	acpi-index	声音	无	无	仅清单，ALS 未开放	待验	<uint32>    -  (default: 0)
+device	virtio-sound-pci	addr	声音	无	无	仅清单，ALS 未开放	待验	<str>             - Slot and optional function number, example: 06.0 or 06 (default: -1)
+device	virtio-sound-pci	aer	声音	无	无	仅清单，ALS 未开放	待验	<bool>             - on/off (default: off)
+device	virtio-sound-pci	any_layout	声音	无	无	仅清单，ALS 未开放	待验	<bool>      - on/off (default: on)
+device	virtio-sound-pci	ats	声音	无	无	仅清单，ALS 未开放	待验	<bool>             - on/off (default: off)
+device	virtio-sound-pci	audiodev	声音	audioOutput	als args ID / start ID	JNI GZVM，按配置启用	product27 Alpine 已枚举，单流，未验收发音频	<str>         - ID of an audiodev to use as a backend
+device	virtio-sound-pci	busnr	声音	无	无	仅清单，ALS 未开放	待验	<busnr>
+device	virtio-sound-pci	chmaps	声音	无	无	仅清单，ALS 未开放	待验	<uint32>        -  (default: 0)
+device	virtio-sound-pci	disable-legacy	声音	无	无	仅清单，ALS 未开放	待验	<OnOffAuto> - on/off/auto (default: auto)
+device	virtio-sound-pci	disable-modern	声音	无	无	仅清单，ALS 未开放	待验	<bool>  - on/off (default: off)
+device	virtio-sound-pci	event_idx	声音	无	无	仅清单，ALS 未开放	待验	<bool>       - on/off (default: on)
+device	virtio-sound-pci	failover_pair_id	声音	无	无	仅清单，ALS 未开放	待验	<str>
+device	virtio-sound-pci	in_order	声音	无	无	仅清单，ALS 未开放	待验	<bool>        - on/off (default: off)
+device	virtio-sound-pci	indirect_desc	声音	无	无	仅清单，ALS 未开放	待验	<bool>   - on/off (default: on)
+device	virtio-sound-pci	ioeventfd	声音	无	无	仅清单，ALS 未开放	待验	<bool>       - on/off (default: on)
+device	virtio-sound-pci	iommu_platform	声音	无	无	仅清单，ALS 未开放	待验	<bool>  - on/off (default: off)
+device	virtio-sound-pci	jacks	声音	无	无	仅清单，ALS 未开放	待验	<uint32>         -  (default: 0)
+device	virtio-sound-pci	modern-pio-notify	声音	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: off)
+device	virtio-sound-pci	multifunction	声音	无	无	仅清单，ALS 未开放	待验	<bool>   - on/off (default: off)
+device	virtio-sound-pci	notify_on_empty	声音	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: on)
+device	virtio-sound-pci	packed	声音	无	无	仅清单，ALS 未开放	待验	<bool>          - on/off (default: off)
+device	virtio-sound-pci	page-per-vq	声音	无	无	仅清单，ALS 未开放	待验	<bool>     - on/off (default: off)
+device	virtio-sound-pci	queue_reset	声音	无	无	仅清单，ALS 未开放	待验	<bool>     - on/off (default: on)
+device	virtio-sound-pci	rombar	声音	无	无	仅清单，ALS 未开放	待验	<int32>         -  (default: -1)
+device	virtio-sound-pci	romfile	声音	无	无	仅清单，ALS 未开放	待验	<str>
+device	virtio-sound-pci	romsize	声音	无	无	仅清单，ALS 未开放	待验	<uint32>       -  (default: 4294967295)
+device	virtio-sound-pci	sriov-pf	声音	无	无	仅清单，ALS 未开放	待验	<str>
+device	virtio-sound-pci	streams	声音	audioInput	als args ID / start ID	JNI GZVM，按配置启用	product27 Alpine 已枚举，单流，未验收发音频	<uint32>       -  (default: 2)
+device	virtio-sound-pci	use-disabled-flag	声音	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: on)
+device	virtio-sound-pci	use-started	声音	无	无	仅清单，ALS 未开放	待验	<bool>     - on/off (default: on)
+device	virtio-sound-pci	vectors	声音	无	无	仅清单，ALS 未开放	待验	<uint32>       -  (default: 2)
+device	virtio-sound-pci	virtio-backend	声音	无	无	仅清单，ALS 未开放	待验	<child<virtio-sound-device>>
+device	virtio-sound-pci	virtio-pci-bus-master-bug-migration	声音	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: off)
+device	virtio-sound-pci	x-ats-page-aligned	声音	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: on)
+device	virtio-sound-pci	x-disable-legacy-check	声音	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: off)
+device	virtio-sound-pci	x-max-bounce-buffer-size	声音	无	无	仅清单，ALS 未开放	待验	<size> - Maximum buffer size allocated for bounce buffers used for mapped access to indirect DMA memory (default: 4096)
+device	virtio-sound-pci	x-pcie-ari-nextfn-1	声音	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: off)
+device	virtio-sound-pci	x-pcie-err-unc-mask	声音	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: on)
+device	virtio-sound-pci	x-pcie-ext-tag	声音	无	无	仅清单，ALS 未开放	待验	<bool>  - on/off (default: on)
+device	virtio-sound-pci	x-pcie-lnksta-dllla	声音	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: on)
+device	virtio-sound-pci	x-pcie-pm-no-soft-reset	声音	无	无	仅清单，ALS 未开放	待验	<bool> - on/off (default: off)
 device	virtio-tablet-device		高级属性	无	无	仅清单，ALS 未开放	待验	未披露
 device	virtio-tablet-device	any_layout	高级属性	无	无	仅清单，ALS 未开放	待验	<bool>      - on/off (default: on)
 device	virtio-tablet-device	display	高级属性	无	无	仅清单，ALS 未开放	待验	<str>
@@ -7640,7 +7640,7 @@ virt	virtualization		系统	无	无	仅清单，ALS 未开放	待验	<bool>  - S
 virt	x-change-vmfd-on-reset		系统	无	无	仅清单，ALS 未开放	待验	<bool> - Set on/off to enable/disable generating new accelerator guest handle on guest reset. Default: off (used only for testing/debugging).
 virt	x-oem-id		系统	无	无	仅清单，ALS 未开放	待验	<string>      - Override the default value of field OEMID in ACPI table header.The string may be up to 6 bytes in size
 virt	x-oem-table-id		系统	无	无	仅清单，ALS 未开放	待验	<string> - Override the default value of field OEM Table ID in ACPI table header.The string may be up to 8 bytes in size
-ALS	virtio-snd-pci		声音	audioOutput,audioInput	als args ID	生成命令，独立设备帮助未列出	待验	未披露
+ALS	virtio-snd-pci		声音	audioOutput,audioInput	als args ID	virtio-sound-pci 别名	product27 Alpine 已枚举，未验收发音频	见主设备
 ALS	tcpForwards		网络	tcpForwards	als update ID FILE	本机 TCP，DHCP .10	配置接入	未披露
 ALS	name		虚拟机库	name	als list	配置名称	配置接入	未披露
 ALS	hideKeyboard		输入	hideKeyboard	als update ID FILE	屏幕键盘	配置接入	未披露

@@ -8,6 +8,8 @@ internal object Log {
     private lateinit var path: String
     private val lock = Any()
     private lateinit var pending: File
+    private external fun appendNative(data: ByteArray): Boolean
+    @Volatile private var nativeReady = false
     private var installed = false
 
     fun install(context: Context, run: java.util.UUID? = null) {
@@ -30,7 +32,7 @@ internal object Log {
             }
             writeLocked(record("I", "ALS", "process started"))
         }
-        runCatching { System.loadLibrary("alg") }.onFailure {
+        runCatching { System.loadLibrary("alg"); nativeReady = true }.onFailure {
             error("ALS", "native log capture could not load", it)
         }
     }
@@ -80,6 +82,7 @@ internal object Log {
     }
 
     private fun append(file: File, text: String): Boolean = runCatching {
+        if (nativeReady && file.path == path) return appendNative(text.toByteArray())
         file.parentFile?.mkdirs()
         FileOutputStream(file, true).bufferedWriter(Charsets.UTF_8).use { it.append(text) }
     }.isSuccess

@@ -50,9 +50,11 @@ with (docs / 'als-mapping.tsv').open('w',encoding='utf-8-sig',newline='') as out
             'cpu':'系统','machine':'系统','smp':'系统','virt':'系统'}.get(group,'高级属性')
         key,cli,limit,test = '无','无','仅清单，ALS 未开放','待验'
         if group=='device':
-            place = devices.get(name,(place,None))[0]
-            target = devices.get(name) if not prop else None
-            if prop in props.get(name,{}): target = (place,props[name][prop])
+            # system/qdev-monitor.c accepts this ALS spelling as a PCI alias.
+            device = 'virtio-snd-pci' if name == 'virtio-sound-pci' else name
+            place = devices.get(device,(place,None))[0]
+            target = devices.get(device) if not prop else None
+            if prop in props.get(device,{}): target = (place,props[device][prop])
         if group=='object' and prop: target = None
         if group=='options': target = keys.get(name)
         if target:
@@ -61,6 +63,8 @@ with (docs / 'als-mapping.tsv').open('w',encoding='utf-8-sig',newline='') as out
             limit='JNI GZVM，按配置启用'
             test='主线启动组合，非全部取值'
             if place=='声音' or name in ('ramfb','none'): test='代码接入，本轮待验'
+            if name == 'virtio-sound-pci':
+                test = 'product27 Alpine 已枚举，单流，未验收发音频'
         if group=='options' and name in ('-trace','-D'):
             place,key,limit='诊断','BuildConfig.DEBUG','仅调试构建'
         if group=='options' and name in ('-h','-help','-version'):
@@ -89,7 +93,9 @@ with (docs / 'als-mapping.tsv').open('w',encoding='utf-8-sig',newline='') as out
                 for prop,detail in value.items():row(group,name,detail,prop)
             else:row(group,name,value)
     for name,(place,key) in devices.items():
-        if name not in data['device']:
+        if name == 'virtio-snd-pci' and 'virtio-sound-pci' in data['device']:
+            writer.writerow(['ALS',name,'',place,key,'als args ID','virtio-sound-pci 别名','product27 Alpine 已枚举，未验收发音频','见主设备'])
+        elif name not in data['device']:
             writer.writerow(['ALS',name,'',place,key,'als args ID','生成命令，独立设备帮助未列出','待验','未披露'])
     for name,place,cli,limit in [('tcpForwards','网络','als update ID FILE','本机 TCP，DHCP .10'),
         ('name','虚拟机库','als list','配置名称'),('hideKeyboard','输入','als update ID FILE','屏幕键盘'),

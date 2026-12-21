@@ -39,10 +39,13 @@ internal class RunCli(private val rpc: (JSONObject) -> Any) {
         val busy = (0 until active.length()).map { active.getJSONObject(it).getString("run") }.toSet()
         val logs = dir.listFiles().orEmpty().filter { it.extension == "log" }.sortedByDescending { it.lastModified() }
         fun File.side(ext: String) = dir.resolve("$nameWithoutExtension.$ext")
+        fun File.previous() = dir.resolve("$name.1")
+        fun File.bytes() = length() + previous().length()
         fun owner(log: File) = log.side("owner").takeIf { it.isFile }?.readText()
         fun delete(log: File) {
             check(log.nameWithoutExtension !in busy) { "Run active" }
             check(!log.side("pin").exists()) { "Unpin first" }
+            if (log.previous().exists()) check(log.previous().delete())
             check(log.delete())
             log.side("owner").delete()
         }
@@ -51,7 +54,7 @@ internal class RunCli(private val rpc: (JSONObject) -> Any) {
                 val id = owner(log)
                 if (args.size > 2 && args[2] != id) continue
                 put(JSONObject().put("id", id).put("run", log.nameWithoutExtension)
-                    .put("active", log.nameWithoutExtension in busy).put("bytes", log.length())
+                    .put("active", log.nameWithoutExtension in busy).put("bytes", log.bytes())
                     .put("pinned", log.side("pin").exists()).put("modifiedMs", log.lastModified()))
             }
         }
@@ -64,11 +67,11 @@ internal class RunCli(private val rpc: (JSONObject) -> Any) {
                 if (log.side("pin").exists() || log.nameWithoutExtension in busy) continue
                 val count = counts.getOrDefault(id, 0)
                 if (count >= 20 || System.currentTimeMillis() - log.lastModified() > 7L * 86400000 ||
-                    bytes + log.length() > 256L * 1024 * 1024) {
+                    bytes + log.bytes() > 256L * 1024 * 1024) {
                     delete(log)
                     removed.put(log.nameWithoutExtension)
                 } else {
-                    bytes += log.length()
+                    bytes += log.bytes()
                     counts[id] = count + 1
                 }
             }
@@ -84,12 +87,15 @@ internal class RunCli(private val rpc: (JSONObject) -> Any) {
                 check(output.createNewFile()) { "Destination exists" }
                 try {
                     output.bufferedWriter().use { out ->
-                        log.forEachLine { line ->
-                            if (args[1] == "save") out.appendLine(line)
-                            else {
-                                // Only export predefined events. Free-form errors may contain private data.
-                                val event = events.firstOrNull { line.endsWith(it) || line.contains("I/VM: $it") }
-                                if (event != null) out.appendLine(event)
+                        for (part in listOf(log.previous(), log)) {
+                            if (!part.isFile) continue
+                            part.forEachLine { line ->
+                                if (args[1] == "save") out.appendLine(line)
+                                else {
+                                    // Only export predefined events. Free-form errors may contain private data.
+                                    val event = events.firstOrNull { line.endsWith(it) || line.contains("I/VM: $it") }
+                                    if (event != null) out.appendLine(event)
+                                }
                             }
                         }
                     }

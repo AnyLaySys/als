@@ -62,7 +62,7 @@ product12 正式版 SHA-256 为 020650bcea4ee3a279039842d6fd32d552efd030d3976b04
 | 7 | 网络、监控和日志 F | 实测端口冲突与回收、分实例统计、日志保存、脱敏导出、轮转及删除，核对重启后归属。 |
 | 8 | 能力映射和正式版回归 | 逐项关联配置键、CLI、运行依赖、预定 UI 位置及限制。区分独立程序与 JNI。用同签名正式版完成 A 至 G 回归，恢复日常配置并清理。 |
 
-当前主线 a2beec6 的 VMRuntime 只有一个 launch，QemuService 只接受一份 request，清单只有一个 :qemu 进程。VMNetwork 固定 tap0，GZVM Cmd 固定 MAC，Log.kt 共用 als.log。并发前必须拆分这些资源。手工加载模块成功只证明候选模块可运行，应用自动回退仍需单独验收。
+历史基线 a2beec6 的 VMRuntime 只有一个 launch，QemuService 只接受一份 request，清单只有一个 :qemu 进程。VMNetwork 固定 tap0，GZVM Cmd 固定 MAC，Log.kt 共用 als.log。第 5 项已拆分这些资源。手工加载模块成功只证明候选模块可运行，应用自动回退仍需单独验收。
 
 ## 1 · 模块管理 G · 已验证
 
@@ -103,11 +103,13 @@ product20 的 files/runs/<run>.log 分别记录 2bad09f2 缺失 ISO 返回 ENOEN
 
 PLC110 原厂 gzvm，QEMU 42fa1ae88。product21 正式版 SHA-256 为 99f08e3bca32d7bf2fc1ccb8761c00e03b0644da7ee10d7f444980b98449b688。scripts/check-als-cli.sh 回归通过。第 7 版可选 cdromFirst 默认 false。临时 1 GiB QCOW2 和 Alpine Live 启动两次均到登录，poweroff 后 Stopped。query-block 证实 dr0 可写、cd0 只读各一个。重新编辑为硬盘优先后 args 显示 dr0 为 1，恢复光盘优先后 qom-get 实测 dr0 与其后端均为 2、cd0 与其后端均为 1。ISO 摘要未变，QCOW2 检查无错。见 outputs/als21-qmp.jsonl 和 als21-order.log。未执行系统安装。
 
-## 5 · 并发前提已验证，应用并发待验
+## 5 · 两台 GZVM 并发 · 已完成并真机验证
 
-PLC110 原厂模块，独立 qemu-system-aarch64 42fa1ae88，product21 私有固件。两进程共享只读 Alpine 3.25.1 ISO，分别使用独立串口与 QMP，无网络。每台 2 核 1024 MiB 时首次退出 2459041799，QMP internal-error。仅改为每台 2048 MiB 后两台均登录，先后正常关机。4 核 2048 MiB 也通过。两台写入各自 Live 内存盘的 /tmp/owner，第一台关机后第二台仍读出 pair2。最终模块引用 0。见 outputs/als21-pair.tar。该对照未确定最低可用内存，不设硬编码下限。ALS 进程、显示、输入、写盘互斥和网络隔离仍待验。
+### 独立程序对照
 
-### 5 · ALS 双实例 C、D · 已验证
+PLC110 原厂模块，独立 qemu-system-aarch64 42fa1ae88，product21 私有固件。两进程共享只读 Alpine 3.25.1 ISO，分别使用独立串口与 QMP，无网络。每台 2 核 1024 MiB 时首次退出 2459041799，QMP internal-error。仅改为每台 2048 MiB 后两台均登录，先后正常关机。4 核 2048 MiB 也通过。两台写入各自 Live 内存盘的 /tmp/owner，第一台关机后第二台仍读出 pair2。最终模块引用 0。见 outputs/als21-pair.tar。该对照未确定最低可用内存，不设硬编码下限。应用层结果见下表。
+
+### ALS 双实例 C、D · 已验证
 
 PLC110 原厂模块，QEMU 42fa1ae88，正式版 product23 SHA-256 77a897ab4f5716ca9dc5345e24dacdec5785885af738c71b046331cbda6a8bc8。product22 首轮发现旧 Surface 销毁使新窗口停帧。product23 按 Surface 身份解绑，前台切换复用窗口。CLI 启动 Ubuntu 差分盘，界面启动 Alpine Live。Ubuntu 登录选择、Enter、Esc、触控与 Alpine 命令行切换四次，画面更新且输入未串台。此次用 Android 注入键和触控，蓝牙单机证据沿用，USB 免验。
 
@@ -129,7 +131,7 @@ PLC110 原厂模块，QEMU 42fa1ae88，product24 正式版 SHA-256 9df409bdbb5a2
 
 PLC110 原厂模块，QEMU 42fa1ae88，正式版 product26 SHA-256 b17711f137077a284267cc159a0aca1b2bf050beaa242bf2c80507a8f57ad52b。product25 确认 127.0.0.1:23801 冲突返回 EADDRINUSE，第一台退出后第二台接管。修复回程优先级和异步 Binder PID 读取后 product26 再验，Alpine DHCP 分配 100.99.99.10，转发至 8080 回显 ALS26。进程 29049 与系统一致，TAP RX/TX 从 0 到 1932/1666 字节，CLI 硬重启只读 Live 后 PID 29765，运行编号 c7fdae0a → ddabac95，日志同属一个配置。关机后无转发进程及路由残留。
 
-原文保存、事件白名单导出、按配置查询、运行中拒删、收藏拒删、取消收藏再删、调整两条测试记录时间后只清掉未收藏的过期记录均通过。见 outputs/als26-network.tar。当前仅 IPv4 本机 TCP、手工 prune 历史记录；未实现活动文件自动分卷，20 条及 256 MiB 的边界未压测。
+原文保存、事件白名单导出、按配置查询、运行中拒删、收藏拒删、取消收藏再删、调整两条测试记录时间后只清掉未收藏的过期记录均通过。见 outputs/als26-network.tar。product26 仅 IPv4 本机 TCP、手工 prune 历史记录；未实现活动文件自动分卷，20 条及 256 MiB 的边界未压测。
 
 ## 8 · 能力映射与正式回归
 
@@ -147,4 +149,14 @@ PLC110，product26，包摘要与第 7 项一致，签名 a0e707a7…，11 个 J
 | F | 缺失 ISO 报 ENOENT，端口冲突 EADDRINUSE，日志归属、转发与导出见第 7 项。 |
 | G | 拒绝无效导入，受控拒载后自动恢复系统，成功切入内置模块，使用中拒绝切换，停机后恢复系统 f2631913、引用 0、无阻塞标记。 |
 
-手机仅余日常 config，摘要 09a9ae02…，Ubuntu 原盘仍为 1674403:36516512:512174850048:1797711980。IP 转发恢复 0，临时目录已清空。未重做 UI。当前上限两个 GZVM 工作者，未验跨后端、全部高级属性、长时电量与蓝牙双机切换。调试包的可选 trace 仍用共享缓存文件，正式版运行日志按运行编号隔离。
+手机仅余日常 config，摘要 09a9ae02…，Ubuntu 原盘仍为 1674403:36516512:512174850048:1797711980。IP 转发恢复 0，临时目录已清空。未重做 UI。当前上限两个 GZVM 工作者，未验跨后端、全部高级属性、长时电量与蓝牙双机切换。product26 调试包的可选 trace 仍用共享缓存文件，正式版运行日志按运行编号隔离。
+
+## product27 · 第 5 项完成，第 7 项轮换补验，第 8 项映射修订
+
+PLC110 原厂模块 f2631913，QEMU 42fa1ae88，签名 a0e707a7…，11 个 JNI 库核验通过。root 覆盖安装后 APK SHA-256 为 3a2823c95b25c1b42657ca50446af43e89b8bece5eb897960d1dfdfd66bf56a8。验收范围为同时运行两台 GZVM。见 outputs/als27-proof.tar 和 als27-{alpine,ubuntu,back}.png。
+
+- Ubuntu 临时差分盘 PID 19913，Alpine 只读 ISO PID 20031。两台各 160/160。Ubuntu 登录输入框和 Alpine PAIR27 切换通过。硬链接检查被 Disk in use 拒绝。Ubuntu 正常关机时 Alpine 150/150，PID 未变。Alpine 正常 poweroff，差分盘检查零错误。
+- Alpine 运行中补齐日志至 16777216 字节，下一条原生记录进入新卷。CLI 列表计入两卷。停机后保存与两卷顺序拼接逐字节相同，导出仅 6 个生命周期事件。Ubuntu 没有测试标记，删除 Alpine 后 Ubuntu 日志仍在。调试 trace 文件名按槽分开，调试版仅编译。
+- 用独立测试记录执行 logs prune。21 条只移除最旧 1 条。16 个 16 MiB 稀疏文件全部保留，再加 2 字节旧卷移除 1 条。活动日志自动轮换，保留一卷历史。跨运行清理由 CLI 手动执行。
+- system/qdev-monitor.c 将 virtio-snd-pci 映射到 virtio-sound-pci。开启输出、关闭输入，JNI 创建设备，Alpine 枚举 1af4:1059。实际播放和录音待验。
+- 测试配置、运行日志和 batch27 已清理。原厂模块引用 0，IP 转发 0，日常配置摘要和原盘元数据与 product26 一致。未动 UI。

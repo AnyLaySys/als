@@ -1,5 +1,6 @@
 #include <android/log.h>
 #include <errno.h>
+#include <limits.h>
 #include <fcntl.h>
 #include <jni.h>
 #include <pthread.h>
@@ -111,6 +112,46 @@ static int log_writev_all(int fd, struct iovec *buffers, int count) {
     return 0;
 }
 
+// Both Android logging and the Kotlin worker write under the same lock.
+static int append_record(struct iovec *buffers, int count) {
+    size_t size = 0;
+    for (int i = 0; i < count; i++) size += buffers[i].iov_len;
+    pthread_mutex_lock(&log_mutex);
+    int result = log_open_locked();
+    struct stat st;
+    const char *path = getenv("ALS_PRIVATE_LOG");
+    if (!result && strstr(path, "/runs/") && !fstat(log_fd, &st) &&
+        st.st_size && st.st_size + size > 16u * 1024 * 1024) {
+        char previous[PATH_MAX];
+        if (snprintf(previous, sizeof(previous), "%s.1", path) < (int)sizeof(previous)
+                && !rename(path, previous)) {
+            close(log_fd);
+            log_fd = -1;
+            result = log_open_locked();
+            if (result) rename(previous, path);
+        }
+    }
+    if (!result) {
+        result = log_writev_all(log_fd, buffers, count);
+        if (result) {
+            close(log_fd);
+            log_fd = -1;
+        }
+    }
+    pthread_mutex_unlock(&log_mutex);
+    return result;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_sui_k_als_Log_appendNative(JNIEnv *env, jobject self, jbyteArray data) {
+    jbyte *bytes = (*env)->GetByteArrayElements(env, data, NULL);
+    if (!bytes) return JNI_FALSE;
+    struct iovec record = {bytes, (size_t)(*env)->GetArrayLength(env, data)};
+    int result = append_record(&record, 1);
+    (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
+    return result == 0;
+}
+
 static char log_priority(int priority) {
     switch (priority) {
         case ANDROID_LOG_VERBOSE:
@@ -151,14 +192,7 @@ static void log_file_logger(const struct __android_log_message *log_message) {
     buffers[1].iov_len = strlen(message);
     buffers[2].iov_base = "\n";
     buffers[2].iov_len = 1;
-    pthread_mutex_lock(&log_mutex);
-    if (log_open_locked() == 0) {
-        if (log_writev_all(log_fd, buffers, 3) < 0) {
-            close(log_fd);
-            log_fd = -1;
-        }
-    }
-    pthread_mutex_unlock(&log_mutex);
+    append_record(buffers, 3);
     __android_log_logd_logger(log_message);
 }
 
