@@ -10,7 +10,6 @@ import org.json.*
 import sui.k.als.qemu.gzvm.*
 import sui.k.als.qemu.vm.*
 import sui.k.als.tty.*
-import sui.k.als.ui.HubState
 import java.util.UUID
 
 internal const val managementSocket = "sui.k.als.manager.v1"
@@ -61,7 +60,6 @@ class ManagerService : Service() {
     private suspend fun execute(request: JSONObject): Any {
         val op = request.getString("op")
         val id = request.optString("id")
-        if (request.has("run")) check(request.getString("run") == VMRuntime.currentLaunch?.runId) { "Run changed" }
         val context = applicationContext
         if (op == "list") {
             return JSONArray().apply {
@@ -70,7 +68,11 @@ class ManagerService : Service() {
                 }
             }
         }
-        if (op == "status") return withContext(Dispatchers.Main) { status() }
+        if (op == "status") return withContext(Dispatchers.Main) {
+            if (id.isEmpty()) status(VMRuntime.selected).put("instances",
+                JSONArray(VMRuntime.workers.filter { it.busy }.map { status(it) }))
+            else VMRuntime.find(id)?.let { status(it) } ?: JSONObject().put("id", id).put("state", "Idle")
+        }
         val profile = if (op in listOf("create", "import")) GzvmProfile(UUID.randomUUID().toString())
             else GzvmProfile(id).also { require(it.exists(context)) { "Unknown profile" } }
         when (op) {
@@ -78,44 +80,46 @@ class ManagerService : Service() {
                 val cfg = parseQemuGzvmConfigJson(request.getString("config"))
                 require(cfg.cpuCores > 0 && cfg.memMiB > 0 && cfg.validPaths()) { "Invalid VM settings" }
                 withContext(Dispatchers.Main) {
-                    check(!VMRuntime.busy || VMRuntime.currentLaunch?.profileId != id) { "VM active" }
+                    check(VMRuntime.find(id)?.busy != true) { "VM active" }
                     profile.save(context, cfg)
                 }
                 return profile.id
             }
             "delete" -> {
                 withContext(Dispatchers.Main) {
-                    check(!VMRuntime.busy || VMRuntime.currentLaunch?.profileId != id) { "VM active" }
+                    check(VMRuntime.find(id)?.busy != true) { "VM active" }
                     profile.remove(context)
                 }
                 return id
             }
             "show", "export" -> return JSONObject(profile.load(context).toQemuGzvmJson())
-            "args" -> return JSONArray(profile.load(context).toQemuGzvmArgs().toList())
+            "args" -> return JSONArray(profile.load(context).toQemuGzvmArgs(withContext(Dispatchers.Main) { VMRuntime.find(id)?.slot ?: 0 }, id).toList())
             "start" -> return withContext(Dispatchers.Main) {
-                check(!VMRuntime.busy) { "VM active" }
                 val config = profile.load(context)
                 require(config.validPaths() && (config.disk && config.diskPaths.any(String::isNotBlank) ||
                     config.cdrom && config.isoPaths.any(String::isNotBlank))) { "No boot media" }
-                HubState.qemuConsole?.session?.finishIfRunning()
+                val launch = config.toVMLaunch().copy(profileId = id)
+                val worker = VMRuntime.reserve(launch)
                 val console = createQemuTTYInstance(context, TTYSessionStub(), object : TTYViewStub() {})
-                HubState.qemuConsole = console
-                val launch = config.toVMLaunch().copy(profileId = id, consolePid = console.session.pid)
-                HubState.vmLaunch = launch
-                VMRuntime.prepare(launch)
-                status()
+                worker.prepare(launch, console, !VMRuntime.selected.busy)
+                status(worker)
             }
             "attach", "shutdown", "restart", "force-stop" -> return withContext(Dispatchers.Main) {
-                check(VMRuntime.busy && VMRuntime.currentLaunch?.profileId == id) { "VM inactive" }
-                if (op == "force-stop") VMRuntime.stop()
-                status()
+                val worker = VMRuntime.find(id)?.takeIf { it.busy } ?: error("VM inactive")
+                if (request.has("run")) check(request.getString("run") == worker.currentLaunch?.runId) { "Run changed" }
+                if (op == "force-stop") worker.stop()
+                if (op == "attach") {
+                    VMRuntime.select(worker)
+                    return@withContext status(worker).put("displayResumed", VMRuntime.displayResumed)
+                }
+                status(worker)
             }
             else -> error("Unknown operation")
         }
     }
 
-    private fun status() = JSONObject().put("state", VMRuntime.state.name)
-        .put("id", VMRuntime.currentLaunch?.profileId).put("run", VMRuntime.currentLaunch?.runId)
-        .put("failure", VMRuntime.failureMessage)
-        .put("keyboard", VMRuntime.currentLaunch?.let { JSONObject(it.configuration).optBoolean("keyboard") })
+    private fun status(worker: VMInstance) = JSONObject().put("slot", worker.slot).put("state", worker.state.name)
+        .put("id", worker.currentLaunch?.profileId).put("run", worker.currentLaunch?.runId)
+        .put("failure", worker.failureMessage)
+        .put("keyboard", worker.currentLaunch?.let { JSONObject(it.configuration).optBoolean("keyboard") })
 }

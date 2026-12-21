@@ -44,6 +44,7 @@ fun Hub(destination: Destination, onNavigate: (Destination) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val vmState = VMRuntime.state
+    val anyActive = VMRuntime.busy
     val activity = context as? Activity
     val defaultLaunch = remember {
         VMRuntime.currentLaunch ?: QemuGunyahConfigStore.load(context).toGunyahVMLaunch()
@@ -74,7 +75,6 @@ fun Hub(destination: Destination, onNavigate: (Destination) -> Unit) {
         onNavigate(Destination.Terminal)
     }
     val createQemuConsole: () -> TTYInstance = {
-        HubState.qemuConsole?.session?.finishIfRunning()
         val instance = createQemuTTYInstance(context, TTYSessionStub(), object : TTYViewStub() {
             override fun onSingleTapUp(event: MotionEvent) {
                 HubState.qemuConsole?.view?.run {
@@ -83,23 +83,23 @@ fun Hub(destination: Destination, onNavigate: (Destination) -> Unit) {
                 }
             }
         })
-        HubState.qemuConsole = instance
         instance
     }
 
     val startGzvm: (sui.k.als.qemu.gzvm.QemuGzvmConfig, String) -> Unit = { config, id ->
-        if (!VMRuntime.state.active) {
-            val console = createQemuConsole()
-            HubState.vmLaunch = config.toGzvmVMLaunch().copy(profileId = id, consolePid = console.session.pid)
-            VMRuntime.prepare(HubState.vmLaunch!!)
+        val launch = config.toGzvmVMLaunch().copy(profileId = id)
+        runCatching {
+            val existing = VMRuntime.find(id)
+            if (existing != null && existing.busy) VMRuntime.select(existing)
+            else VMRuntime.reserve(launch).prepare(launch, createQemuConsole())
             onNavigate(Destination.Display)
-        }
+        }.onFailure { android.widget.Toast.makeText(context, it.message, android.widget.Toast.LENGTH_SHORT).show() }
     }
 
     when (destination) {
         Destination.Backends -> App(
             onQemuGunyah = { onNavigate(Destination.Gunyah) },
-            active = vmState.active,
+            active = anyActive,
             onDisplay = { onNavigate(Destination.Display) },
             onConsole = { onNavigate(Destination.Console) },
             onStart = startGzvm,
@@ -113,12 +113,12 @@ fun Hub(destination: Destination, onNavigate: (Destination) -> Unit) {
             onCreate = {
                 val console = createQemuConsole()
                 HubState.vmLaunch = it.toGunyahVMLaunch().copy(consolePid = console.session.pid)
-                VMRuntime.prepare(HubState.vmLaunch!!)
+                VMRuntime.reserve(HubState.vmLaunch!!).prepare(HubState.vmLaunch!!, console)
                 onNavigate(Destination.Display)
             },
             onDisplay = { onNavigate(Destination.Display) },
             onConsole = {
-                if (HubState.qemuConsole == null) createQemuConsole()
+                if (HubState.qemuConsole == null) HubState.qemuConsole = createQemuConsole()
                 onNavigate(Destination.Console)
             },
             onStop = {
@@ -138,7 +138,7 @@ fun Hub(destination: Destination, onNavigate: (Destination) -> Unit) {
             onCreate = { startGzvm(it, activity?.intent?.getStringExtra("profile") ?: "config") },
             onDisplay = { onNavigate(Destination.Display) },
             onConsole = {
-                if (HubState.qemuConsole == null) createQemuConsole()
+                if (HubState.qemuConsole == null) HubState.qemuConsole = createQemuConsole()
                 onNavigate(Destination.Console)
             },
             onStop = {
@@ -166,13 +166,12 @@ fun Hub(destination: Destination, onNavigate: (Destination) -> Unit) {
 
         Destination.Terminal -> HubState.active?.let { TTYScreen(it) { TTYIME() } }
         Destination.Display -> (HubState.vmLaunch ?: VMRuntime.currentLaunch)?.let { previous ->
-            VMScreen(previous, onRetry = {
+            key(previous.runId) { VMScreen(previous, onRetry = {
                 if (VMRuntime.state == VMRunState.Failed) {
-                    val next = previous.copy(consolePid = createQemuConsole().session.pid)
-                    HubState.vmLaunch = next
-                    VMRuntime.prepare(next)
+                    val next = previous.copy(runId = java.util.UUID.randomUUID().toString())
+                    VMRuntime.reserve(next).prepare(next, createQemuConsole())
                 }
-            }, onConsole = { onNavigate(Destination.Console) })
+            }, onConsole = { onNavigate(Destination.Console) }) }
         }
         Destination.Console -> HubState.qemuConsole?.let { TTYScreen(it) { TTYIME() } }
     }

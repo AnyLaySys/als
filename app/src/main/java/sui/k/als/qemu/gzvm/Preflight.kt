@@ -11,6 +11,28 @@ import java.io.FileInputStream
 import java.io.RandomAccessFile
 
 object QemuGzvmPreflight {
+    // A separate lock inode avoids interfering with QEMU's own byte-range locks.
+    // Keep the channels alive for the worker process lifetime, including native exit.
+    private val locks = mutableListOf<java.nio.channels.FileLock>()
+
+    private fun lockMedia(config: QemuGzvmConfig) {
+        val media = mutableMapOf<String, Boolean>()
+        fun add(path: String, writable: Boolean) {
+            val st = Os.stat(path)
+            val key = "${st.st_dev}-${st.st_ino}"
+            val previous = media.put(key, writable)
+            check(previous == null || (!previous && !writable)) { "Duplicate writable disk: $path" }
+        }
+        if (config.disk) config.diskPaths.filter(String::isNotBlank).forEach { add(it, !it.gzvmReadOnlyDisk()) }
+        if (config.cdrom) config.isoPaths.filter(String::isNotBlank).forEach { add(it, false) }
+        val dir = File(sui.k.als.ALSApplication.instance.noBackupFilesDir, "media-locks")
+        dir.mkdirs()
+        for ((key, write) in media) {
+            val channel = RandomAccessFile(File(dir, key), "rw").channel
+            locks += checkNotNull(channel.tryLock(0L, Long.MAX_VALUE, !write)) { "Disk in use: $key" }
+        }
+    }
+
     internal fun run(config: QemuGzvmConfig) {
         // Stage the signed APK's firmware as the app user before entering root.
         fun stage(asset: String, path: String) {
@@ -24,8 +46,12 @@ object QemuGzvmPreflight {
                 throw e
             }
         }
-        if (config.uefiPath == defaultGzvmFirmware) stage(bundledFirmware, defaultGzvmFirmware)
-        if (config.efiVirtioRomPath == defaultGzvmRom) stage(bundledRom, defaultGzvmRom)
+        RandomAccessFile(File(sui.k.als.ALSApplication.instance.noBackupFilesDir, "firmware.lock"), "rw").use { file ->
+            file.channel.lock().use {
+                if (config.uefiPath == defaultGzvmFirmware) stage(bundledFirmware, defaultGzvmFirmware)
+                if (config.efiVirtioRomPath == defaultGzvmRom) stage(bundledRom, defaultGzvmRom)
+            }
+        }
         GzvmModule.prepare()
         val error = VMNative.grantRoot()
         check(error == 0) {
@@ -35,10 +61,11 @@ object QemuGzvmPreflight {
         Log.flush()
         Log.info("QEMU-GZVM", "root granted")
         verifyFiles(config)
+        lockMedia(config)
         verifyDevice("/dev/gzvm")
         if (config.network) {
             verifyDevice("/dev/tun")
-            VMNetwork.configure(VMBackend.Gzvm)
+            VMNetwork.current.configure(VMBackend.Gzvm)
         }
     }
 

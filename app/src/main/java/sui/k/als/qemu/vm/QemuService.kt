@@ -8,7 +8,9 @@ import android.view.*
 import sui.k.als.*
 import java.io.*
 
-class QemuService : Service() {
+class SecondQemuService : QemuService()
+
+open class QemuService : Service() {
     private val lock = Any()
     private val main = Handler(Looper.getMainLooper())
     private var request: Request? = null
@@ -202,7 +204,7 @@ class QemuService : Service() {
             synchronized(lock) {
                 nativeRunning = false
             }
-            runCatching { VMNetwork.close() }.onFailure { Log.error("VM", "Network cleanup failed", it) }
+            runCatching { VMNetwork.current.close() }.onFailure { Log.error("VM", "Network cleanup failed", it) }
             binder?.interrupt()
             binder?.join()
             runCatching { VMNative.restoreStdio() }

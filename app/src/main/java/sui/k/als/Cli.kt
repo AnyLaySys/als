@@ -13,7 +13,7 @@ object Cli {
         try {
             val op = args.firstOrNull() ?: "help"
             if (op == "help") {
-                println("als list|status|create FILE|import FILE|show ID|export ID|args ID|update ID FILE|delete ID|start ID|attach ID|shutdown ID|restart ID [--hard]|force-stop ID")
+                println("als list|status [ID]|create FILE|import FILE|show ID|export ID|args ID|update ID FILE|delete ID|start ID|attach ID|shutdown ID|restart ID [--hard]|force-stop ID")
                 return
             }
             val req = JSONObject().put("op", op).put("id", args.getOrNull(1))
@@ -24,7 +24,7 @@ object Cli {
             }
             var result = rpc(req)
             when (op) {
-                "attach" -> check(ProcessBuilder("/system/bin/am","start","-n","sui.k.als/.MainActivity",
+                "attach" -> if (!(result as JSONObject).optBoolean("displayResumed")) check(ProcessBuilder("/system/bin/am","start","-n","sui.k.als/.MainActivity",
                     "-a","sui.k.als.ATTACH","--es","destination","Display").start().waitFor() == 0)
                 "restart", "shutdown" -> {
                     val run = (result as JSONObject).getString("run")
@@ -36,7 +36,7 @@ object Cli {
                     val deadline = android.os.SystemClock.elapsedRealtime() + 45000
                     while (true) {
                         Thread.sleep(400)
-                        val state = rpc(JSONObject().put("op", "status")) as JSONObject
+                        val state = rpc(JSONObject().put("op", "status").put("id", args[1])) as JSONObject
                         check(state.optString("run") == run) { "Run changed" }
                         if (state.getString("state") == "Stopped") {
                             result = state
@@ -46,6 +46,7 @@ object Cli {
                         check(android.os.SystemClock.elapsedRealtime() < deadline) { "Guest did not power off" }
                     }
                     if (op == "restart") {
+                        req.remove("run")
                         result = rpc(req.put("op", "start"))
                     }
                 }

@@ -22,7 +22,7 @@ object QemuGunyahPreflight {
         verifyDevice("/dev/gunyah")
         if (config.network) {
             verifyDevice("/dev/tun")
-            VMNetwork.configure(VMBackend.Gunyah)
+            VMNetwork.current.configure(VMBackend.Gunyah)
         }
     }
 

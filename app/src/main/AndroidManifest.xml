@@ -31,6 +31,8 @@
             android:name=".qemu.vm.QemuService"
             android:exported="false"
             android:process=":qemu" />
+        <service android:name=".qemu.vm.SecondQemuService"
+            android:exported="false" android:process=":qemu2" />
 
         <service android:name=".ManagerService" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Local virtual machine management and console" />

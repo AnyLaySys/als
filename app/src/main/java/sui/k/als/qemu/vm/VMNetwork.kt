@@ -8,11 +8,15 @@ import sui.k.als.Log
 import java.net.Inet4Address
 import java.util.concurrent.LinkedBlockingQueue
 
-internal object VMNetwork {
-    private const val device = "tap0"
-    private const val gateway = "100.99.99.1/24"
-    private const val subnet = "100.99.99.0/24"
-    private const val egressTable = 1000
+internal class VMNetwork(val slot: Int) {
+    companion object {
+        val current by lazy { VMNetwork(if (android.app.Application.getProcessName().endsWith(":qemu2")) 1 else 0) }
+    }
+    val device = "tap$slot"
+    private val prefix = "100.99.${99 + slot}"
+    private val gateway = "$prefix.1/24"
+    private val subnet = "$prefix.0/24"
+    private val egressTable = 1000 + slot
     private val interfaceName = Regex("[A-Za-z0-9_.:-]+")
     private val queue = LinkedBlockingQueue<Egress>()
     private var guard: Process? = null
@@ -130,11 +134,20 @@ internal object VMNetwork {
     private val clearEgressCommand = "while ip rule del pref 100 from $subnet lookup $egressTable 2>/dev/null; do :; done; while ip route del table $egressTable default 2>/dev/null; do :; done"
 
     private val cleanupFunction = """
+        exec 9</data/local/als/tmp
+        flock 9 9>&9 || exit 1
         cleanup() {
+            flock 9 9>&9 || exit 1
             set +e
+            if [ -n "${'$'}dhcp" ]; then
+                kill "${'$'}dhcp" 2>/dev/null
+                wait "${'$'}dhcp" 2>/dev/null
+            fi
             $clearEgressCommand
             ip rule del pref 101 to $subnet lookup main 2>/dev/null
             iptables -w 5 -D INPUT -i $device -j ACCEPT
+            iptables -w 5 -D FORWARD -i $device ! -s $subnet -j DROP
+            iptables -w 5 -D FORWARD -i $device -d 100.99.0.0/16 -j DROP
             iptables -w 5 -D FORWARD -i $device -j ACCEPT
             iptables -w 5 -D FORWARD -o $device -m state --state ESTABLISHED,RELATED -j ACCEPT
             iptables -w 5 -t nat -D POSTROUTING -s $subnet ! -o $device -j MASQUERADE
@@ -172,17 +185,24 @@ internal object VMNetwork {
     }
 
     private val owner = android.os.Process.myPid()
-    private val setupCommand = """
+    private val dnsOption get() = ALSApplication.instance.getSystemService(ConnectivityManager::class.java).let { cm ->
+        cm.activeNetwork?.let { cm.getLinkProperties(it) }?.dnsServers?.filterIsInstance<Inet4Address>()
+            ?.firstOrNull()?.hostAddress?.let { "-O 6,$it" } ?: "-O 6"
+    }
+    private val setupCommand get() = """
         $recoverCommand
         set -e
         if ip link show $device >/dev/null 2>&1 ||
-           ip rule | grep -qE 'lookup $egressTable$|to 100[.]99[.]99[.]0/24 lookup main' ||
+           ip rule | grep -qE 'lookup $egressTable$|to $subnet lookup main' ||
            ip route show table $egressTable 2>/dev/null | grep -q . ||
-           iptables-save | grep -qE ' (tap0|100[.]99[.]99[.]0/24) '; then
+           iptables-save | grep -qE ' ($device|$subnet) '; then
             echo 'ALS network resources are already in use'
             exit 1
         fi
         forward=$(cat /proc/sys/net/ipv4/ip_forward)
+        for peer in /sys/class/net/tap*/ifalias; do
+            if grep -qE '^als-qemu-[0-9]+-0$' "${'$'}peer" 2>/dev/null; then forward=0; fi
+        done
         ip tuntap add dev $device mode tap
         trap cleanup EXIT
         ip link set dev $device alias "als-qemu-$owner-${'$'}forward"
@@ -192,8 +212,15 @@ internal object VMNetwork {
         ip rule add pref 101 to $subnet lookup main
         iptables -w 5 -I INPUT 1 -i $device -j ACCEPT
         iptables -w 5 -I FORWARD 1 -i $device -j ACCEPT
+        iptables -w 5 -I FORWARD 1 -i $device -d 100.99.0.0/16 -j DROP
+        iptables -w 5 -I FORWARD 1 -i $device ! -s $subnet -j DROP
         iptables -w 5 -I FORWARD 1 -o $device -m state --state ESTABLISHED,RELATED -j ACCEPT
         iptables -w 5 -t nat -I POSTROUTING 1 -s $subnet ! -o $device -j MASQUERADE
+        if [ -x /system/bin/dnsmasq ]; then
+            /system/bin/dnsmasq -d -C /dev/null -p 0 -z -i $device -I lo -9 -F $prefix.10,$prefix.50,1h $dnsOption </dev/null >/dev/null 2>&1 9>&- &
+            dhcp=$!
+        fi
+        flock -u 9 9>&9
         echo READY
         read -r request || :
     """.trimIndent()

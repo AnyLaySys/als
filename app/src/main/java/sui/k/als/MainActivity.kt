@@ -46,6 +46,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (destination == Destination.Display) sui.k.als.qemu.vm.VMRuntime.displayResumed = true
+    }
+
+    override fun onPause() {
+        if (destination == Destination.Display) sui.k.als.qemu.vm.VMRuntime.displayResumed = false
+        super.onPause()
+    }
+
     override fun onDestroy() {
         if (destination == Destination.Backends && isFinishing && !sui.k.als.qemu.vm.VMRuntime.busy) HubState.close()
         Log.info("ALS", "MainActivity destroyed")

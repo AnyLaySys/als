@@ -30,7 +30,7 @@ internal fun String.gzvmReadOnlyDisk(): Boolean = when (gzvmDiskFormat()) {
     else -> false
 }
 
-fun QemuGzvmConfig.toQemuGzvmArgs(): Array<String> {
+fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Array<String> {
     val queueCount = Runtime.getRuntime().availableProcessors()
     val args = mutableListOf(
         "./qemu-system-aarch64",
@@ -93,8 +93,10 @@ fun QemuGzvmConfig.toQemuGzvmArgs(): Array<String> {
                 args += listOf("-trace", "enable=gzvm_byte_read")
             }
         }
-        args += listOf("-netdev", "tap,id=net,ifname=tap0,script=no,downscript=no")
-        args += listOf("-device", "virtio-net-pci,netdev=net,mac=52:54:00:12:34:56")
+        args += listOf("-netdev", "tap,id=net,ifname=tap$slot,script=no,downscript=no")
+        val mac = if (profile == "config") "52:54:00:12:34:56"
+            else "02:" + profile.replace("-", "").take(10).chunked(2).joinToString(":")
+        args += listOf("-device", "virtio-net-pci,netdev=net,mac=$mac")
     }
     if (tablet) {
         args += listOf("-device", "virtio-tablet-pci")

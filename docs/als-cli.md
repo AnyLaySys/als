@@ -35,3 +35,9 @@ Start is asynchronous. Check status and the guest console for boot progress. The
 For a GZVM installation profile, enable both disk and cdrom, supply diskPaths and isoPaths, and set cdromFirst to true. The first nonempty ISO receives bootindex 1 and the first disk receives bootindex 2. After installation set cdromFirst to false or disable cdrom. Existing profiles default to disk priority. Use als args ID to inspect the actual device arguments before launch.
 
 The manager writes application diagnostics to files/als.log. Worker logs live under files/runs/<run>.log in private app storage. Match the run value in als status. A guest-initiated reboot appends to the existing run.
+
+### Concurrent GZVM guests
+
+Two Android workers are available. Start one profile, then start a second one. Use `als status ID` for an individual worker. The top-level fields in `als status` follow the selected display, and its `instances` array lists all active workers. A background CLI start leaves a running display selected. Switch the display and input together with `als attach ID`. Shutdown, restart and force-stop target the supplied ID even when a different guest is displayed.
+
+Workers have independent QMP sockets, serial consoles, logs, TAP interfaces and routing tables. The manager rejects a third concurrent launch. A second writer or a reader competing with a writer fails during preflight, including when a hard link names the same disk. A read-only ISO can be shared. Check the individual status after starting to catch preflight errors.

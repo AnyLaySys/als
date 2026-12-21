@@ -106,3 +106,15 @@ PLC110 原厂 gzvm，QEMU 42fa1ae88。product21 正式版 SHA-256 为 99f08e3bca
 ## 5 · 并发前提已验证，应用并发待验
 
 PLC110 原厂模块，独立 qemu-system-aarch64 42fa1ae88，product21 私有固件。两进程共享只读 Alpine 3.25.1 ISO，分别使用独立串口与 QMP，无网络。每台 2 核 1024 MiB 时首次退出 2459041799，QMP internal-error。仅改为每台 2048 MiB 后两台均登录，先后正常关机。4 核 2048 MiB 也通过。两台写入各自 Live 内存盘的 /tmp/owner，第一台关机后第二台仍读出 pair2。最终模块引用 0。见 outputs/als21-pair.tar。该对照未确定最低可用内存，不设硬编码下限。ALS 进程、显示、输入、写盘互斥和网络隔离仍待验。
+
+### 5 · ALS 双实例 C、D · 已验证
+
+PLC110 原厂模块，QEMU 42fa1ae88，正式版 product23 SHA-256 77a897ab4f5716ca9dc5345e24dacdec5785885af738c71b046331cbda6a8bc8。product22 首轮发现旧 Surface 销毁使新窗口停帧。product23 按 Surface 身份解绑，前台切换复用窗口。CLI 启动 Ubuntu 差分盘，界面启动 Alpine Live。Ubuntu 登录选择、Enter、Esc、触控与 Alpine 命令行切换四次，画面更新且输入未串台。此次用 Android 注入键和触控，蓝牙单机证据沿用，USB 免验。
+
+| 实例 | 进程 | 运行编号前缀 | TAP / 表 | 客户机地址 | MAC | 手机往返 |
+|---|---|---|---|---|---|---|
+| Ubuntu 4 核 2048 MiB | 13206 | 989f6b5c | tap0 / 1000 | 100.99.99.34 | 02:b8:93:7a:d8:6a | 512/512 |
+| Alpine 2 核 2048 MiB | 13735 | fcfe1daa | tap1 / 1001 | 100.99.100.18 | 02:cc:9d:9b:73:f1 | 512/512 |
+
+- 两个独立 QMP、日志和 DHCP 进程。硬链接再次打开 Ubuntu 可写盘被拒，1061479b 单独记录 Disk in use。Alpine 到 Ubuntu 的两包均命中 DROP。Ubuntu 关机期间 Alpine 360/360，PID 未变，关机后经 NAT 到上行网关 3/3。Alpine poweroff 后无 TAP、QMP、DHCP、转发规则残留，ip_forward 恢复 0，模块引用 0。QCOW2 检查无错，原盘 inode、块数、大小、mtime 未变。
+- 证据 outputs/als23-pair.tar、als23-{dhcp,ubuntu,isolation,back,touch,remain}.png。product22 对照见 als22-pair.tar。上限两个 GZVM 实例，未验跨后端并发。DHCP 依赖系统 dnsmasq。此处锁覆盖直接引用的介质，差分链管理归第 6 项。

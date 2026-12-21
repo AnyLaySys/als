@@ -10,7 +10,33 @@ enum class VMRunState {
     Idle, Starting, Running, Stopping, Stopped, Failed
 }
 
-object VMRuntime {
+internal object VMRuntime {
+    var displayResumed = false
+    val workers = listOf(VMInstance(0), VMInstance(1))
+    var selected by mutableStateOf(workers.first())
+        private set
+    val busy get() = workers.any { it.busy }
+    val state get() = selected.state
+    val currentLaunch get() = selected.currentLaunch
+    fun stop() = selected.stop()
+    fun find(id: String) = workers.firstOrNull { it.currentLaunch?.profileId == id }
+
+    fun reserve(value: VMLaunch): VMInstance {
+        check(workers.none { it.busy && (it.currentLaunch?.profileId == value.profileId ||
+            it.currentLaunch?.backend != value.backend || value.backend != VMBackend.Gzvm) }) { "VM active" }
+        return workers.firstOrNull { !it.busy && it.currentLaunch?.profileId == value.profileId } ?: workers.firstOrNull { !it.busy } ?: error("Both VM workers in use")
+    }
+
+    fun select(worker: VMInstance) {
+        if (worker !== selected) selected.detach()
+        selected = worker
+        sui.k.als.ui.HubState.vmLaunch = worker.currentLaunch
+        sui.k.als.ui.HubState.qemuConsole = worker.console
+    }
+}
+
+internal class VMInstance(val slot: Int) {
+    var console: sui.k.als.tty.TTYInstance? = null
     private val main = Handler(Looper.getMainLooper())
     private var launch: VMLaunch? = null
     private var surface: Surface? = null
@@ -32,11 +58,14 @@ object VMRuntime {
     internal val currentLaunch: VMLaunch?
         get() = launch
 
-    internal fun prepare(value: VMLaunch) = onMain {
+    internal fun prepare(value: VMLaunch, tty: sui.k.als.tty.TTYInstance, foreground: Boolean = true) = onMain {
+        console?.session?.finishIfRunning()
+        console = tty
         if (state != VMRunState.Idle && state != VMRunState.Stopped && state != VMRunState.Failed) {
             return@onMain
         }
-        begin(value, false)
+        begin(value.copy(consolePid = tty.session.pid), false)
+        if (foreground) VMRuntime.select(this)
     }
 
     private fun begin(value: VMLaunch, preserveSurface: Boolean) {
@@ -68,7 +97,7 @@ object VMRuntime {
         }
         connection = current
         bound = ALSApplication.instance.bindService(
-            Intent(ALSApplication.instance, QemuService::class.java),
+            Intent(ALSApplication.instance, if (slot == 0) QemuService::class.java else SecondQemuService::class.java),
             current,
             Context.BIND_AUTO_CREATE,
         )
@@ -85,7 +114,8 @@ object VMRuntime {
         call { it.setSurface(token, value, refreshRate) }
     }
 
-    fun detach(refreshRate: Float = 0f) = onMain {
+    fun detach(refreshRate: Float = 0f, owner: Surface? = null) = onMain {
+        if (owner != null && surface !== owner) return@onMain
         surface = null
         this.refreshRate = refreshRate
         call { it.setSurface(token, null, refreshRate) }
@@ -135,7 +165,7 @@ object VMRuntime {
                 token,
                 value.backend.name,
                 value.workDir,
-                org.json.JSONObject(value.configuration).put("_run", value.runId).toString(),
+                org.json.JSONObject(value.configuration).put("_run", value.runId).put("_profile", value.profileId).toString(),
                 value.consolePid,
                 surface,
                 refreshRate,
@@ -205,7 +235,7 @@ object VMRuntime {
             return@onMain
         }
         if (value != null && runCatching { org.json.JSONObject(value.configuration).optBoolean("network") }.getOrDefault(false)) {
-            VMNetwork.recover()
+            VMNetwork(slot).recover()
         }
         restarting = false
         state = if (stopped) VMRunState.Stopped else VMRunState.Failed
@@ -234,6 +264,7 @@ object VMRuntime {
                 )
             }.onFailure { Log.error("VM", "Cannot record run result", it) }
         }
+        if (!restarting) console?.session?.finishIfRunning()
         connection = null
         qemu = null
         if (bound) {

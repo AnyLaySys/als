@@ -21,6 +21,7 @@ import androidx.core.view.*
 import sui.k.als.R
 
 class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
+    private val worker = VMRuntime.selected
     private var bufferWidth = 1
     private var bufferHeight = 1
     private var refreshRate = 0f
@@ -54,12 +55,12 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
         refreshRate = preferredRefreshRate()
         applyFrameRate(holder.surface)
-        VMRuntime.attach(holder.surface, refreshRate)
+        worker.attach(holder.surface, refreshRate)
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         releaseKeys()
-        VMRuntime.detach(refreshRate)
+        worker.detach(refreshRate, holder.surface)
     }
 
     private fun preferredRefreshRate(): Float {
@@ -93,7 +94,7 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
         pointerX = x.coerceIn(0f, bufferWidth.toFloat())
         pointerY = y.coerceIn(0f, bufferHeight.toFloat())
         pointerButtons = buttons
-        VMRuntime.pointer(
+        worker.pointer(
             pointerX, pointerY, buttons
         )
     }
@@ -123,7 +124,7 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     }
 
     internal fun scrollPointer(x: Float, y: Float) {
-        VMRuntime.scroll(x, y)
+        worker.scroll(x, y)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -162,7 +163,7 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
             }
 
             MotionEvent.ACTION_SCROLL -> {
-                VMRuntime.scroll(
+                worker.scroll(
                     event.getAxisValue(MotionEvent.AXIS_HSCROLL),
                     -event.getAxisValue(MotionEvent.AXIS_VSCROLL)
                 )
@@ -231,16 +232,16 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
         }
         if (down) {
             if (pressedKeys.add(scanCode)) {
-                VMRuntime.key(scanCode, true)
+                worker.key(scanCode, true)
             }
         } else if (pressedKeys.remove(scanCode)) {
-            VMRuntime.key(scanCode, false)
+            worker.key(scanCode, false)
         }
         return true
     }
 
     internal fun releaseKeys() {
-        pressedKeys.forEach { VMRuntime.key(it, false) }
+        pressedKeys.forEach { worker.key(it, false) }
         pressedKeys.clear()
     }
 
@@ -326,6 +327,7 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
 @Composable
 internal fun VMScreen(launch: VMLaunch, onRetry: () -> Unit, onConsole: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val worker = VMRuntime.selected
     val activity = context as? Activity
     val portrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
     val shortSide = minOf(launch.width, launch.height)
@@ -359,7 +361,6 @@ internal fun VMScreen(launch: VMLaunch, onRetry: () -> Unit, onConsole: () -> Un
             window?.decorView?.viewTreeObserver?.addOnWindowFocusChangeListener(focusListener)
         }
         onDispose {
-            VMRuntime.detach()
             window?.decorView?.viewTreeObserver?.takeIf { it.isAlive }
                 ?.removeOnWindowFocusChangeListener(focusListener)
             if (window != null) {
@@ -375,10 +376,10 @@ internal fun VMScreen(launch: VMLaunch, onRetry: () -> Unit, onConsole: () -> Un
             }
         }
     }
-    LaunchedEffect(VMRuntime.state) {
-        if (VMRuntime.state == VMRunState.Stopped) activity?.finish()
+    LaunchedEffect(worker.state) {
+        if (worker.state == VMRunState.Stopped) activity?.finish()
     }
-    if (VMRuntime.state == VMRunState.Failed) {
+    if (worker.state == VMRunState.Failed) {
         Box(
             modifier
                 .fillMaxSize()
@@ -392,16 +393,16 @@ internal fun VMScreen(launch: VMLaunch, onRetry: () -> Unit, onConsole: () -> Un
             ) {
                 Column(Modifier.padding(27.dp)) {
                     Text(
-                        stringResource(if (VMRuntime.reachedRunning) R.string.vm_interrupted else R.string.qemu_start_failed),
+                        stringResource(if (worker.reachedRunning) R.string.vm_interrupted else R.string.qemu_start_failed),
                         style = MaterialTheme.typography.headlineSmall
                     )
                     Text(
-                        VMRuntime.failureMessage.orEmpty(),
+                        worker.failureMessage.orEmpty(),
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier
                             .padding(top = 12.dp)
                             .clickable {
-                                val message = VMRuntime.failureMessage.orEmpty()
+                                val message = worker.failureMessage.orEmpty()
                                 context.getSystemService(ClipboardManager::class.java)
                                     ?.setPrimaryClip(ClipData.newPlainText("QEMU", message))
                             })
