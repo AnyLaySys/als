@@ -16,11 +16,16 @@ fun QemuGzvmScreen(
     onBack: () -> Unit,
     onKeyboardSettingsChange: (Boolean, Boolean) -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val profile = androidx.compose.runtime.remember {
+        (context as? android.app.Activity)?.intent?.getStringExtra("profile")
+            ?.let { runCatching { GzvmProfile(it) }.getOrNull() } ?: defaultProfile
+    }
     QemuConfigScreen(
         title = "QEMU GZVM",
         ioThreadHint = stringResource(R.string.gzvm_io_warning),
         started = started,
-        store = QemuGzvmConfigStore,
+        store = profile,
         toArgs = { it.toQemuGzvmArgs() },
         applyChange = { config, change -> config.apply(change) },
         onCreate = onCreate,

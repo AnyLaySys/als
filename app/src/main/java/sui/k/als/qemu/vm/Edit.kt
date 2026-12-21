@@ -17,6 +17,12 @@ import kotlinx.coroutines.*
 import sui.k.als.R
 import sui.k.als.ui.*
 
+internal fun QemuEditorState.validPaths(): Boolean {
+    val paths = listOf(uefiPath, efiVirtioRomPath) +
+        (if (disk) diskPaths else emptyList()) + (if (cdrom) isoPaths else emptyList())
+    return paths.all { it.isBlank() || (it.startsWith("/") && it.substringAfterLast('/').isNotBlank()) }
+}
+
 internal interface QemuEditorState {
     val name: String
     val uefiPath: String
@@ -80,18 +86,17 @@ internal fun QemuEditor(
     onRun: () -> Unit,
     onDisplay: () -> Unit,
     onConsole: () -> Unit,
-    qemuArguments: String,
+    qemuArguments: () -> String,
     onStop: () -> Unit,
     onBack: () -> Unit,
     displayDeviceChoices: List<String>
 ) {
     ALSScaffold(title = title, onBack = onBack) { padding ->
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(padding)
+        Column(Modifier.fillMaxSize().padding(padding).imePadding().padding(horizontal = 12.dp)) {
+            Column(
+                Modifier.weight(1f).fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
                 ALSSection(stringResource(R.string.basic_config)) {
@@ -259,6 +264,12 @@ internal fun QemuEditor(
                         onChange(QemuEditorChange.Serial(it))
                     }
                 }
+                var expanded by remember { mutableStateOf(false) }
+                TextButton(onClick = { expanded = !expanded }) {
+                    Text(stringResource(R.string.qemu_arguments) + if (expanded) " −" else " +")
+                }
+                if (expanded) Text(qemuArguments(), style = MaterialTheme.typography.bodySmall)
+            }
                 if (started) {
                     Row(
                         Modifier
@@ -356,9 +367,6 @@ internal fun QemuEditor(
                         }
                     }
                 }
-            ALSSection(stringResource(R.string.qemu_arguments)) {
-                    Text(qemuArguments, style = MaterialTheme.typography.bodySmall)
-                }
         }
     }
 }
@@ -405,18 +413,63 @@ internal fun <T : QemuEditorState> QemuConfigScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var config by remember { mutableStateOf(store.load(context)) }
+    val initial = remember { runCatching { store.load(context) }.getOrNull() }
+    if (initial == null) {
+        ALSScaffold(title = title, onBack = onBack) { Text(stringResource(R.string.profile_error), Modifier.padding(it)) }
+        return
+    }
+    var saved by remember { mutableStateOf(initial) }
+    var config by remember { mutableStateOf(initial) }
+    var saving by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf(false) }
+    fun persist(after: (() -> Unit)? = null) {
+        if (saving) return
+        if (!config.validPaths()) {
+            android.widget.Toast.makeText(context, R.string.absolute_path, android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        val snapshot = config
+        saving = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { store.save(context, snapshot) } }
+            saving = false
+            if (result.isSuccess) {
+                saved = snapshot
+                if (after != null && config == snapshot) {
+                    after()
+                    return@launch
+                }
+            }
+            android.widget.Toast.makeText(context,
+                if (result.isSuccess) R.string.vm_saved else R.string.profile_error,
+                android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    fun leave() {
+        if (!saving) {
+            if (config != saved) leaving = true else onBack()
+        }
+    }
+    BackHandler { leave() }
+    if (leaving) AlertDialog(onDismissRequest = { leaving = false },
+        title = { Text(stringResource(R.string.vm_unsaved)) },
+        confirmButton = { TextButton(onClick = { leaving = false; persist(onBack) }) {
+            Text(stringResource(R.string.save))
+        } },
+        dismissButton = { TextButton(onClick = { leaving = false; onBack() }) {
+            Text(stringResource(R.string.vm_discard))
+        } })
     val deviceCommands = remember(ioThreadHint) {
         val defaults = QemuDeviceCommands.default()
         if (ioThreadHint == null) defaults else defaults.copy(iothread = ioThreadHint)
     }
-    val qemuArgs = remember(config) { toArgs(config).joinToString(" ") }
+    val qemuArgs = remember(config) { lazy { toArgs(config).joinToString(" ") } }
     val micPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (!granted && config.audioInput) {
             config = applyChange(config, QemuEditorChange.AudioInput(false))
-            scope.launch(Dispatchers.IO) { runCatching { store.save(context, config) } }
+            if (started) persist()
         }
     }
     QemuEditor(
@@ -428,9 +481,7 @@ internal fun <T : QemuEditorState> QemuConfigScreen(
             config = updated
             if (it is QemuEditorChange.HideKeyboard || it is QemuEditorChange.SoftKeyboard) {
                 onKeyboardSettingsChange(updated.hideKeyboard, updated.softKeyboard)
-                scope.launch(Dispatchers.IO) {
-                    runCatching { store.save(context, updated) }
-                }
+                if (started) persist()
             }
             if (it is QemuEditorChange.AudioInput) {
                 if (it.value) {
@@ -439,16 +490,13 @@ internal fun <T : QemuEditorState> QemuConfigScreen(
             }
         },
         deviceCommands = deviceCommands,
-        qemuArguments = qemuArgs,
-        onSave = { scope.launch(Dispatchers.IO) { store.save(context, config) } },
-        onRun = {
-            onCreate(config)
-            scope.launch(Dispatchers.IO) { store.save(context, config) }
-        },
+        qemuArguments = { qemuArgs.value },
+        onSave = { persist() },
+        onRun = { persist { onCreate(config) } },
         onDisplay = onDisplay,
         onConsole = onConsole,
         onStop = onStop,
-        onBack = onBack,
+        onBack = ::leave,
         displayDeviceChoices = displayDeviceChoices
     )
 }

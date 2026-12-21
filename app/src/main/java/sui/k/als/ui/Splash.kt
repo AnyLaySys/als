@@ -19,7 +19,6 @@ import androidx.core.graphics.drawable.*
 import kotlinx.coroutines.*
 import sui.k.als.R
 import sui.k.als.qemu.gunyah.QemuGunyahConfigStore
-import sui.k.als.qemu.gzvm.QemuGzvmConfigStore
 
 var suDir by mutableStateOf("su")
 val su get() = suDir
@@ -60,9 +59,7 @@ fun Splash(onTimeout: () -> Unit) {
         }
         withContext(Dispatchers.IO) {
             QemuGunyahConfigStore.load(context)
-            QemuGzvmConfigStore.load(context)
         }
-        delay(650)
         onTimeout()
     }
 

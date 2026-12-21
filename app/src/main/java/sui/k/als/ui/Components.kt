@@ -88,6 +88,7 @@ fun ALSTextField(
     modifier: Modifier = Modifier,
     singleLine: Boolean = true,
     numeric: Boolean = false,
+    path: Boolean = false,
     supporting: String? = null,
     placeholder: String? = null,
     trailing: @Composable (() -> Unit)? = null,
@@ -104,7 +105,11 @@ fun ALSTextField(
         supportingText = supporting?.let { { Text(it) } },
         placeholder = placeholder?.let { { Text(it) } },
         singleLine = singleLine,
-        keyboardOptions = if (numeric) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
+        keyboardOptions = when {
+            numeric -> KeyboardOptions(keyboardType = KeyboardType.Number)
+            path -> KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false)
+            else -> KeyboardOptions.Default
+        },
         trailingIcon = trailing,
         shape = RoundedCornerShape(12.dp),
         modifier = modifier.fillMaxWidth()
@@ -197,6 +202,8 @@ fun ALSPathField(
         label = label,
         value = value,
         modifier = modifier,
+        path = true,
+        supporting = if (value.isNotBlank() && !value.startsWith("/")) stringResource(R.string.absolute_path) else null,
         placeholder = stringResource(R.string.absolute_path),
         onValueChange = onValueChange
     )

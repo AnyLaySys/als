@@ -1,0 +1,19 @@
+<resources>
+    <string name="vm_library">Virtual machines</string>
+    <string name="profile_new">New VM</string>
+    <string name="profile_copy">%1$s copy</string>
+    <string name="profile_error">Cannot access configuration</string>
+    <string name="vm_return">Return to session</string>
+    <string name="vm_default">Default</string>
+    <string name="vm_no_media">Add a disk or ISO in settings</string>
+    <string name="vm_edit">Edit</string>
+    <string name="vm_more">More</string>
+    <string name="vm_duplicate">Copy settings (shared disks)</string>
+    <string name="vm_remove">Remove profile</string>
+    <string name="vm_keep_disk">Disk and ISO files will be kept.</string>
+    <string name="vm_saved">Settings saved</string>
+    <string name="vm_unsaved">Save changes before leaving?</string>
+    <string name="vm_discard">Discard</string>
+    <string name="vm_force">Force stop</string>
+    <string name="vm_stop_warning">Unsaved data may be lost. Shut down inside the guest when possible.</string>
+</resources>

@@ -1,0 +1,19 @@
+<resources>
+    <string name="vm_library">虚拟机</string>
+    <string name="profile_new">新建虚拟机</string>
+    <string name="profile_copy">%1$s 副本</string>
+    <string name="profile_error">无法读写配置</string>
+    <string name="vm_return">返回运行中的虚拟机</string>
+    <string name="vm_default">默认配置</string>
+    <string name="vm_no_media">请在配置中添加磁盘或 ISO</string>
+    <string name="vm_edit">配置</string>
+    <string name="vm_more">更多</string>
+    <string name="vm_duplicate">复制配置（共用磁盘）</string>
+    <string name="vm_remove">移除配置</string>
+    <string name="vm_keep_disk">仅移除此配置，磁盘和 ISO 文件会保留。</string>
+    <string name="vm_saved">配置已保存</string>
+    <string name="vm_unsaved">保存更改后退出？</string>
+    <string name="vm_discard">放弃更改</string>
+    <string name="vm_force">强制停止</string>
+    <string name="vm_stop_warning">未保存的数据可能丢失。建议优先在虚拟机内关机。</string>
+</resources>

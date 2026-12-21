@@ -87,10 +87,26 @@ fun Hub(destination: Destination, onNavigate: (Destination) -> Unit) {
         instance
     }
 
+    val startGzvm: (sui.k.als.qemu.gzvm.QemuGzvmConfig) -> Unit = {
+        if (!VMRuntime.state.active) {
+            val console = createQemuConsole()
+            HubState.vmLaunch = it.toGzvmVMLaunch().copy(consolePid = console.session.pid)
+            VMRuntime.prepare(HubState.vmLaunch!!)
+            onNavigate(Destination.Display)
+        }
+    }
+
     when (destination) {
         Destination.Backends -> App(
             onQemuGunyah = { onNavigate(Destination.Gunyah) },
-            onQemuGzvm = { onNavigate(Destination.Gzvm) })
+            active = vmState.active,
+            onDisplay = { onNavigate(Destination.Display) },
+            onConsole = { onNavigate(Destination.Console) },
+            onStart = startGzvm,
+            onEdit = { id ->
+                context.startActivity(android.content.Intent(context, MainActivity::class.java)
+                    .putExtra("destination", Destination.Gzvm.name).putExtra("profile", id))
+            })
 
         Destination.Gunyah -> QemuGunyah(
             started = vmState.active,
@@ -119,12 +135,7 @@ fun Hub(destination: Destination, onNavigate: (Destination) -> Unit) {
 
         Destination.Gzvm -> QemuGzvm(
             started = vmState.active,
-            onCreate = {
-                val console = createQemuConsole()
-                HubState.vmLaunch = it.toGzvmVMLaunch().copy(consolePid = console.session.pid)
-                VMRuntime.prepare(HubState.vmLaunch!!)
-                onNavigate(Destination.Display)
-            },
+            onCreate = startGzvm,
             onDisplay = { onNavigate(Destination.Display) },
             onConsole = {
                 if (HubState.qemuConsole == null) createQemuConsole()
