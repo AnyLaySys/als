@@ -90,3 +90,17 @@ Stats are snapshots. CPU ticks and RSS pages come from the worker process. Multi
 Worker logs rotate before a record crosses 16 MiB. Each run retains its current file and one previous segment (.log.1). List and prune count both segments together. Save and export read the previous segment first. Pin protects history from pruning, but does not disable rotation during capture. Save is a private raw copy. Export only includes predefined lifecycle events. Both require new destinations. Active or pinned logs cannot be deleted. Prune manually removes completed, unpinned records with ownership metadata beyond seven days, twenty records per profile or 256 MiB total. Old records without ownership metadata are left alone.
 
 Disk output names must match the requested format. Use .qcow2 for branches and flattened images, .vhd or .vpc for VPC and .img or .raw for RAW. For imported media check disk info first. Launch rejects QCOW v1–3 headers under RAW names. Other formats still depend on the filename.
+
+### Temporary launch configuration
+
+Use `als args ID --once /absolute/patch.json` to preview and `als start ID --once /absolute/patch.json` to run. The patch replaces top-level settings for this launch. Arrays and objects replace the complete saved field. Omitted fields keep the profile value. Unknown keys, null values, schemaVersion and name are refused. A fresh CLI restart uses saved settings. Example patch for Alpine:
+
+```json
+{"memMiB":1536,"cpuCores":3,"network":true}
+```
+
+For a disposable disk use disk branch first, then pass diskPaths with the branch path in the patch. The file survives shutdown for inspection or removal.
+
+### Network ports
+
+Use als networks to show port assignments. Set network to false to omit all NICs. With network enabled, networks defaults to ["nat"]. Use ["nat","host","isolated"] to attach three independent adapters. Each mode has one dedicated port per worker. Only NAT has an uplink and supports tcpForwards. Put NAT first for forwarding. Host provides DHCP without a default route. Isolated has no host IP, DHCP or switch. These ports do not form a shared LAN.

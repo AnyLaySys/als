@@ -93,11 +93,19 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
                 args += listOf("-trace", "enable=gzvm_byte_read")
             }
         }
-        args += listOf("-netdev", "tap,id=net,ifname=tap$slot,script=no,downscript=no")
-        val mac = if (profile == "config") "52:54:00:12:34:56"
-            else "02:" + profile.replace("-", "").take(10).chunked(2).joinToString(":")
-        args += listOf("-device", "virtio-net-pci,netdev=net,mac=$mac")
-    }
+        val suffix = if (profile == "config") "54:00:12:34:56"
+            else profile.replace("-", "").take(10).chunked(2).joinToString(":")
+        for (mode in networks) {
+            val index = sui.k.als.qemu.vm.VMNetwork.index(slot, mode)
+            val mac = when (mode) {
+                "host" -> "06"
+                "isolated" -> "0a"
+                else -> if (profile == "config") "52" else "02"
+            } + ":" + suffix
+            args += listOf("-netdev", "tap,id=net$index,ifname=tap$index,script=no,downscript=no")
+            args += listOf("-device", "virtio-net-pci,netdev=net$index,mac=$mac")
+        }
+    } else args += listOf("-nic", "none")
     if (tablet) {
         args += listOf("-device", "virtio-tablet-pci")
     }

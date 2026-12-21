@@ -65,7 +65,7 @@ object QemuGzvmPreflight {
         verifyDevice("/dev/gzvm")
         if (config.network) {
             verifyDevice("/dev/tun")
-            VMNetwork.current.configure(VMBackend.Gzvm, config.tcpForwards)
+            VMNetwork.current.configureNetworks(config.networks, config.tcpForwards)
         }
     }
 

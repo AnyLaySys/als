@@ -28,6 +28,7 @@ data class QemuGzvmConfig(
     override val disk: Boolean = true,
     override val iothread: Boolean = true,
     override val network: Boolean = true,
+    val networks: List<String> = listOf("nat"),
     val tcpForwards: Map<Int, Int> = emptyMap(),
     override val tablet: Boolean = true,
     override val keyboard: Boolean = true,
@@ -45,7 +46,7 @@ fun QemuGzvmConfig.toQemuGzvmJson(): String =
         .put("efiVirtioRomPath", efiVirtioRomPath)
         .put("isoPaths", isoPaths.toJsonArray()).put("diskPaths", diskPaths.toJsonArray()).put("cpuCores", cpuCores)
         .put("memMiB", memMiB).put("width", width).put("height", height)
-        .put("cdromFirst", cdromFirst).put("cdrom", cdrom).put("disk", disk).put("iothread", iothread).put("tcpForwards", JSONObject(tcpForwards.mapKeys { it.key.toString() })).put("network", network).put("tablet", tablet)
+        .put("cdromFirst", cdromFirst).put("cdrom", cdrom).put("disk", disk).put("iothread", iothread).put("tcpForwards", JSONObject(tcpForwards.mapKeys { it.key.toString() })).put("network", network).put("networks", networks.toJsonArray()).put("tablet", tablet)
         .put("keyboard", keyboard).put("hideKeyboard", hideKeyboard).put("softKeyboard", softKeyboard)
         .put("displayDevice", displayDevice).put("audioOutput", audioOutput).put("audioInput", audioInput)
         .put("serial", serial)
@@ -75,6 +76,13 @@ fun parseQemuGzvmConfigJson(text: String): QemuGzvmConfig {
         disk = json.optBoolean("disk", base.disk),
         iothread = json.optBoolean("iothread", base.iothread),
         network = json.optBoolean("network", base.network),
+        networks = json.optJSONArray("networks")?.let { array ->
+            List(array.length()) { array.getString(it) }.also { names ->
+                require(names.isNotEmpty() && names.distinct().size == names.size &&
+                    names.all { it in listOf("nat", "host", "isolated") }) { "Invalid network list" }
+                require(names.first() == "nat" || (json.optJSONObject("tcpForwards")?.length() ?: 0) == 0)
+            }
+        } ?: base.networks,
         tcpForwards = json.optJSONObject("tcpForwards")?.let { ports ->
             ports.keys().asSequence().associate { key ->
                 val host = key.toInt()

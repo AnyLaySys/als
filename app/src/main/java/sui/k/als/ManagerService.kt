@@ -61,6 +61,16 @@ class ManagerService : Service() {
         val op = request.getString("op")
         val id = request.optString("id")
         val context = applicationContext
+        if (op == "networks") return withContext(Dispatchers.Main) {
+            JSONArray(listOf("nat", "host", "isolated").map { mode ->
+                JSONObject().put("mode", mode).put("ports", JSONArray(VMRuntime.workers.map { worker ->
+                    val index = VMNetwork.index(worker.slot, mode)
+                    val cfg = worker.currentLaunch?.takeIf { worker.busy && it.backend == VMBackend.Gzvm }?.let { parseQemuGzvmConfigJson(it.configuration) }
+                    JSONObject().put("device", "tap$index").put("subnet", if (mode == "isolated") JSONObject.NULL else "100.99.${99 + index}.0/24")
+                        .put("profile", if (cfg?.network == true && mode in cfg.networks) worker.currentLaunch?.profileId else JSONObject.NULL)
+                }))
+            })
+        }
         if (op == "list") {
             return JSONArray().apply {
                 profiles(context).forEach { (p, c) ->

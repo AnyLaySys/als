@@ -10,7 +10,22 @@ import java.util.concurrent.LinkedBlockingQueue
 
 internal class VMNetwork(val slot: Int) {
     companion object {
+        fun index(slot: Int, mode: String) = slot + when (mode) {
+            "host" -> 2
+            "isolated" -> 4
+            else -> 0
+        }
         val current by lazy { VMNetwork(if (android.app.Application.getProcessName().endsWith(":qemu2")) 1 else 0) }
+    }
+    private val secondary = mutableListOf<VMNetwork>()
+    fun configureNetworks(names: List<String>, forwards: Map<Int, Int>) {
+        for (name in names) {
+            if (name == "nat") configure(VMBackend.Gzvm, forwards)
+            else VMNetwork(index(slot, name)).also {
+                secondary.add(it)
+                it.acquire()
+            }
+        }
     }
     val device = "tap$slot"
     private val prefix = "100.99.${99 + slot}"
@@ -36,6 +51,8 @@ internal class VMNetwork(val slot: Int) {
 
     @Synchronized
     fun close() {
+        secondary.forEach { it.close() }
+        secondary.clear()
         listeners.forEach { it.close() }
         listeners.clear()
         following = false
@@ -180,14 +197,17 @@ internal class VMNetwork(val slot: Int) {
                 kill "${'$'}dhcp" 2>/dev/null
                 wait "${'$'}dhcp" 2>/dev/null
             fi
-            $clearEgressCommand
+            if [ $slot -lt 2 ]; then $clearEgressCommand; fi
             ip rule del pref 99 to $subnet lookup main 2>/dev/null
             iptables -w 5 -D INPUT -i $device -j ACCEPT
+            iptables -w 5 -D INPUT -i $device -j DROP
             iptables -w 5 -D FORWARD -i $device ! -s $subnet -j DROP
             iptables -w 5 -D FORWARD -i $device -d 100.99.0.0/16 -j DROP
             iptables -w 5 -D FORWARD -i $device -j ACCEPT
             iptables -w 5 -D FORWARD -o $device -m state --state ESTABLISHED,RELATED -j ACCEPT
             iptables -w 5 -t nat -D POSTROUTING -s $subnet ! -o $device -j MASQUERADE
+            iptables -w 5 -D FORWARD -i $device -j DROP
+            iptables -w 5 -D FORWARD -o $device -j DROP
             ip tuntap del dev $device mode tap
             if [ "${'$'}forward" = 0 ] && ! ip link show up | grep -qE ': (rndis|usb|ap[0-9]|swlan|bt-pan|tap[0-9])'; then
                 echo 0 >/proc/sys/net/ipv4/ip_forward
@@ -210,6 +230,7 @@ internal class VMNetwork(val slot: Int) {
     """.trimIndent()
 
     fun recover() {
+        if (slot < 2) listOf("host", "isolated").forEach { VMNetwork(index(slot, it)).recover() }
         val su = sui.k.als.ui.suDir
         Thread({
             runCatching {
@@ -222,7 +243,7 @@ internal class VMNetwork(val slot: Int) {
     }
 
     private val owner = android.os.Process.myPid()
-    private val dnsOption get() = ALSApplication.instance.getSystemService(ConnectivityManager::class.java).let { cm ->
+    private val dnsOption get() = if (slot >= 2) "-O 3 -O 6" else ALSApplication.instance.getSystemService(ConnectivityManager::class.java).let { cm ->
         cm.activeNetwork?.let { cm.getLinkProperties(it) }?.dnsServers?.filterIsInstance<Inet4Address>()
             ?.firstOrNull()?.hostAddress?.let { "-O 6,$it" } ?: "-O 6"
     }
@@ -230,8 +251,8 @@ internal class VMNetwork(val slot: Int) {
         $recoverCommand
         set -e
         if ip link show $device >/dev/null 2>&1 ||
-           ip rule | grep -qE 'lookup $egressTable$|to $subnet lookup main' ||
-           ip route show table $egressTable 2>/dev/null | grep -q . ||
+           ip rule | grep -q "to $subnet lookup main" ||
+           ( [ $slot -lt 2 ] && (ip rule | grep -qE "lookup $egressTable *$" || ip route show table $egressTable 2>/dev/null | grep -q .) ) ||
            iptables-save | grep -qE ' ($device|$subnet) '; then
             echo 'ALS network resources are already in use'
             exit 1
@@ -243,19 +264,29 @@ internal class VMNetwork(val slot: Int) {
         ip tuntap add dev $device mode tap
         trap cleanup EXIT
         ip link set dev $device alias "als-qemu-$owner-${'$'}forward"
-        ip addr add $gateway dev $device
+        if [ $slot -ge 2 ]; then echo 1 >/proc/sys/net/ipv6/conf/$device/disable_ipv6; fi
+        if [ $slot -ge 4 ]; then iptables -w 5 -I INPUT 1 -i $device -j DROP; fi
+        if [ $slot -ge 2 ]; then
+            iptables -w 5 -I FORWARD 1 -i $device -j DROP
+            iptables -w 5 -I FORWARD 1 -o $device -j DROP
+        fi
         ip link set $device up
-        echo 1 >/proc/sys/net/ipv4/ip_forward
+        if [ $slot -lt 4 ]; then
+        ip addr add $gateway dev $device
         ip rule add pref 99 to $subnet lookup main
         iptables -w 5 -I INPUT 1 -i $device -j ACCEPT
+        if [ $slot -lt 2 ]; then
+        echo 1 >/proc/sys/net/ipv4/ip_forward
         iptables -w 5 -I FORWARD 1 -i $device -j ACCEPT
         iptables -w 5 -I FORWARD 1 -i $device -d 100.99.0.0/16 -j DROP
         iptables -w 5 -I FORWARD 1 -i $device ! -s $subnet -j DROP
         iptables -w 5 -I FORWARD 1 -o $device -m state --state ESTABLISHED,RELATED -j ACCEPT
         iptables -w 5 -t nat -I POSTROUTING 1 -s $subnet ! -o $device -j MASQUERADE
+        fi
         if [ -x /system/bin/dnsmasq ]; then
             /system/bin/dnsmasq -d -C /dev/null -p 0 -z -i $device -I lo -9 -K -F $prefix.10,$prefix.10,1h $dnsOption </dev/null >/dev/null 2>&1 9>&- &
             dhcp=$!
+        fi
         fi
         flock -u 9 9>&9
         echo READY
