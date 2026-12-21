@@ -1,5 +1,6 @@
 package sui.k.als.qemu.gzvm
 
+import sui.k.als.R
 import android.app.Activity
 import androidx.activity.compose.*
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,7 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
-import sui.k.als.Line
+import sui.k.als.*
 import sui.k.als.media
 import sui.k.als.ui.*
 import sui.k.als.qemu.vm.*
@@ -41,7 +42,7 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
             }.toQemuGzvmJson()
         } }.onSuccess { initial=it }.onFailure { error=it.toString() }
     }
-    if(error.isNotEmpty()) AlertDialog({error=""},title={Text("请检查配置")},text={Text(error)},confirmButton={
+    if(error.isNotEmpty()) AlertDialog({error="";if(initial==null) back()},title={Text("请检查配置")},text={Text(error)},confirmButton={
         TextButton({error="";if(initial==null) back()}){Text("关闭")}
     })
     val base=remember(initial){initial?.let(::parseQemuGzvmConfigJson)} ?: return
@@ -67,7 +68,7 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
     fun set(k:String,v:String){args=HashMap(args).apply{if(v.isBlank()) remove(k) else put(k,v)}}
     var discard by remember {mutableStateOf(false)}
     var preview by remember {mutableStateOf("")}
-    var section by rememberSaveable {mutableStateOf(when(source){"Linux 内核"->"启动";"安装镜像","已有磁盘"->"存储";else->""})}
+    var section by rememberSaveable {mutableStateOf(context.intent.getStringExtra("section") ?: when(source){"Linux 内核"->"启动";"安装镜像","已有磁盘"->"存储";else->""})}
     val mic=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){ok->
         cfg=cfg.copy(audioInput=ok,audioOutput=ok || cfg.audioOutput)
     }
@@ -75,7 +76,8 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
         if(cfg!=base || original!=args || ports!=oldPorts || cpu!=base.cpuCores.toString() || ram!=base.memMiB.toString() ||
             width!=base.width.toString() || height!=base.height.toString()) discard=true else back()
     }
-    BackHandler {leave()}
+    fun up(){if(section.isNotEmpty()) section="" else leave()}
+    BackHandler {up()}
     fun commit(mode:Int){
         discard=false
         runCatching {
@@ -110,23 +112,36 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
     if(preview.isNotEmpty()) AlertDialog({preview=""},title={Text("启动预览 · 槽位 0")},text={
         SelectionContainer { Text(preview,Modifier.verticalScroll(rememberScrollState()),style=MaterialTheme.typography.bodySmall) }
     },confirmButton={TextButton({preview=""}){Text("关闭")}})
-    ALSScaffold(if(source==null) "硬件设置" else "新建虚拟机",onBack={leave()},actions={
+    ALSScaffold(section.ifEmpty{if(source==null) "虚拟机配置" else "新建虚拟机"},subtitle=cfg.name.takeIf{section.isNotEmpty()},onBack={up()},actions={
         TextButton({commit(2)}){Text("预览命令")}
     }){pad->
         Column(Modifier.padding(pad).fillMaxSize().imePadding()){
+            key(section){
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                ALSTextField("虚拟机名称",cfg.name){cfg=cfg.copy(name=it)}
-                Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                    ALSTextField("vCPU",cpu,Modifier.weight(1f),numeric=true){cpu=it}
-                    ALSTextField("内存 · MiB",ram,Modifier.weight(1f),numeric=true){ram=it}
+                if(section.isEmpty()){
+                    Caption("基本信息")
+                    ALSTextField("虚拟机名称",cfg.name){cfg=cfg.copy(name=it)}
+                    Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                        ALSTextField("vCPU",cpu,Modifier.weight(1f),numeric=true){cpu=it}
+                        ALSTextField("内存 · MiB",ram,Modifier.weight(1f),numeric=true){ram=it}
+                    }
+                    Caption("设备与启动")
                 }
                 @Composable fun group(t:String,n:String,body:@Composable ()->Unit){
-                    Line(t,n,{section=if(section==t) "" else t}){Text(if(section==t) "收起" else "展开",color=MaterialTheme.colorScheme.primary)}
                     if(section==t) body()
+                    else if(section.isEmpty()) Entry(when(t){
+                        "存储"->R.drawable.storage
+                        "启动"->R.drawable.power
+                        "网络"->R.drawable.topology
+                        "音频"->R.drawable.sound_vm
+                        "显示与输入"->R.drawable.machines
+                        else->R.drawable.controls
+                    },t,n){section=t}
                 }
                 @Composable fun path(t:String,v:String,iso:Boolean?=null,f:(String)->Unit){
                     ALSTextField(t,v,path=true,trailing={ImagePicker(iso,v,select=f)},onValueChange=f)
                 }
+                Panel {
                 group("存储",cfg.media().joinToString {it.substringAfterLast('/')}.ifEmpty{"未选择介质"}){
                     for(cd in listOf(false,true)){
                         val t=if(cd) "安装镜像" else "磁盘"
@@ -161,14 +176,14 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
                     ALSTextField("启动选项 · -boot",args["-boot"].orEmpty(),placeholder="menu=on"){set("-boot",it)}
                     ALSSwitchRow("重启时关机",checked="-no-reboot" in args){set("-no-reboot",if(it)"1" else "")}
                 }
-                group("网络",if(cfg.network) cfg.networks.joinToString("  /  ") else "未连接"){
+                group("网络",if(cfg.network) cfg.networks.joinToString("  /  "){networkName(it)} else "未连接"){
                     ALSSwitchRow("启用网络",checked=cfg.network){cfg=cfg.copy(network=it)}
                     if(cfg.network){
                         Text("按选择顺序添加网卡。首卡为 NAT 时可使用本机 TCP 转发。",style=MaterialTheme.typography.bodySmall)
                         Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
                             listOf("nat","host","isolated").forEach {k->
                                 val on=k in cfg.networks
-                                FilterChip(on,{cfg=cfg.copy(networks=if(on) cfg.networks-k else cfg.networks+k)},{Text(k)},enabled=!on || cfg.networks.size>1)
+                                FilterChip(on,{cfg=cfg.copy(networks=if(on) cfg.networks-k else cfg.networks+k)},{Text(networkName(k))},enabled=!on || cfg.networks.size>1)
                             }
                         }
                         ALSTextField("TCP 转发 · 127.0.0.1",ports,placeholder="2222:22,8080:80",supporting="本机 1024–65535 → 客户机 1–65535"){ports=it}
@@ -201,7 +216,9 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
                         ALSTextField("$t  $k",args[k].orEmpty(),singleLine=k!="-global"){set(k,it)}
                     }
                 }
+                }
                 Spacer(Modifier.height(16.dp))
+            }
             }
             Row(Modifier.padding(16.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)){
                 OutlinedButton({commit(0)},Modifier.weight(1f)){Text("保存")}

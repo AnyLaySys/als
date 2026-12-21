@@ -10,32 +10,26 @@ import sui.k.als.*
 
 val KEY_LABEL_COLOR = 0x9977767B.toInt()
 
-private val Colors = darkColorScheme(
-    primary = Color(0xFF71E3C1),
-    onPrimary = Color(0xFF00382E),
-    primaryContainer = Color(0xFF105344),
-    onPrimaryContainer = Color(0xFFD6E2FF),
-    secondary = Color(0xFFBEC6DC),
-    onSecondary = Color(0xFF283141),
-    secondaryContainer = Color(0xFF23433F),
-    onSecondaryContainer = Color(0xFFDAE2F9),
-    tertiary = Color(0xFFDDBCE0),
-    onTertiary = Color(0xFF3F2844),
-    tertiaryContainer = Color(0xFF573E5C),
-    onTertiaryContainer = Color(0xFFFAD8FD),
-    background = Color(0xFF090F11),
-    surface = Color(0xFF090F11),
-    surfaceVariant = Color(0xFF424751),
-    surfaceContainerLowest = Color.Black,
-    surfaceContainerLow = Color(0xFF10191B),
-    surfaceContainer = Color(0xFF161E20),
-    surfaceContainerHigh = Color(0xFF21252C),
-    surfaceContainerHighest = Color(0xFF2A2E35),
-    onSurface = Color(0xFFE2E2E9),
-    onSurfaceVariant = Color(0xFFC3C6D0),
-    outline = Color(0xFF8D9099),
-    outlineVariant = Color(0xFF424751),
-    error = Color(0xFFFFB4AB)
+private val Night = darkColorScheme(
+    primary = Color(0xFFA7B8FF), onPrimary = Color(0xFF10214F),
+    primaryContainer = Color(0xFF293962), onPrimaryContainer = Color(0xFFDBE3FF),
+    secondaryContainer = Color(0xFF293962), onSecondaryContainer = Color(0xFFD9E1FF),
+    background = Color(0xFF101115), surface = Color(0xFF101115),
+    surfaceContainerLowest = Color(0xFF0B0C10), surfaceContainerLow = Color(0xFF191B22),
+    surfaceContainer = Color(0xFF20232C), surfaceContainerHigh = Color(0xFF262933),
+    surfaceContainerHighest = Color(0xFF303440), surfaceVariant = Color(0xFF282C36),
+    onSurface = Color(0xFFF5F6FC), onBackground = Color(0xFFF5F6FC),
+    onSurfaceVariant = Color(0xFFA7ADBD), outline = Color(0xFF676D7F), outlineVariant = Color(0xFF30333E)
+)
+private val Day = lightColorScheme(
+    primary = Color(0xFF3153D7), onPrimary = Color.White,
+    primaryContainer = Color(0xFFE1E8FF), onPrimaryContainer = Color(0xFF1D3797),
+    secondaryContainer = Color(0xFFE1E8FF), onSecondaryContainer = Color(0xFF1D3797),
+    background = Color(0xFFF3F5FA), surface = Color(0xFFF3F5FA),
+    surfaceContainerLow = Color.White, surfaceContainer = Color(0xFFEBEFF7),
+    surfaceContainerHigh = Color(0xFFE7EBF5), surfaceContainerHighest = Color(0xFFE1E6F2),
+    onSurface = Color(0xFF161C2B), onBackground = Color(0xFF161C2B),
+    onSurfaceVariant = Color(0xFF57617A), outlineVariant = Color(0xFFDFE3EF)
 )
 
 @Composable
@@ -48,21 +42,21 @@ fun ALSTheme(content: @Composable () -> Unit) {
         lineHeight = lineHeight.sp
     )
     MaterialTheme(
-        colorScheme = if (androidx.compose.foundation.isSystemInDarkTheme()) Colors else lightColorScheme(primary=Color(0xFF006B58),secondaryContainer=Color(0xFFD0F3E9),onSecondaryContainer=Color(0xFF005443),surface=Color(0xFFFCFDFC),background=Color(0xFFFCFDFC),surfaceContainerLow=Color(0xFFF1F6F4),outlineVariant=Color(0xFFDCE5E2)), typography = Typography(
+        colorScheme = if (androidx.compose.foundation.isSystemInDarkTheme()) Night else Day, shapes = Shapes(large = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)), typography = Typography(
             displayLarge = style(57, 63),
             displayMedium = style(48, 54),
             displaySmall = style(45, 51),
             headlineLarge = style(36, 42),
             headlineMedium = style(30, 36),
             headlineSmall = style(27, 33),
-            titleLarge = style(24, 30),
-            titleMedium = style(18, 24),
+            titleLarge = style(21, 28),
+            titleMedium = style(16, 23),
             titleSmall = style(15, 21),
-            bodyLarge = style(18, 24),
+            bodyLarge = style(16, 23),
             bodyMedium = style(15, 21),
-            bodySmall = style(12, 18),
+            bodySmall = style(13, 19),
             labelLarge = style(15, 21),
-            labelMedium = style(12, 18),
+            labelMedium = style(13, 19),
             labelSmall = style(12, 15)
         ), content = content
     )

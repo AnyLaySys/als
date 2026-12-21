@@ -94,13 +94,13 @@ fun ALSTextField(
     trailing: @Composable (() -> Unit)? = null,
     onValueChange: (String) -> Unit
 ) {
-    var text by remember { mutableStateOf(value) }
-    LaunchedEffect(value) {
-        if (text != value) text = value
-    }
     OutlinedTextField(
-        value = text,
-        onValueChange = { text = it; onValueChange(it) },
+        value = value,
+        onValueChange = onValueChange,
+        colors = OutlinedTextFieldDefaults.colors(
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+        ),
         label = { Text(label) },
         supportingText = supporting?.let { { Text(it) } },
         placeholder = placeholder?.let { { Text(it) } },

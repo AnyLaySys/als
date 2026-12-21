@@ -106,7 +106,7 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
                             Text(tabs[tab],Modifier.weight(1f),style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
                             if(tab==0 && gz) Button({ creating=true }) { Icon(painterResource(R.drawable.add),null);Text("新建") }
                             if(tab==1) Button({disks=true},enabled=!active){Text("磁盘工具")}
-                            if(tab>=2) TextButton({ reload++ }){Text("刷新")}
+                            if(tab>=2) IconButton({reload++}){Icon(painterResource(R.drawable.refresh_vm),"刷新")}
                         }
                         if(working) LinearProgressIndicator(Modifier.fillMaxWidth())
                         Spacer(Modifier.height(12.dp))
@@ -119,7 +119,7 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
                                 if(gz) {
                                     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
                                         OutlinedTextField(query,{query=it},Modifier.weight(1f),singleLine=true,
-                                            placeholder={Text("搜索名称或镜像",style=MaterialTheme.typography.bodyMedium)},shape=RoundedCornerShape(16.dp))
+                                            leadingIcon={Icon(painterResource(R.drawable.find_vm),null)},colors=OutlinedTextFieldDefaults.colors(unfocusedBorderColor=androidx.compose.ui.graphics.Color.Transparent,unfocusedContainerColor=MaterialTheme.colorScheme.surfaceContainerLow),placeholder={Text("搜索名称或镜像",style=MaterialTheme.typography.bodyMedium)},shape=RoundedCornerShape(14.dp))
                                         FilterChip(onlyLive,{onlyLive=!onlyLive},{Text("运行中  $live")})
                                     }
                                     Spacer(Modifier.height(14.dp))
@@ -144,14 +144,7 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
                                     else -> if(ready) "已关机" else "待配置"
                                 }
                                 val open={ if(running){ VMRuntime.select(w);onDisplay() } else if(c!=null) onEdit(p.id) }
-                                Line(c?.name ?: "配置读取失败",if(c==null) p.id else
-                                    "$status   ·   "+c.cpuCores+" vCPU   ·   "+c.memMiB+" MiB\n"+
-                                    files.joinToString("  ·  "){it.substringAfterLast('/')}.ifEmpty { if(ready) "Linux 内核" else "未选择介质" },open) {
-                                    FilledTonalIconButton({if(running || !ready) open() else onStart(c,p.id)},
-                                        enabled=c!=null && (running || !ready || live<2)) {
-                                        Icon(painterResource(if(running) R.drawable.preview else if(ready) R.drawable.play_vm else R.drawable.controls),
-                                            if(running) "返回画面" else if(ready) "启动" else "配置")
-                                    }
+                                Machine(c?.name ?: "配置读取失败",status,c,files,running,open,menu={
                                     Box {
                                         IconButton({menu=true}){Icon(painterResource(R.drawable.more_vm),"更多")}
                                         DropdownMenu(menu,{menu=false}){
@@ -176,6 +169,13 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
                                             if(!running && p.id!="config") option("删除配置"){confirm="删除配置并保留磁盘？" to {inspect("delete",p.id)}}
                                         }
                                     }
+                                }){
+                                    Button({if(running || !ready) open() else onStart(c,p.id)},
+                                        enabled=c!=null && (running || !ready || live<2),shape=RoundedCornerShape(12.dp),
+                                        contentPadding=PaddingValues(horizontal=16.dp)){
+                                        Icon(painterResource(if(running) R.drawable.preview else if(ready) R.drawable.play_vm else R.drawable.controls),null,Modifier.size(18.dp))
+                                        Text(if(running)"  进入" else if(ready)"  启动" else "  配置")
+                                    }
                                 }
                             }
                         }
@@ -189,10 +189,14 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
                             }
                             if(media.isEmpty()) item {Text("尚未挂载磁盘或安装镜像")}
                         }
-                        2 -> {
-                            item {Line("网络连接","NAT 上网  ·  Host 仅宿主  ·  Isolated 隔离",{inspect("networks")}){Text("详情")}}
-                            items(machines){ (p,c) -> if(c!=null) Line(c.name,if(c.network) c.networks.joinToString("  /  ")+"   "+c.tcpForwards.entries.joinToString { it.key.toString()+" → "+it.value } else "未连接",
-                                {if(VMRuntime.find(p.id)?.busy==true) inspect("stats",p.id) else onEdit(p.id)}){Icon(painterResource(R.drawable.arrow_forward),"详情")} }
+                        2 -> item {
+                            key(live,revision){
+                                Connections(reload,machines){ id->
+                                    if(VMRuntime.find(id)?.busy==true) inspect("stats",id)
+                                    else context.startActivity(android.content.Intent(context,MainActivity::class.java)
+                                        .putExtra("destination",Destination.Gzvm.name).putExtra("profile",id).putExtra("section","网络"))
+                                }
+                            }
                         }
                         3 -> {
                             items(VMRuntime.workers.filter {it.busy}) { w ->
@@ -202,7 +206,7 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
                                 }
                             }
                             item {
-                                Line("后台任务","查看进度和任务结果",{inspect("tasks","list")})
+                                Panel { Entry(R.drawable.controls,"后台任务","查看进度和执行结果"){inspect("tasks","list")} }
                                 Text("运行日志",Modifier.padding(top=22.dp),style=MaterialTheme.typography.titleLarge)
                                 key(reload,live){ History(machines.associate {it.first.id to it.second?.name}) { args ->
                                     if(args[1]=="delete") confirm="删除这份运行日志？" to {inspect(*args)} else inspect(*args)
@@ -213,17 +217,14 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
                             val module by produceState("读取中…",reload,live){
                                 value=withContext(Dispatchers.IO){runCatching {tool("module","status")}.getOrElse {it.toString()} }
                             }
-                            Line("运行环境",backends.joinToString()+"   ·   $live / 2 实例",{inspect("status")})
-                            val current=module.substringAfter("source=","").substringBefore(" ")
-                            Line("内核模块",when(current){"system"->"系统";"builtin"->"内置";"imported"->"已导入";else->module},{result=module})
-                            if(!active && gz) {
-                                Row { listOf("自动" to "auto","系统" to "system","内置" to "builtin","已导入" to "imported").forEach { (t,k)->
-                                    TextButton({confirm="切换到「$t」可能需要重启手机，继续？" to { inspect("module",k) }}){Text(t)}
-                                } }
-                                var path by rememberSaveable { mutableStateOf("") }
-                                ALSTextField("模块路径 · .ko",path,trailing={TextButton({inspect("module","import",path)},enabled=path.startsWith("/")){Text("导入")}}){path=it}
+                            Caption("系统")
+                            Panel {
+                                Entry(R.drawable.pulse,"运行环境",backends.joinToString().uppercase()+"    ·    $live / 2 实例"){inspect("status")}
+                                Entry(R.drawable.terminal,"命令行","ALS CLI  ·  用法与参数"){run{context.noBackupFilesDir.path+"/gzvm/als\n"+tool("help")}}
                             }
-                            Line("命令行",context.noBackupFilesDir.path+"/gzvm/als",{inspect("help")})
+                            if(gz) Driver(module,!active,{result=module},{k->
+                                confirm="切换加载策略可能需要重启手机，继续？" to {inspect("module",k)}
+                            }){path->inspect("module","import",path)}
                             if(gz && "gunyah" in backends) TextButton(onQemuGunyah){Text("Gunyah")}
                         }
                     }
@@ -252,18 +253,56 @@ internal fun QemuGzvmConfig.media()=((if(disk) diskPaths else emptyList())+(if(c
 
 @Composable
 private fun History(names:Map<String,String?>,exec:(Array<String>)->Unit){
-    val logs by produceState<List<java.io.File>>(emptyList()){
-        value=withContext(Dispatchers.IO){ALSApplication.instance.filesDir.resolve("runs").listFiles().orEmpty().filter{it.extension=="log"}.sortedByDescending{it.lastModified()}}
+    data class Record(val file:java.io.File,val pinned:Boolean,val owner:String?,val time:Long,val size:Long)
+    val logs by produceState<List<Record>>(emptyList()){
+        value=withContext(Dispatchers.IO){
+            ALSApplication.instance.filesDir.resolve("runs").listFiles().orEmpty().filter{it.extension=="log"}.map{f->
+                val id=f.nameWithoutExtension
+                Record(f,f.resolveSibling("$id.pin").exists(),runCatching{f.resolveSibling("$id.owner").readText().trim()}.getOrNull(),f.lastModified(),f.length())
+            }.sortedWith(compareByDescending<Record>{it.pinned}.thenByDescending{it.time})
+        }
+    }
+    var selected by rememberSaveable {mutableStateOf("")}
+    val record=logs.find{it.file.nameWithoutExtension==selected}
+    if(record!=null){
+        var filter by rememberSaveable {mutableStateOf("")}
+        var version by remember {mutableIntStateOf(0)}
+        val body by produceState("读取中…",selected,version){
+            value=withContext(Dispatchers.IO){
+                runCatching{java.io.RandomAccessFile(record.file,"r").use{f->
+                    val size=f.length().coerceAtMost(131072).toInt()
+                    val offset=f.length()-size
+                    f.seek(offset)
+                    (if(offset>0)"仅显示末尾 128 KiB\n" else "")+ByteArray(size).also{f.readFully(it)}.decodeToString()
+                }}.getOrElse{it.toString()}
+            }
+        }
+        androidx.compose.ui.window.Dialog({selected=""},properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)){
+            ALSScaffold(names[record.owner] ?: "运行日志",selected.take(8),{selected=""},actions={
+                TextButton({exec(arrayOf("diagnose","history",selected));selected=""}){Text("诊断")}
+                IconButton({version++}){Icon(painterResource(R.drawable.refresh_vm),"刷新")}
+            }){pad->
+                Column(Modifier.padding(pad).padding(horizontal=16.dp).fillMaxSize()){
+                    ALSTextField("筛选日志行",filter){filter=it}
+                    val lines=remember(body,filter){body.lines().filter{it.contains(filter,true)}}
+                    SelectionContainer {
+                        LazyColumn { items(lines){line->
+                            Text(line,Modifier.padding(vertical=5.dp),fontFamily=androidx.compose.ui.text.font.FontFamily.Monospace,
+                                style=MaterialTheme.typography.bodySmall,color=if(" E/" in line)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                        } }
+                    }
+                }
+            }
+        }
     }
     if(logs.isEmpty()) Text("暂无记录")
-    logs.sortedByDescending { it.resolveSibling(it.nameWithoutExtension+".pin").exists() }.forEach { file->
+    logs.forEach { (file,pinned,owner,time,size)->
         val id=file.nameWithoutExtension
-        var menu by remember {mutableStateOf(false)}
-        val pinned=file.resolveSibling("$id.pin").exists()
-        val owner=file.resolveSibling("$id.owner").takeIf{it.isFile}?.let{ runCatching {it.readText().trim()}.getOrNull() }
-        Line((if(pinned)"★ " else "")+(names[owner] ?: "历史实例"),android.text.format.DateFormat.format("MM-dd  HH:mm:ss",file.lastModified()).toString()+"   ·   "+id.take(8),{exec(arrayOf("diagnose","history",id))}){
+        var menu by remember(id) {mutableStateOf(false)}
+        val stamp=android.text.format.DateFormat.format("MM-dd  HH:mm:ss",time)
+        Line((if(pinned)"★ " else "")+(names[owner] ?: "历史实例 · "+id.take(6)),"$stamp    ·    "+android.text.format.Formatter.formatShortFileSize(LocalContext.current,size),{selected=id}){
             Box {
-                TextButton({menu=true}){Text("操作")}
+                IconButton({menu=true}){Icon(painterResource(R.drawable.more_vm),"日志操作")}
                 DropdownMenu(menu,{menu=false}){
                     listOf("保存" to "save", (if(pinned) "取消置顶" else "置顶") to (if(pinned) "unpin" else "pin"),"删除" to "delete").forEach{ (label,k)->
                         DropdownMenuItem({Text(label)},{
