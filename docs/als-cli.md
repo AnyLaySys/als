@@ -120,3 +120,7 @@ als capabilities [TEXT ...] searches the packaged build inventory. In a profile 
 ```
 
 Use als capabilities options extraArgs to list accepted switches. The parser accepts 20 switches, including direct kernel boot arguments. A global property must target a virtio device, ramfb or qemu-xhci and use a scalar value. QEMU validates device-specific combinations. Keep media, network and monitor management in the dedicated fields.
+
+### Read-only diagnostics
+
+als diagnose ID [all|boot|cpu|network|io|display] reads worker counters, log evidence and the selected QMP query group. Use als diagnose history RUN for retained vCPU and resource failures. Running indicates process state. Check fault, resourceError, qmpError and query results separately. These reports contain local paths and addresses. Use logs export for a reduced event list before sharing.

@@ -13,6 +13,7 @@ object Cli {
         try {
             val op = args.firstOrNull() ?: "help"
             if (op == "help") {
+                println("als diagnose ID [all|boot|cpu|network|io|display] | diagnose history RUN")
                 println("als capabilities [TEXT ...]")
                 println("als tasks submit disk|backup|restore ... | tasks list | tasks show/delete ID")
                 println("als stats ID | logs list [ID] | logs save/export RUN FILE | logs pin/unpin/delete RUN | logs prune")
@@ -21,6 +22,7 @@ object Cli {
                 println("als list|networks|status [ID]|create FILE|import FILE|show ID|export ID|args ID [--once FILE]|update ID FILE|delete ID|start ID [--once FILE]|attach ID|shutdown ID|restart ID [--hard]|force-stop ID")
                 return
             }
+            if (op == "diagnose") { println(Diagnostics(::rpc).execute(args)); return }
             if (op == "capabilities") {
                 java.util.zip.ZipFile(System.getenv("CLASSPATH")).use { apk ->
                     apk.getInputStream(apk.getEntry("assets/als-mapping.tsv")).bufferedReader().useLines { rows ->

@@ -189,3 +189,6 @@ PLC110，原厂 f2631913，QEMU 42fa1ae88，11 个 JNI 库通过核验，签名 
 - product32 4689f589…，两叶共用一底盘，图查询返回 3 节点及双向关系。启动左叶进入 Alpine 后，经硬链接启动底盘写入被拒，首机 PID 18655 不变，运行盘查询报告占用。关机后底盘摘要不变。参考 vm/qemu_disk_graph.cpp 的父节点只读约束。
 - product33 8dd75956…，独立终端提交 855883776 字节转换，另一终端读到 compare 74.96%，随后 succeeded，check-errors 0。重名失败保留错误，删除两个记录后列表空。参考 services/tasks.h 的阶段和结果分离。
 - product34 dcff636f…，APK 可检索 7647 条清单。拒绝覆盖 -qmp，临时传入 -uuid、-name、-rtc 和 -global，QMP 读回名称 ALS test 与 UUID 12345678-1234-4567-89ab-123456789abc，Alpine 到登录。未逐个验证高级取值或直接内核引导。
+- product35 13ad947fb4f64d344f4569d8365b330c9751424dfcb5578556f4e15abac7e040，发布签名 a0e707a7…，11 个 JNI 库核对通过。Ubuntu 临时差分盘进入 GDM，Alpine ISO 登录。并发 PID 27986、28153，分别返回 10 项 QMP 查询。单独执行 boot、cpu、network、io、display 返回 5、1、1、2、1 项。tap1/3 有独立 DHCP 流量，tap5 字节数为零。先关 Ubuntu，Alpine 5/5。正常 poweroff，Ubuntu 差分盘检查零错误，IP 转发恢复 0。历史查询定位 f89836c0 的 VCPU0 错误及 ddbeacbb 的磁盘冲突。见 outputs/als35-proof.tar 和 als35-{ubuntu,alpine}.png。
+
+七项扩展接口完成以上范围的验收。网络使用固定独立端口，未提供自定义交换机。磁盘扩容为离线新盘。任务不支持断电续传。高级参数保留服务托管资源，20 项可配置，清单其余条目按各自限制处理。诊断为只读快照，运行状态反映进程，不能证明客户机已启动或 EL2 已处理 EOI。一次 1024 MiB 启动错误仅识别，根因未确定。

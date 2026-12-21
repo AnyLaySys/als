@@ -22,12 +22,23 @@ internal class RunCli(private val rpc: (JSONObject) -> Any) {
             .put("rssPages", fields[21].toLong())
             .put("pageBytes", android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE))
         if (s.optBoolean("network")) {
-            val tap = "tap${s.getInt("slot")}"
-            val counters = File("/sys/class/net/$tap/statistics")
-            s.put("tap", tap)
-            for (field in listOf("rx_bytes", "tx_bytes", "rx_packets", "tx_packets")) {
-                s.put(field, counters.resolve(field).readText().trim().toLong())
+            val ports = JSONArray()
+            val modes = rpc(JSONObject().put("op", "networks")) as JSONArray
+            for (i in 0 until modes.length()) {
+                val mode = modes.getJSONObject(i)
+                val port = mode.getJSONArray("ports").getJSONObject(s.getInt("slot"))
+                if (port.optString("profile") != id) continue
+                val tap = port.getString("device")
+                val counters = File("/sys/class/net/$tap/statistics")
+                val data = JSONObject().put("tap", tap).put("mode", mode.getString("mode"))
+                for (field in listOf("rx_bytes", "tx_bytes", "rx_packets", "tx_packets")) {
+                    val value = counters.resolve(field).readText().trim().toLong()
+                    data.put(field, value)
+                    if (ports.length() == 0) s.put("tap", tap).put(field, value)
+                }
+                ports.put(data)
             }
+            s.put("ports", ports)
         }
         check(status(id).optInt("pid") == pid) { "Worker changed" }
         return s
