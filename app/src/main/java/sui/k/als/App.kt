@@ -99,7 +99,7 @@ fun App(
                         val profile = GzvmProfile(UUID.randomUUID().toString())
                         change({
                             val text = rootRead("test -f ${quote(path)} && head -c 65537 ${quote(path)}")
-                            require(text.toByteArray().size <= 65536 && org.json.JSONObject(text).getInt("schemaVersion") == 7)
+                            require(text.toByteArray().size <= 65536)
                             val config = parseQemuGzvmConfigJson(text)
                             require(config.validPaths() && config.cpuCores > 0 && config.memMiB > 0)
                             profile.save(context, config)

@@ -6,6 +6,7 @@ import sui.k.als.qemu.vm.QemuResolution
 import sui.k.als.qemu.vm.readPaths
 import sui.k.als.qemu.vm.toJsonArray
 
+internal const val gzvmSchemaVersion = 7
 internal const val bundledFirmware = "edk2-aarch64-gzvm.fd"
 internal val defaultGzvmFirmware: String
     get() = sui.k.als.ALSApplication.instance.filesDir.resolve("firmware/$bundledFirmware").path
@@ -35,7 +36,7 @@ data class QemuGzvmConfig(
 ) : QemuEditorState
 
 fun QemuGzvmConfig.toQemuGzvmJson(): String =
-    JSONObject().put("schemaVersion", 7).put("name", name).put("uefiPath", uefiPath)
+    JSONObject().put("schemaVersion", gzvmSchemaVersion).put("name", name).put("uefiPath", uefiPath)
         .put("efiVirtioRomPath", efiVirtioRomPath)
         .put("isoPaths", isoPaths.toJsonArray()).put("diskPaths", diskPaths.toJsonArray()).put("cpuCores", cpuCores)
         .put("memMiB", memMiB).put("width", width).put("height", height)
@@ -49,9 +50,7 @@ fun parseQemuGzvmConfigJson(text: String): QemuGzvmConfig {
     val base = QemuGzvmConfig()
     val json = JSONObject(text)
     val version = json.optInt("schemaVersion")
-    if (version < 1) {
-        return base
-    }
+    require(version in 1..gzvmSchemaVersion) { "Unsupported schemaVersion $version" }
     return QemuGzvmConfig(
         name = json.optString("name", base.name),
         uefiPath = json.optString("uefiPath", base.uefiPath).let {
