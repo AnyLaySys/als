@@ -33,6 +33,14 @@ class VMDisplay(context: Context) : FrameLayout(context) {
         softKeyboardButton.visibility = if (softKeyboard) VISIBLE else GONE
     }
 
+    // Route physical keyboards before the IME consumes navigation and shortcuts.
+    override fun dispatchKeyEventPreIme(event: KeyEvent): Boolean {
+        if (hasWindowFocus() && event.isFromSource(InputDevice.SOURCE_KEYBOARD) &&
+            event.device?.isVirtual == false && display.handleHardwareKey(event)
+        ) return true
+        return super.dispatchKeyEventPreIme(event)
+    }
+
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
         keyboard.applyLayout()

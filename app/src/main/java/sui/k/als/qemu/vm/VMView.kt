@@ -183,6 +183,14 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
         return BaseInputConnection(this, false)
     }
 
+    internal fun handleHardwareKey(event: KeyEvent): Boolean {
+        if (event.action != KeyEvent.ACTION_DOWN && event.action != KeyEvent.ACTION_UP) return false
+        val code = event.scanCode.takeIf { it > 0 } ?: linuxScanCode(event.keyCode)
+        // Keep Android system controls outside the guest keyboard.
+        if (code !in 1..111 && code !in 117..127) return false
+        return setScanCode(code, event.action == KeyEvent.ACTION_DOWN)
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val scanCode = event.scanCode.takeIf { it > 0 } ?: linuxScanCode(keyCode)
         if (!setScanCode(scanCode, true)) {

@@ -12,6 +12,18 @@ import java.io.RandomAccessFile
 
 object QemuGzvmPreflight {
     internal fun run(config: QemuGzvmConfig) {
+        // Stage the signed APK's firmware as the app user before entering root.
+        if (config.uefiPath == defaultGzvmFirmware) {
+            val target = android.util.AtomicFile(File(defaultGzvmFirmware))
+            val output = target.startWrite()
+            try {
+                sui.k.als.ALSApplication.instance.assets.open(bundledFirmware).use { it.copyTo(output) }
+                target.finishWrite(output)
+            } catch (e: Exception) {
+                target.failWrite(output)
+                throw e
+            }
+        }
         val error = VMNative.grantRoot()
         check(error == 0) {
             "KernelSU direct root failed: ${Os.strerror(error)} ($error)"
