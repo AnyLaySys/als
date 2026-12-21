@@ -46,7 +46,7 @@ fun QemuGzvmConfig.toQemuGzvmArgs(): Array<String> {
     }
     if (disk) {
         if (iothread) {
-            args += listOf("-object", "iothread,id=io0")
+            args += listOf("-object", "iothread,id=io0,poll-max-ns=0")
         }
         diskPaths.filter(String::isNotBlank).forEachIndexed { index, path ->
             val id = "dr$index"
@@ -69,7 +69,7 @@ fun QemuGzvmConfig.toQemuGzvmArgs(): Array<String> {
     }
     if (cdrom) {
         if (iothread) {
-            args += listOf("-object", "iothread,id=io1")
+            args += listOf("-object", "iothread,id=io1,poll-max-ns=0")
         }
         isoPaths.filter(String::isNotBlank).forEachIndexed { index, path ->
             val id = "cd$index"
