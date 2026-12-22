@@ -185,6 +185,7 @@ internal fun DiskShelf(profiles:List<Pair<GzvmProfile,QemuGzvmConfig?>>,active:B
     val sizes by produceState(emptyMap<String,Long>(),paths){
         value=withContext(Dispatchers.IO){paths.mapNotNull{path->runCatching{path to rootRead("stat -c %b "+quote(path)).trim().toLong()*512}.getOrNull()}.toMap()}
     }
+    if(!active && !iso && selected.isEmpty())PendingDisks(owners){revision++}
     if(selected.isNotEmpty()){
         BackHandler{selected=""}
         Head("介质详情",File(selected).name){Action("返回"){selected=""}}

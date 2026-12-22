@@ -286,6 +286,16 @@ internal class DiskCli(private val rpc: (JSONObject) -> Any, private val progres
                             img("compare", source.path, dest.path)
                         }
                     }
+                    "keep-once","discard-once" -> {
+                        val src = path(2)
+                        require(src.canonicalPath == src.path && src.path.matches(Regex("/data/local/als/tmp/once-[a-f0-9-]{36}[.]qcow2")))
+                        readLock(src,false)
+                        require(chain(src).length() > 1)
+                        val dest = File("/data/local/als/images",src.name)
+                        if (args[1] == "keep-once") Os.link(src.path,dest.path)
+                        check(src.delete()) { "Cannot remove $src" }
+                        if (args[1] == "keep-once") dest.path else "discarded"
+                    }
                     "branch" -> output(path(3), "qcow2") {
                         val fmt = chain(path(2)).getJSONObject(0).getString("format")
                         img("create", "-f", "qcow2", "-F", fmt, "-b", path(2).canonicalPath, it.path)

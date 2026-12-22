@@ -58,6 +58,8 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
     val machines by produceState(emptyList<Pair<GzvmProfile,QemuGzvmConfig?>>(),revision) {
         value=withContext(Dispatchers.IO){ profiles(context) }
     }
+    var once by remember { mutableStateOf<Pair<String,QemuGzvmConfig>?>(null) }
+    once?.let{(id,c)->OnceDialog(id,c,{once=null},onStart)}
     val scope= rememberCoroutineScope()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var creating by rememberSaveable { mutableStateOf(false) }
@@ -150,6 +152,7 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
                                                 option("强制停止"){confirm="强制停止可能导致数据丢失" to {inspect("force-stop",p.id)}}
                                             } else if(c!=null) {
                                                 option("编辑硬件"){onEdit(p.id)}
+                                                if(ready) option("仅本次启动"){once=p.id to c}
                                                 if(ready) option("后台启动"){inspect("start",p.id)}
                                                 option("复制配置"){new("copy:"+p.id)}
                                                 option("备份"){inspect("tasks","submit","backup",p.id,"$alsDir/backups/"+UUID.randomUUID())}
