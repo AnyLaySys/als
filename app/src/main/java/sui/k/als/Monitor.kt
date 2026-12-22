@@ -70,8 +70,8 @@ internal fun Blank(icon:Int,title:String,note:String){
     }
 }
 
-private data class Reading(val time:Long,val cpu:Long,val total:Long,val memory:Long,val limit:Long,val rx:Long,val tx:Long)
-private data class Point(val cpu:Float?,val rss:Long,val rx:Long?,val tx:Long?)
+private data class Reading(val time:Long,val cpu:Long,val total:Long,val memory:Long,val limit:Long,val uptime:Long,val sent:Long,val received:Long)
+private data class Point(val cpu:Float?,val rss:Long,val uptime:Long,val sent:Long?,val received:Long?)
 private fun sample(pid:Int,taps:List<String>):Reading {
     val script=if(pid==0) "head -1 /proc/stat; head -3 /proc/meminfo" else
         "cat /proc/$pid/stat"+taps.joinToString(""){"; cat /sys/class/net/$it/statistics/rx_bytes /sys/class/net/$it/statistics/tx_bytes"}
@@ -80,12 +80,14 @@ private fun sample(pid:Int,taps:List<String>):Reading {
     if(pid==0){
         val ticks=lines.first().trim().split(Regex(" +")).drop(1).take(8).map{it.toLong()}
         fun kib(i:Int)=lines[i].filter(Char::isDigit).toLong()*1024
-        return Reading(now,ticks.sum()-ticks[3]-ticks[4],ticks.sum(),kib(1)-kib(3),kib(1),0,0)
+        return Reading(now,ticks.sum()-ticks[3]-ticks[4],ticks.sum(),kib(1)-kib(3),kib(1),now,
+            android.net.TrafficStats.getTotalTxBytes(),android.net.TrafficStats.getTotalRxBytes())
     }
     val f=lines.first().substringAfterLast(") ").split(' ')
     val counters=lines.drop(1).map{it.toLong()}.chunked(2)
     check(counters.size==taps.size)
     return Reading(now,f[11].toLong()+f[12].toLong(),0,f[21].toLong()*android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE),0,
+        now-f[19].toLong()*1000/android.system.Os.sysconf(android.system.OsConstants._SC_CLK_TCK),
         counters.sumOf{it[0]},counters.sumOf{it[1]})
 }
 
@@ -94,21 +96,22 @@ private fun Plot(label:String,value:String,values:List<Float>,tint:Color,minimum
     val c=MaterialTheme.colorScheme
     Column(Modifier.padding(vertical=10.dp)){
         Text(label,color=c.onSurfaceVariant,fontSize=13.sp)
-        Text(value,fontSize=21.sp,fontWeight=FontWeight.Bold,maxLines=1)
-        Canvas(Modifier.fillMaxWidth().padding(top=10.dp).height(62.dp)){
+        Text(value,fontSize=18.sp,fontWeight=FontWeight.Bold,maxLines=1)
+        Canvas(Modifier.fillMaxWidth().padding(top=10.dp).height(38.dp)){
             val h=size.height-4.dp.toPx()
             for(y in 0..2) drawLine(c.outlineVariant,androidx.compose.ui.geometry.Offset(0f,h*y/2),androidx.compose.ui.geometry.Offset(size.width,h*y/2))
             if(values.isEmpty())return@Canvas
             val max=maxOf(values.maxOrNull()?:0f,minimum)
             val path=androidx.compose.ui.graphics.Path()
-            val step=(size.width-8.dp.toPx())/maxOf(1,values.lastIndex)
+            val step=(size.width-8.dp.toPx())/29
+            val start=4.dp.toPx()+step*(30-values.size)
             var end=androidx.compose.ui.geometry.Offset.Zero
             values.forEachIndexed{i,v->
-                end=androidx.compose.ui.geometry.Offset(4.dp.toPx()+step*i,h*(1-v/max)+2.dp.toPx())
+                end=androidx.compose.ui.geometry.Offset(start+step*i,h*(1-v/max)+2.dp.toPx())
                 if(i==0)path.moveTo(end.x,end.y) else path.lineTo(end.x,end.y)
             }
             drawPath(path,tint,style=androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
-            path.lineTo(end.x,h);path.lineTo(4.dp.toPx(),h);path.close()
+            path.lineTo(end.x,h);path.lineTo(start,h);path.close()
             drawPath(path,androidx.compose.ui.graphics.Brush.verticalGradient(listOf(tint.copy(alpha=.26f),Color.Transparent)))
             drawCircle(tint,3.dp.toPx(),end)
         }
@@ -139,7 +142,9 @@ private fun Performance(names:Map<String,String?>,target:String,select:(String)-
                 val ms=(r.time-(old?.time?:0)).coerceAtLeast(1)
                 val cpu=old?.let{100f*(r.cpu-it.cpu)/if(pid==0)(r.total-it.total).coerceAtLeast(1).toFloat() else (ms*android.system.Os.sysconf(android.system.OsConstants._SC_CLK_TCK)/1000f).coerceAtLeast(1f)}
                 fun rate(n:Long)=(1000*n.coerceAtLeast(0)/ms)
-                points=(points+Point(cpu,r.memory,old?.let{rate(r.rx-it.rx)},old?.let{rate(r.tx-it.tx)})).takeLast(30)
+                points=(points+Point(cpu,r.memory,r.uptime,
+                    old?.takeIf{it.sent>=0 && r.sent>=it.sent}?.let{rate(r.sent-it.sent)},
+                    old?.takeIf{it.received>=0 && r.received>=it.received}?.let{rate(r.received-it.received)})).takeLast(30)
                 note=stamp(System.currentTimeMillis(),"HH:mm:ss")+"   ·   "+if(pid==0)"物理内存 "+bytes(r.limit) else "PID $pid"
             }
             prev=r
@@ -149,23 +154,35 @@ private fun Performance(names:Map<String,String?>,target:String,select:(String)-
     val last=points.lastOrNull()
     Column(Modifier.verticalScroll(rememberScrollState())){
         if(workers.isNotEmpty())Strip(ids.map{if(it.isEmpty())"宿主机" else names[it] ?: it.take(6)},index){select(ids[it])}
+        val c=MaterialTheme.colorScheme
         Panel {
             Row(verticalAlignment=Alignment.CenterVertically){
-                Text(if(w==null)"手机资源" else "QEMU 进程",Modifier.weight(1f),fontWeight=FontWeight.Bold)
-                TextButton({pause=!pause}){Text(if(pause)"继续采样" else "暂停")}
+                Column(Modifier.weight(1f)){
+                    Text(if(w==null)"手机开机时长" else "QEMU 进程时长",fontSize=12.sp,color=c.onSurfaceVariant)
+                    Text(last?.let{android.text.format.DateUtils.formatElapsedTime(it.uptime.coerceAtLeast(0)/1000)}?:"—",
+                        fontSize=24.sp,fontFamily=FontFamily.Monospace,fontWeight=FontWeight.Bold)
+                }
+                Action(if(pause)"继续" else "暂停"){pause=!pause}
             }
-            Text(if(pause)"已暂停   ·   $note" else note,color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=13.sp)
-            Plot(if(w==null)"CPU 总利用率" else "CPU 占用  ·  单核 100%",last?.cpu?.let{"%.1f %%".format(it)} ?: "—",points.mapNotNull{it.cpu},MaterialTheme.colorScheme.primary,100f)
-            Plot(if(w==null)"已用内存" else "常驻内存  ·  RSS",last?.let{bytes(it.rss)} ?: "—",points.map{it.rss.toFloat()},Color(0xff37ada1))
-        }
-        if(taps.isNotEmpty())Panel{
-            Caption("虚拟机流量   /   "+taps.joinToString(" + "))
-            Row(horizontalArrangement=Arrangement.spacedBy(18.dp)){
-                Column(Modifier.weight(1f)){Plot("↓  接收",last?.tx?.let{bytes(it)+"/s"} ?: "—",points.mapNotNull{it.tx?.toFloat()},MaterialTheme.colorScheme.primary)}
-                Column(Modifier.weight(1f)){Plot("↑  发送",last?.rx?.let{bytes(it)+"/s"} ?: "—",points.mapNotNull{it.rx?.toFloat()},Color(0xffde9153))}
+            Text(if(pause)"已暂停  ·  $note" else note,color=c.onSurfaceVariant,fontSize=12.sp)
+            HorizontalDivider(Modifier.padding(top=10.dp))
+            Row(horizontalArrangement=Arrangement.spacedBy(14.dp)){
+                Column(Modifier.weight(1f)){
+                    Plot(if(w==null)"CPU 总占用" else "CPU · 单核 100%",last?.cpu?.let{"%.1f %%".format(it)} ?: "—",points.mapNotNull{it.cpu},c.primary,100f)
+                }
+                Column(Modifier.weight(1f)){
+                    Plot(if(w==null)"已用内存" else "常驻内存 RSS",last?.let{bytes(it.rss)} ?: "—",points.map{it.rss.toFloat()},Color(0xff37ada1))
+                }
             }
         }
-        Caption("每 2 秒采样  ·  最近 30 个点  ·  各图独立缩放")
+        if(w==null || taps.isNotEmpty())Panel{
+            Text(if(w==null)"手机流量 · 所有接口" else "客户机流量 · "+taps.joinToString(" + "),fontSize=13.sp,fontWeight=FontWeight.Bold)
+            Row(horizontalArrangement=Arrangement.spacedBy(14.dp)){
+                Column(Modifier.weight(1f)){Plot("↓  接收",last?.received?.let{bytes(it)+"/s"} ?: "—",points.mapNotNull{it.received?.toFloat()},c.primary)}
+                Column(Modifier.weight(1f)){Plot("↑  发送",last?.sent?.let{bytes(it)+"/s"} ?: "—",points.mapNotNull{it.sent?.toFloat()},Color(0xffde9153))}
+            }
+        } else Caption("没有启用网络的接口")
+        Text("每 2 秒一次  ·  最近 30 个采样点  ·  独立刻度",fontSize=12.sp,color=c.onSurfaceVariant,modifier=Modifier.padding(bottom=10.dp))
         if(w!=null)Action("采集实例诊断"){exec(arrayOf("diagnose",ids[index]))}
     }
 }
