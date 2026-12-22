@@ -23,12 +23,54 @@ import sui.k.als.qemu.vm.*
 import sui.k.als.ui.*
 import java.io.File
 
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.*
+import android.provider.MediaStore
+import android.view.PixelCopy
+import android.graphics.Bitmap
+import android.widget.Toast
+import android.content.pm.ActivityInfo
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 
+internal class DisplayControls {
+    var full by mutableStateOf(true)
+    var capture by mutableStateOf(true)
+    var fit by mutableStateOf(true)
+    var relative by mutableStateOf(false)
+}
+
+private fun VMView.saveFrame(scope:CoroutineScope){
+    val image=Bitmap.createBitmap(holder.surfaceFrame.width(),holder.surfaceFrame.height(),Bitmap.Config.ARGB_8888)
+    PixelCopy.request(this,image,{result->
+        scope.launch {
+            val message=withContext(Dispatchers.IO){
+                runCatching{
+                    check(result==PixelCopy.SUCCESS)
+                    val values=android.content.ContentValues().apply{
+                        put(MediaStore.Images.Media.DISPLAY_NAME,"ALS-"+System.currentTimeMillis()+".png")
+                        put(MediaStore.Images.Media.MIME_TYPE,"image/png")
+                        put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/ALS")
+                        put(MediaStore.Images.Media.IS_PENDING,1)
+                    }
+                    val resolver=context.contentResolver
+                    val uri=checkNotNull(resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values))
+                    try {
+                        checkNotNull(resolver.openOutputStream(uri)).use{check(image.compress(Bitmap.CompressFormat.PNG,100,it))}
+                        values.clear()
+                        values.put(MediaStore.Images.Media.IS_PENDING,0)
+                        check(resolver.update(uri,values,null,null)==1)
+                    } catch(e:Exception){resolver.delete(uri,null,null);throw e}
+                    "已保存至 Pictures/ALS"
+                }.getOrElse{"截图失败"}
+            }
+            image.recycle()
+            Toast.makeText(context,message,Toast.LENGTH_SHORT).show()
+        }
+    },handler)
+}
+
 @Composable
-internal fun BoxScope.Session(launch:VMLaunch,hidden:Boolean,toggle:()->Unit,console:()->Unit){
+internal fun BoxScope.Session(launch:VMLaunch,hidden:Boolean,toggle:()->Unit,console:()->Unit,mode:DisplayControls,view:VMDisplay){
     val profile=launch.profileId ?: return
     val name=remember(launch){JSONObject(launch.configuration).optString("name")}
     val activity=LocalContext.current as android.app.Activity
@@ -42,9 +84,20 @@ internal fun BoxScope.Session(launch:VMLaunch,hidden:Boolean,toggle:()->Unit,con
     var side by rememberSaveable{mutableStateOf(false)}
     val height=with(LocalDensity.current){LocalConfiguration.current.screenHeightDp.dp.toPx()}
     var fraction by rememberSaveable{mutableFloatStateOf(-.18f)}
+    var page by remember{mutableIntStateOf(0)}
+    var tucked by rememberSaveable{mutableStateOf(false)}
     BackHandler(expanded){expanded=false;request=""}
     if(log)Reader(VMRuntime.selected.currentLaunch?.runId ?: launch.runId,name){log=false}
     if(!expanded){
+        if(tucked){
+            Box(Modifier.align(if(side)Alignment.CenterStart else Alignment.CenterEnd)
+                .offset{IntOffset(0,(height*fraction).toInt())}.size(16.dp,112.dp)
+                .pointerInput(side){detectHorizontalDragGestures{change,dx->
+                    if(if(side)dx>0 else dx<0){change.consume();tucked=false;expanded=true}
+                }})
+            BackHandler{tucked=false;expanded=true}
+            return
+        }
         Box(Modifier.align(if(side)Alignment.CenterStart else Alignment.CenterEnd)
             .offset{IntOffset(0,(height*fraction).toInt())}
             .pointerInput(height){detectVerticalDragGestures{change,dy->change.consume();fraction=(fraction+dy/height).coerceIn(-.39f,.39f)}}
@@ -68,19 +121,53 @@ internal fun BoxScope.Session(launch:VMLaunch,hidden:Boolean,toggle:()->Unit,con
             }
             Action("收起"){expanded=false;request=""}
         }
-        Panel{
-            Entry(R.drawable.keyboard_alt_24,if(hidden)"显示键盘" else "隐藏键盘","仅影响当前画面"){toggle();expanded=false}
-            Row(horizontalArrangement=Arrangement.SpaceBetween,modifier=Modifier.fillMaxWidth()){
-                if(JSONObject(launch.configuration).optBoolean("serial"))TextButton({expanded=false;console()}){Text("串口")}
-                TextButton({log=true}){Text("日志")}
-                TextButton({side=!side;expanded=false}){Text("手柄换边")}
-                TextButton({activity.finish()}){Text("后台运行")}
+        Spacer(Modifier.height(14.dp))
+        Strip(listOf("常用","显示","输入"),page){page=it;request=""}
+        when(page){
+            0->{
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    Action(if(hidden)"功能键" else "收起键盘"){toggle();expanded=false}
+                    Action("后台运行"){activity.finish()}
+                }
+                Row{
+                    if(JSONObject(launch.configuration).optBoolean("serial"))TextButton({expanded=false;console()}){Text("串口")}
+                    TextButton({log=true}){Text("日志")}
+                    TextButton({expanded=false;if(view.screen.holder.surface.isValid)view.screen.saveFrame(scope)}){Text("截图")}
+                }
+                VMRuntime.workers.filter{it.busy && it!=VMRuntime.selected}.forEach{w->
+                    val other=w.currentLaunch ?: return@forEach
+                    Entry(R.drawable.machines,JSONObject(other.configuration).optString("name"),"切换至实例 "+(w.slot+1)){
+                        view.releaseInput();expanded=false;VMRuntime.select(w)
+                    }
+                }
+            }
+            1->{
+                Caption("缩放  ·  保持画面比例")
+                Strip(listOf("适应屏幕","原始大小"),if(mode.fit)0 else 1){mode.fit=it==0}
+                Row{
+                    TextButton({mode.full=!mode.full}){Text(if(mode.full)"退出全屏" else "进入全屏")}
+                    TextButton({activity.requestedOrientation=if(portrait)ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT}){Text("旋转")}
+                }
+                Row{
+                    TextButton({side=!side;expanded=false}){Text("手柄换边")}
+                    TextButton({tucked=true;expanded=false;Toast.makeText(activity,"从原位置向内滑或按返回唤出",Toast.LENGTH_LONG).show()}){Text("隐藏手柄")}
+                }
+            }
+            else->{
+                Caption("指针  ·  触控板轻点左键，长按右键")
+                Strip(listOf("直接触控","相对触控板"),if(mode.relative)1 else 0){view.releaseInput();mode.relative=it==1}
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    Text("捕获实体键盘",Modifier.weight(1f))
+                    Switch(mode.capture,{view.releaseInput();mode.capture=it})
+                }
+                Row{
+                    TextButton({view.releaseInput();expanded=false}){Text("释放按键与指针")}
+                    TextButton({expanded=false;view.screen.requestFocus();activity.getSystemService(android.view.inputmethod.InputMethodManager::class.java).showSoftInput(view.screen,0)}){Text("软键盘")}
+                }
             }
         }
-        VMRuntime.workers.filter{it.busy && it!=VMRuntime.selected}.forEach{w->
-            val other=w.currentLaunch ?: return@forEach
-            Entry(R.drawable.machines,JSONObject(other.configuration).optString("name"),"切换至实例 "+(w.slot+1)){VMRuntime.select(w)}
-        }
+        if(page!=0)return@Column
+        HorizontalDivider(Modifier.padding(vertical=8.dp))
         if(error.isNotEmpty())Text(error,color=c.error)
         if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
         else if(request=="")Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){

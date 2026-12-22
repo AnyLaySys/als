@@ -7,7 +7,8 @@ import android.widget.*
 import sui.k.als.*
 
 class VMDisplay(context: Context) : FrameLayout(context) {
-    private val display = VMView(context)
+    internal val screen = VMView(context)
+    private val display get() = screen
     private val keyboard = VMKeyboard(context, display)
     private val softKeyboardButton =
         LayoutInflater.from(context).inflate(R.layout.vm_keyboard, this, false) as ImageView
@@ -42,8 +43,25 @@ class VMDisplay(context: Context) : FrameLayout(context) {
         return super.dispatchKeyEventPreIme(event)
     }
 
+    private var resize: (() -> Unit)?=null
+    fun scaleTo(fit:Boolean, w:Int, h:Int) {
+        resize={scaleTo(fit,w,h)}
+        if(width==0 || height==0)return
+        val scale=minOf(width.toFloat()/w,height.toFloat()/h,if(fit)Float.MAX_VALUE else 1f)
+        val x=(w*scale).toInt()
+        val y=(h*scale).toInt()
+        val lp=display.layoutParams as LayoutParams
+        if(lp.width!=x || lp.height!=y)display.layoutParams=LayoutParams(x,y,Gravity.CENTER)
+    }
+    fun releaseInput(){
+        keyboard.release()
+        screen.releaseKeys()
+        screen.releaseButtons()
+    }
+
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
+        resize?.invoke()
         keyboard.applyLayout()
     }
 

@@ -20,6 +20,7 @@ import androidx.compose.ui.viewinterop.*
 import androidx.core.view.*
 import sui.k.als.R
 import sui.k.als.Session
+import sui.k.als.DisplayControls
 
 class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     private val worker = VMRuntime.selected
@@ -128,7 +129,24 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
         worker.scroll(x, y)
     }
 
+    var capture=true
+    var relative=false
+    private val pad=GestureDetector(context,object:GestureDetector.SimpleOnGestureListener(){
+        override fun onDown(e:MotionEvent)=true
+        override fun onSingleTapUp(e:MotionEvent):Boolean { clickPointer(1);return true }
+        override fun onLongPress(e:MotionEvent){clickPointer(2)}
+        override fun onScroll(e1:MotionEvent?,e2:MotionEvent,distanceX:Float,distanceY:Float):Boolean{
+            movePointer(-distanceX,-distanceY)
+            return true
+        }
+    })
+    fun releaseButtons(){
+        touchDown=false
+        if(pointerButtons!=0)setPointer(pointerX,pointerY,0)
+        if(hasPointerCapture())releasePointerCapture()
+    }
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if(relative && event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN))return pad.onTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 touchDown = true
@@ -186,6 +204,7 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     }
 
     internal fun handleHardwareKey(event: KeyEvent): Boolean {
+        if(!capture)return false
         if (event.action != KeyEvent.ACTION_DOWN && event.action != KeyEvent.ACTION_UP) return false
         val code = event.scanCode.takeIf { it > 0 } ?: linuxScanCode(event.keyCode)
         // Keep Android system controls outside the guest keyboard.
@@ -194,6 +213,7 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if(!capture && event.device?.isVirtual==false)return false
         val scanCode = event.scanCode.takeIf { it > 0 } ?: linuxScanCode(keyCode)
         if (!setScanCode(scanCode, true)) {
             return super.onKeyDown(keyCode, event)
@@ -202,6 +222,7 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if(!capture && event.device?.isVirtual==false)return false
         val scanCode = event.scanCode.takeIf { it > 0 } ?: linuxScanCode(keyCode)
         if (!setScanCode(scanCode, false)) {
             return super.onKeyUp(keyCode, event)
@@ -335,11 +356,14 @@ internal fun VMScreen(launch: VMLaunch, onRetry: () -> Unit, onConsole: () -> Un
     val longSide = maxOf(launch.width, launch.height)
     val displayWidth = if (portrait) shortSide else longSide
     val displayHeight = if (portrait) longSide else shortSide
-    DisposableEffect(activity) {
+    val controls=remember(worker){DisplayControls()}
+    DisposableEffect(activity,controls.full) {
+
+
         val window = activity?.window
         val previousCutoutMode = window?.attributes?.layoutInDisplayCutoutMode
         val hideSystemBars = {
-            if (window != null) {
+            if (window != null && controls.full) {
                 WindowCompat.setDecorFitsSystemWindows(window, false)
                 window.attributes = window.attributes.apply {
                     layoutInDisplayCutoutMode =
@@ -416,16 +440,22 @@ internal fun VMScreen(launch: VMLaunch, onRetry: () -> Unit, onConsole: () -> Un
         }
     } else {
         var hidden by remember(launch){mutableStateOf(launch.hideKeyboard)}
-        Box(modifier.fillMaxSize()){
-            AndroidView(factory = {
-                VMDisplay(it).apply {
-                    configure(displayWidth, displayHeight, hidden, launch.softKeyboard)
-                }
+        DisposableEffect(activity){
+            val original=activity?.requestedOrientation
+            onDispose{if(original!=null)activity.requestedOrientation=original}
+        }
+        val view=remember(worker){VMDisplay(context)}
+        Box(modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).then(if(controls.full)Modifier else Modifier.systemBarsPadding())){
+            key(worker){AndroidView(factory = {
+                view
             }, modifier = Modifier.fillMaxSize(), update = {
                 it.configure(displayWidth, displayHeight, hidden, launch.softKeyboard)
-            })
-
-            Session(launch,hidden,{hidden=!hidden},onConsole)
+                it.screen.capture=controls.capture
+                it.screen.relative=controls.relative
+                val fit=controls.fit
+                it.post{it.scaleTo(fit,displayWidth,displayHeight)}
+            })}
+            Session(launch,hidden,{hidden=!hidden},onConsole,controls,view)
         }
     }
 }
