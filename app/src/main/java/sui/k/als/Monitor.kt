@@ -225,7 +225,7 @@ private fun EventLine(e:Event,wrap:Boolean){
 @Composable
 internal fun Reader(id:String,title:String,close:()->Unit){
     val log by produceState<RunFiles?>(null,id){
-        value=withContext(Dispatchers.IO){RunFiles.all(ALSApplication.instance.filesDir).find{it.run==id}}
+        value=withContext(Dispatchers.IO){if(id=="system")RunFiles(ALSApplication.instance.filesDir) else RunFiles.all(ALSApplication.instance.filesDir).find{it.run==id}}
     }
     val run=log
     var file by rememberSaveable(id){mutableStateOf("")}
@@ -239,14 +239,15 @@ internal fun Reader(id:String,title:String,close:()->Unit){
                 }while(live && isActive)
             }
             val meta=remember(run,live){run?.metadata()}
-            ALSScaffold(title,if(live)"运行中" else meta?.optString("result").orEmpty().ifBlank{"启动记录"},close){p->
+            ALSScaffold(title,if(id=="system")"全局日志" else if(live)"运行中" else meta?.optString("result").orEmpty().ifBlank{"启动记录"},close){p->
                 LazyColumn(Modifier.padding(p),contentPadding=PaddingValues(18.dp)){
                     item{Head("日志文件",meta?.optLong("started")?.takeIf{it>0}?.let{stamp(it,"yyyy/MM/dd  HH:mm:ss")}.orEmpty()+"   ·   "+id.take(8))}
                     items(files){(f,size)->
-                        Panel{Entry(R.drawable.logs_vm,RunFiles.labels[f.nameWithoutExtension] ?: "旧版日志",f.name+"    "+bytes(size)){file=f.name}}
+                        Panel{Entry(R.drawable.logs_vm,(if(id=="system")RunFiles.systemLabels else RunFiles.labels)[f.nameWithoutExtension] ?: "旧版日志",f.name+"    "+bytes(size)){file=f.name}}
                     }
                     if(files.size>1)item{TextButton({file="*"}){Text("合并时间线")}}
-                    if(run!=null && !run.legacy)item{TextButton({file="run.json"}){Text("启动详情与实际参数")}}
+                    if(files.isEmpty())item{Caption("暂无日志")}
+                    if(run!=null && !run.legacy && !run.system)item{TextButton({file="run.json"}){Text("启动详情与实际参数")}}
                 }
             }
         }
@@ -355,9 +356,11 @@ private fun Feed(section:Int,names:Map<String,String?>,reload:Int,exec:(Array<St
     var selected by rememberSaveable{mutableStateOf("")}
     var owner by rememberSaveable{mutableStateOf("")}
     fun title(r:JSONObject)=r.optString("name").ifBlank{names[r.optString("id")] ?: "历史虚拟机 · "+r.optString("id").take(7)}
-    if(!tasks && owner.isEmpty() && list.isNotEmpty()){
+    if(!tasks && owner.isEmpty()){
+        if(selected=="system")Reader("system","应用与服务"){selected=""}
         val groups=list.groupBy{it.optString("id","legacy")}
         LazyColumn(Modifier.fillMaxSize()){
+            item{LogTools(list,reload,exec){selected="system"}}
             items(groups.keys.toList()){id->
                 val runs=groups.getValue(id)
                 val last=runs.maxBy{it.optLong("modifiedMs")}
@@ -373,6 +376,7 @@ private fun Feed(section:Int,names:Map<String,String?>,reload:Int,exec:(Array<St
     var picked by remember{mutableStateOf(setOf<String>())}
     if(!tasks && owner.isNotEmpty()){
         BackHandler{if(batch){batch=false;picked=emptySet()}else owner=""}
+        if(owner in names) CaptureMenu(owner,reload,exec)
         if(batch){
             Row{
                 TextButton({batch=false;picked=emptySet()}){Text("取消")}
@@ -431,7 +435,7 @@ private fun Feed(section:Int,names:Map<String,String?>,reload:Int,exec:(Array<St
                             r.optString("state")=="stopped"->"已关机"
                             r.optString("state")=="failed"->"异常退出"
                             r.optString("state")=="restart"->"重启"
-                            r.optString("state")=="starting"->"未记录退出"
+                            r.optString("state") in listOf("starting","running","interrupted")->"未记录退出"
                             else->"旧版"
                         }
                         Box(Modifier.weight(1f)){Entry(R.drawable.logs_vm,(if(pin)"★ " else "")+stamp(time,"MM/dd  HH:mm:ss"),result+"    "+r.getJSONArray("files").length()+" 个文件    "+bytes(r.optLong("bytes"))){selected=id}}
@@ -454,8 +458,27 @@ private fun Feed(section:Int,names:Map<String,String?>,reload:Int,exec:(Array<St
                                 })
                             }
                             TextButton({op(if(pin)"unpin" else "pin")}){Text(if(pin)"取消置顶" else "置顶")}
-                            TextButton({op("save")}){Text("保存原文")}
-                            TextButton({op("export")}){Text("脱敏导出")}
+                            var exporting by remember{mutableStateOf(false)}
+                            TextButton({exporting=true}){Text("导出文件")}
+                            if(exporting){
+                                val files=r.getJSONArray("files").let{f->List(f.length()){f.getString(it)}}
+                                var chosen by remember{mutableStateOf(files.filter{it in listOf("startup.log","qemu.log")}.ifEmpty{files.take(1)})}
+                                var raw by remember{mutableStateOf(false)}
+                                AlertDialog({exporting=false},title={Text("导出这次启动")},text={
+                                    Column(Modifier.verticalScroll(rememberScrollState())){
+                                        files.forEach{f->Row(verticalAlignment=Alignment.CenterVertically){
+                                            Checkbox(f in chosen,{chosen=if(it)chosen+f else chosen-f})
+                                            Text(f)
+                                        }}
+                                        ALSSwitchRow("保存原文",checked=raw){raw=it}
+                                        Caption(if(raw)"原文可能包含敏感数据" else "只保留已知状态短语，其他内容不导出")
+                                    }
+                                },confirmButton={TextButton(enabled=chosen.isNotEmpty(),onClick={
+                                    val k=if(raw)"save" else "export"
+                                    exec(arrayOf("logs",k,id,"$alsDir/backups/diagnostics/$id-$k-"+System.currentTimeMillis()+".log",*chosen.toTypedArray()))
+                                    exporting=false;more=false
+                                }){Text("导出")}},dismissButton={TextButton({exporting=false}){Text("取消")}})
+                            }
                             if(!live)TextButton({op("diagnose")}){Text("诊断")}
                             if(!live && !pin)TextButton({op("delete")}){Text("删除",color=MaterialTheme.colorScheme.error)}
                         }
@@ -477,5 +500,57 @@ internal fun Monitor(names:Map<String,String?>,target:String,select:(String)->Un
             if(section==0)Performance(names,target,select,exec)
             else Feed(section,names,reload,exec)
         }
+    }
+}
+
+@Composable
+private fun CaptureMenu(owner:String,reload:Int,exec:(Array<String>)->Unit){
+    var open by remember(owner){mutableStateOf(false)}
+    val mode by produceState("off",owner,reload){value=withContext(Dispatchers.IO){runCatching{tool("logs","capture",owner)}.getOrDefault("off")}}
+    TextButton({open=!open}){Text("下次启动诊断   ·   "+RunFiles.modes[mode]+"   ›")}
+    if(open){
+        ALSChoiceField("仅下一次启动生效",RunFiles.modes[mode].orEmpty(),RunFiles.modes.values.toList()){v->
+            open=false
+            exec(arrayOf("logs","capture",owner,RunFiles.modes.entries.single{it.value==v}.key))
+        }
+        Caption("跟踪会影响性能，最多 16 MiB。EL2 内部不可见，注入不代表 EOI。串口需启用控制台，可能包含敏感内容。内核记录为同一时段全机 GZVM 消息。")
+    }
+}
+
+@Composable
+private fun LogTools(list:List<JSONObject>,reload:Int,exec:(Array<String>)->Unit,system:()->Unit){
+    var open by rememberSaveable{mutableStateOf(false)}
+    val pinned=list.filter{it.optBoolean("pinned")}.sumOf{it.optLong("bytes")}
+    val ordinary=list.sumOf{it.optLong("bytes")}-pinned
+    val prefs=remember{ALSApplication.instance.getSharedPreferences("journal",0)}
+    var auto by remember{mutableStateOf(prefs.getBoolean("auto",false))}
+    Panel{
+        Entry(R.drawable.storage,"日志管理","普通 "+bytes(ordinary)+" / 256 MiB    ·    收藏 "+bytes(pinned)){open=!open}
+        if(ordinary>268435456L || ALSApplication.instance.filesDir.usableSpace<268435456L)Caption("空间紧张，请清理历史记录或导出文件")
+        if(open){
+            var date by rememberSaveable{mutableStateOf("")}
+            var confirm by remember{mutableStateOf<Array<String>?>(null)}
+            ALSSwitchRow("退出后自动清理",checked=auto){auto=it;prefs.edit().putBoolean("auto",it).apply()}
+            Caption("保留 7 天，每台最多 20 次，合计 256 MiB。跳过收藏与运行中记录。")
+            TextButton({confirm=arrayOf("prune")}){Text("按保留规则清理")}
+            ALSTextField("清理此日期之前 · YYYY-MM-DD",date){date=it}
+            TextButton(onClick={confirm=arrayOf("before",date)},enabled=runCatching{java.time.LocalDate.parse(date)}.isSuccess){Text("按日期清理")}
+            val saved by produceState(emptyList<JSONObject>(),reload){
+                value=withContext(Dispatchers.IO){runCatching{JSONArray(tool("logs","exports")).rows()}.getOrDefault(emptyList())}
+            }
+            Caption("导出文件   ·   "+bytes(saved.sumOf{it.optLong("bytes")})+"   ·   backups/diagnostics/")
+            saved.forEach{r->
+                val file=r.getString("file")
+                Line(stamp(r.getLong("time"))+"   "+bytes(r.getLong("bytes")),file){TextButton({confirm=arrayOf("remove-export",file)}){Text("删除")}}
+            }
+            confirm?.let{args->
+                AlertDialog(onDismissRequest={confirm=null},title={Text("确认永久删除？")},text={Text(when(args[0]){
+                    "before"->args[1]+" 之前全部虚拟机的普通历史记录"
+                    "prune"->"所有超出保留规则的普通历史记录"
+                    else->args[1]
+                })},confirmButton={TextButton({confirm=null;exec(arrayOf("logs",*args))}){Text("删除")}},dismissButton={TextButton({confirm=null}){Text("取消")}})
+            }
+        }
+        TextButton(system){Text("应用与服务日志   ›")}
     }
 }

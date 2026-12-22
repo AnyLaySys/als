@@ -156,6 +156,7 @@ open class QemuService : Service() {
         var binder: Thread? = null
         var status: Int? = null
         var error: Throwable? = null
+        var capture:RunCapture?=null
         var dtb: java.io.File? = null
         try {
             val run = java.util.UUID.fromString(org.json.JSONObject(value.configuration).getString("_run"))
@@ -187,6 +188,11 @@ open class QemuService : Service() {
                 val trace = prepared.args.indexOf("-D")
                 if (trace>=0 && prepared.args[trace+1].startsWith(cacheDir.path+"/gzvm-trace-"))
                     prepared.args[trace+1]=journal.base.resolve("trace.log").path
+                if(value.backend==VMBackend.Gzvm){
+                    val recorder=RunCapture(journal)
+                    capture=recorder
+                    prepared=prepared.copy(args=recorder.configure(prepared.args))
+                }
                 journal.update { put("args", org.json.JSONArray(prepared.args.toList())) }
                 Log.info("VM", "Preflight started")
                 prepared.preflight()
@@ -234,6 +240,7 @@ open class QemuService : Service() {
             binder?.interrupt()
             binder?.join()
             runCatching { VMNative.restoreStdio() }
+            runCatching{capture?.close()}.onFailure{ Log.error("VM","Capture failed",it) }
             dtb?.delete()
             audioInput?.close()
         }

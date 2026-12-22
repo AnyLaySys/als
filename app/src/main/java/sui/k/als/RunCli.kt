@@ -48,6 +48,32 @@ internal class RunCli(private val rpc: (JSONObject) -> Any) {
         if (args[0] == "stats") return stats(args[1])
         val active = status().getJSONArray("instances")
         val busy = (0 until active.length()).map { active.getJSONObject(it).getString("run") }.toSet()
+        val files=dir.parentFile!!
+        val exports=File("/data/local/als/backups/diagnostics")
+        if(args[1]=="exports" || args[1]=="remove-export"){
+            val saved=exports.listFiles().orEmpty().filter{it.isFile && it.name.matches(Regex("[a-fA-F0-9-]+-(filter|save|export)-[0-9]+[.]log"))}
+            if(args[1]=="exports")return JSONArray(saved.sortedByDescending{it.lastModified()}.map{
+                JSONObject().put("file",it.name).put("bytes",it.length()).put("time",it.lastModified())
+            })
+            check(saved.single{it.name==args[2]}.delete())
+            return "已删除导出文件"
+        }
+        if(args[1]=="capture"){
+            val id=args[2]
+            require(id=="config" || java.util.UUID.fromString(id).toString()==id)
+            val next=files.resolve("logs/$id/next")
+            check(next.parentFile!!.isDirectory){"请先启动一次虚拟机"}
+            if(args.size==3)return if(next.isFile)next.readText() else "off"
+            val mode=args[3]
+            require(mode in RunFiles.modes)
+            if(mode=="off")next.delete() else{
+                val tmp=File.createTempFile("capture",".tmp",next.parentFile)
+                tmp.writeText(mode)
+                tmp.setReadable(true,false)
+                android.system.Os.rename(tmp.path,next.path)
+            }
+            return "下次启动 · "+RunFiles.modes[mode]
+        }
         val logs = RunFiles.all(dir.parentFile!!).sortedByDescending { it.started }
         fun delete(log: RunFiles) {
             check(log.run !in busy) { "Run active" }
@@ -63,11 +89,17 @@ internal class RunCli(private val rpc: (JSONObject) -> Any) {
                 val id = log.owner
                 if (args.size > 2 && args[2] != id) continue
                 val meta=log.metadata()
-                put(JSONObject().put("note",log.note.takeIf{it.isFile}?.readText()).put("name",meta.optString("name")).put("state",meta.optString("state"))
+                put(JSONObject().put("note",log.note.takeIf{it.isFile}?.readText()).put("name",meta.optString("name")).put("state",if(log.run !in busy && meta.optString("state")=="running")"interrupted" else meta.optString("state"))
                     .put("files",JSONArray(log.channels().map { it.name })).put("id", id).put("run", log.run)
                     .put("active", log.run in busy).put("bytes", log.bytes())
                     .put("pinned", log.pin.exists()).put("modifiedMs", log.started))
             }
+        }
+        if(args[1]=="before"){
+            val day=java.time.LocalDate.parse(args[2]).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val targets=logs.filter{it.started<day && it.run !in busy && !it.pin.exists() && (args.size==3 || it.owner==args[3])}
+            targets.forEach(::delete)
+            return "已清理 ${targets.size} 条记录"
         }
         if (args[1] == "prune") {
             var bytes = 0L
@@ -97,14 +129,15 @@ internal class RunCli(private val rpc: (JSONObject) -> Any) {
             "save", "export" -> {
                 val output = File(args[3])
                 if(output.parent=="/data/local/als/backups/diagnostics") output.parentFile!!.mkdirs()
-                if(args.size>4) require(log.channels().any{it.name==args[4]})
+                val sources=args.drop(4)
+                require(sources.all{source->log.channels().any{it.name==source}})
                 check(output.createNewFile()) { "Destination exists" }
                 android.system.Os.chmod(output.path,384)
                 try {
                     output.bufferedWriter().use { out ->
                         for (part in log.parts()) {
-                            if(args.size>4 && part.name.removeSuffix(".1")!=args[4]) continue
-                            if(!log.legacy && args[1]=="save") out.appendLine("--- ${part.name} ---")
+                            if(sources.isNotEmpty() && part.name.removeSuffix(".1") !in sources) continue
+                            if(!log.legacy) out.appendLine("--- ${part.name} ---")
                             if (!part.isFile) continue
                             part.forEachLine { line ->
                                 if (args[1] == "save") out.appendLine(line)

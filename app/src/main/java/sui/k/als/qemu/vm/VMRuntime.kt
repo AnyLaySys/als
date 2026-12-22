@@ -266,6 +266,8 @@ internal class VMInstance(val slot: Int) {
             }
             runCatching {
                 RunFiles.forVM(vm).finish(result)
+                if(ALSApplication.instance.getSharedPreferences("journal",0).getBoolean("auto",false))
+                    kotlin.concurrent.thread { runCatching { sui.k.als.tool("logs","prune") }.onFailure { Log.error("Manager","Log cleanup failed",it) } }
             }.onFailure { Log.error("VM", "Cannot record run result", it) }
         }
         if (!restarting) console?.session?.finishIfRunning()
