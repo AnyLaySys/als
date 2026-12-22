@@ -61,6 +61,22 @@ class ManagerService : Service() {
         val op = request.getString("op")
         val id = request.optString("id")
         val context = applicationContext
+        if(op=="media")return withContext(Dispatchers.Main){
+            val kind=request.getString("kind")
+            require(kind=="disk" || kind=="iso")
+            val library=context.getSharedPreferences("media",0)
+            val paths=library.getStringSet(kind,emptySet()).orEmpty().toMutableSet()
+            if(id=="list")return@withContext JSONArray(paths.sorted())
+            val path=request.getString("path")
+            require(path.startsWith("/") && '\n' !in path)
+            when(id){
+                "add"->paths.add(path)
+                "remove"->paths.remove(path)
+                else->error("Unknown media operation")
+            }
+            library.edit().putStringSet(kind,paths).apply()
+            path
+        }
         if (op == "networks") return withContext(Dispatchers.Main) {
             JSONArray(listOf("nat", "host", "isolated").map { mode ->
                 JSONObject().put("mode", mode).put("ports", JSONArray(VMRuntime.workers.map { worker ->
@@ -89,6 +105,8 @@ class ManagerService : Service() {
             val saved = profile.load(context)
             val patch = request.optJSONObject("once") ?: return saved
             val merged = JSONObject(saved.toQemuGzvmJson())
+            if(patch.has("cdromFirst") && !patch.has("bootOrder"))merged.remove("bootOrder")
+            if(patch.has("bootOrder"))merged.put("bootOrder",JSONArray())
             for (key in patch.keys()) {
                 require(merged.has(key) && key !in listOf("name", "schemaVersion") && !patch.isNull(key)) {
                     "Invalid launch option: $key"

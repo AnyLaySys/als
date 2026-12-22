@@ -156,3 +156,37 @@ Legacy files/runs/<run>.log is read in place. Use the same CLI on both layouts.
     als logs delete RUN1 RUN2
 
 Raw saves contain channel markers and may include sensitive paths. Export uses fixed lifecycle phrases only.
+
+### One-shot diagnostics and retention
+
+    als logs capture PROFILE boot
+    als logs capture PROFILE
+    als logs capture PROFILE off
+    als logs export RUN /data/local/als/backups/diagnostics/RUN-export-123.log startup.log qemu.log
+    als logs exports
+    als logs remove-export RUN-export-123.log
+    als logs before 2026-01-01 PROFILE
+    als logs prune
+
+Use a profile with at least one run. Capture applies only to the next launch, including a failed one.
+Modes boot, io, network, display and cpu write QEMU trace output. Serial requires an enabled serial console.
+Kernel compares host GZVM messages at launch and exit, so messages from other workers can appear.
+A killed process may have no final kernel sample. No preset observes EL2 EOI directly.
+Trace and serial output stop being saved at about 16 MiB. High-volume tracing changes timing.
+The regular policy is 7 days, 20 completed runs per profile and 256 MiB overall, excluding pinned and busy runs.
+Automatic pruning is opt-in. The before command uses local midnight and defaults to all profiles if PROFILE is omitted.
+Export management targets generated RUN-{filter,save,export}-TIMESTAMP.log files only.
+
+### Media library and UEFI order (schema 8)
+
+    als media add iso /data/local/als/iso/alpine.iso
+    als media list iso
+    als media add disk /data/local/als/images/data.qcow2
+    als media remove disk /data/local/als/images/data.qcow2
+
+The private library stores external absolute paths. Removing an entry preserves both the file and VM paths.
+ALS also discovers its own images and iso directories. diskPaths and isoPaths remain the portable configuration.
+An optional bootOrder array names enabled devices by their position among nonempty paths, starting at dr0 or cd0.
+For example ["cd0","dr1","dr0"] requests ISO first, then disk 2 and disk 1. Omitted devices remain attached
+without an explicit firmware priority. An empty array leaves the ordering to firmware. With bootOrder omitted,
+cdromFirst and the original first-device defaults apply. A --once patch can override bootOrder without saving it.

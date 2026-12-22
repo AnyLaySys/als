@@ -14,41 +14,19 @@ import sui.k.als.R
 import sui.k.als.Strip
 import sui.k.als.Panel
 
-private fun diskOperation(context: Context, mode: Int, source: String, name: String, size: String, format: String): String {
-    val output = quote("$images/$name.$format")
-    val input = quote(source)
-    val action = when (mode) {
-        0 -> "create -f $format disk ${size.toInt()}G"
-        1 -> "info $input"
-        2 -> "convert -O $format $input disk"
-        else -> "create -f qcow2 -F \"\$fmt\" -b $input disk"
+private fun diskOperation(mode:Int,source:String,name:String,size:String,format:String):String{
+    val output="$images/$name.$format"
+    rootRead("mkdir -p "+quote(images))
+    return when(mode){
+        0->sui.k.als.tool("disk","create",output,format,size+"G")
+        1->sui.k.als.tool("disk","info",source)
+        2->sui.k.als.tool("disk","convert",source,output,format)
+        else->sui.k.als.tool("disk","branch",source,output)
     }
-    val script = """
-        set -e
-        umask 077
-        mkdir -p $images
-        cd $images
-        tmp=${'$'}(mktemp -d .work.XXXXXXXX)
-        trap 'rm -rf "${'$'}tmp"' EXIT
-        (cd "${'$'}tmp"
-        tar xf -
-        export LD_LIBRARY_PATH=${'$'}PWD/qemu-gzvm/lib
-        tool=./qemu-gzvm/qemu-img
-        chmod 700 "${'$'}tool"
-    """.trimIndent() + "\n" +
-        (if (mode == 3) "fmt=\$(\$tool info $input | sed -n 's/^file format: //p'); test -n \"\$fmt\"\n" else "") +
-        "\$tool $action\n" +
-        (if (mode == 1) "" else "ln -T disk $output\necho $output\n") + ")"
-    val p = ProcessBuilder(su, "-c", script).redirectErrorStream(true).start()
-    p.outputStream.use { out -> context.assets.open("disk-tools.tar").use { it.copyTo(out) } }
-    val result = p.inputStream.bufferedReader().use { it.readText() }
-    check(p.waitFor() == 0) { result }
-    return result
 }
 
 @Composable
 internal fun DiskTools(initial:String="",back: () -> Unit) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val modes = listOf(R.string.disk_new, R.string.disk_info, R.string.disk_copy, R.string.disk_overlay)
     var mode by remember { mutableIntStateOf(if(initial.isEmpty())0 else 2) }
@@ -84,7 +62,7 @@ internal fun DiskTools(initial:String="",back: () -> Unit) {
                     result = ""
                     scope.launch {
                         result = withContext(Dispatchers.IO) {
-                            runCatching { diskOperation(context, mode, source, name, size, fmt) }
+                            runCatching { diskOperation(mode, source, name, size, fmt) }
                                 .fold({ "$done\n$it" }, { it.message ?: it.toString() })
                         }
                         running = false

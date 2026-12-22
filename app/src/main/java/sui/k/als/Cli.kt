@@ -17,6 +17,7 @@ object Cli {
                 println("als capabilities [TEXT ...]")
                 println("als tasks submit disk|backup|restore ... | tasks list | tasks show/delete ID")
                 println("als stats ID | logs list [ID] | logs save/export RUN FILE [CHANNEL.log] | logs note RUN TEXT | logs pin/unpin RUN | logs delete RUN... | logs prune | logs before YYYY-MM-DD [ID] | logs exports | logs remove-export NAME | logs capture ID [off|boot|network|io|display|cpu|serial|kernel]")
+                println("als media list|add|remove disk|iso [PATH]")
                 println("als disk graph PATH... | grow SOURCE NEW.qcow2 BYTES | create PATH FORMAT SIZE | info/check/map PATH | branch/clone/flatten SOURCE DEST | convert SOURCE DEST FORMAT")
                 println("als backup ID NEW_DIR | restore BACKUP NEW_DIR")
                 println("als list|networks|status [ID]|create FILE|import FILE|show ID|export ID|args ID [--once FILE]|update ID FILE|delete ID|start ID [--once FILE]|attach ID|shutdown ID|restart ID [--hard]|force-stop ID")
@@ -41,6 +42,13 @@ object Cli {
                 return
             }
             val req = JSONObject().put("op", op).put("id", args.getOrNull(1))
+            if(op=="media"){
+                req.put("kind",args[2])
+                if(args[1]!="list"){
+                    if(args[1]=="add")require(File(args[3]).isFile){"文件不存在"}
+                    req.put("path",args[3])
+                }
+            }
             if (op in listOf("create", "import", "update")) {
                 val file = File(args[if (op == "update") 2 else 1])
                 require(file.isFile && file.length() in 1L..65536L) { "Expected a JSON file up to 64 KiB" }

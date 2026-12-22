@@ -96,6 +96,7 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
             val extra=if(args==original) base.extraArgs else args.toSortedMap().flatMap { (k,v)-> if(k in flags) listOf(k) else v.lines().filter(String::isNotBlank).flatMap{listOf(k,it)} }
             val c=cfg.copy(cpuCores=positive(cpu,"CPU"),memMiB=positive(ram,"内存"),width=positive(width,"宽度"),
                 height=positive(height,"高度"),extraArgs=extra,tcpForwards=routes,name=cfg.name.trim())
+            require(c.media().distinct().size==c.media().size){"同一文件已挂载，请删除重复设备"}
             require(c.name.isNotEmpty()){"请填写名称"}
             require(c.validPaths()){"请使用绝对文件路径"}
             val checked=parseQemuGzvmConfigJson(c.toQemuGzvmJson())
@@ -142,33 +143,37 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
                     ALSTextField(t,v,path=true,trailing={ImagePicker(iso,v,select=f)},onValueChange=f)
                 }
                 Panel {
+                fun changeDevices(next:QemuGzvmConfig){
+                    val before=cfg.devices()
+                    val after=next.devices()
+                    val order=cfg.priority().mapNotNull{key->
+                        after.entries.firstOrNull{it.value==before[key]}?.key ?: key.takeIf{it in after && before.size==after.size}
+                    }.distinct()
+                    cfg=next.copy(bootOrder=if(order.isEmpty() && cfg.bootOrder!=emptyList<String>())null else order)
+                }
                 group("存储",cfg.media().joinToString {it.substringAfterLast('/')}.ifEmpty{"未选择介质"}){
                     for(cd in listOf(false,true)){
                         val t=if(cd) "ISO 介质 · 只读" else "虚拟硬盘"
                         val files=if(cd) cfg.isoPaths else cfg.diskPaths
-                        fun replace(list:List<String>){cfg=if(cd) cfg.copy(isoPaths=list) else cfg.copy(diskPaths=list)}
+                        fun replace(list:List<String>){changeDevices(if(cd) cfg.copy(isoPaths=list,cdrom=list.isNotEmpty()) else cfg.copy(diskPaths=list,disk=list.isNotEmpty()))}
                         val enabled=if(cd) cfg.cdrom else cfg.disk
                         ALSSwitchRow(t,checked=enabled){on->
-                            cfg=if(cd)cfg.copy(cdrom=on) else cfg.copy(disk=on)
+                            changeDevices(if(cd)cfg.copy(cdrom=on) else cfg.copy(disk=on))
                             if(on && files.isEmpty()) replace(listOf(""))
                         }
                         if(enabled){
                             files.forEachIndexed { i,v->
-                                Caption(when {
-                                    i>0 -> if(cd)"附加 ISO" else "数据盘"
-                                    cd && !cfg.cdromFirst && cfg.disk -> "随盘挂载"
-                                    !cd && cfg.cdromFirst && cfg.cdrom -> "第二启动设备"
-                                    else -> "首选启动设备"
-                                })
+                                val pos=cfg.priority().indexOf(cfg.devices().entries.find{it.value==v}?.key.orEmpty())
+                                Caption(if(pos<0)"仅挂载" else "启动顺序  ${pos+1}")
                                 LibraryPick(cd){s->replace(files.toMutableList().apply{set(i,s)})}
                                 Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
                                     Box(Modifier.weight(1f)){path(t+" "+(i+1),v,cd){s->replace(files.toMutableList().apply{set(i,s)})}}
                                 }
                                 Row{
-                                    if(i>0)TextButton({replace(files.toMutableList().apply{add(0,removeAt(i))})}){Text("移至首位")}
+                                    if(i>0)TextButton({replace(files.toMutableList().apply{add(i-1,removeAt(i))})}){Text("上移")}
+                                    if(i<files.lastIndex)TextButton({replace(files.toMutableList().apply{add(i+1,removeAt(i))})}){Text("下移")}
                                     TextButton({
                                         replace(files.filterIndexed{j,_->i!=j})
-                                        if(files.size==1) cfg=if(cd)cfg.copy(cdrom=false) else cfg.copy(disk=false)
                                     }){Text("卸载")}
                                 }
                             }
@@ -178,8 +183,20 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
                     if(cfg.disk || cfg.cdrom) ALSSwitchRow("独立 I/O 线程",checked=cfg.iothread){cfg=cfg.copy(iothread=it)}
 
                 }
-                group("启动",args["-kernel"]?.substringAfterLast('/') ?: "UEFI"){
-                    if(cfg.disk && cfg.cdrom) ALSChoiceField("首选启动设备",if(cfg.cdromFirst)"ISO" else "硬盘",listOf("硬盘","ISO")){cfg=cfg.copy(cdromFirst=it=="ISO")}
+                group("启动",args["-kernel"]?.substringAfterLast('/') ?: cfg.priority().mapNotNull{cfg.devices()[it]?.substringAfterLast('/')}.joinToString(" → ").ifEmpty{"UEFI 默认"}){
+                    val order=cfg.priority()
+                    val devices=cfg.devices()
+                    fun setOrder(ids:List<String>){cfg=cfg.copy(bootOrder=ids,cdromFirst=ids.firstOrNull()?.startsWith("cd")==true)}
+                    Caption("UEFI 启动顺序 · 未排序设备仍挂载，不指定 bootindex")
+                    (order+devices.keys.filterNot{it in order}).forEach{key->
+                        val i=order.indexOf(key)
+                        Line((if(i<0)"—" else (i+1).toString())+"   "+devices.getValue(key).substringAfterLast('/'),key){
+                            if(i>0)TextButton({setOrder(order.toMutableList().apply{add(i-1,removeAt(i))})}){Text("上移")}
+                            if(i>=0)TextButton({setOrder(order-key)}){Text("移出")}
+                            else TextButton({setOrder(order+key)}){Text("加入")}
+                        }
+                    }
+                    TextButton({cfg=cfg.copy(bootOrder=null,cdromFirst=false)}){Text("恢复默认顺序")}
                     path("固件",cfg.uefiPath){cfg=cfg.copy(uefiPath=it)}
                     path("VirtIO ROM",cfg.efiVirtioRomPath){cfg=cfg.copy(efiVirtioRomPath=it)}
                     path("Linux 内核",args["-kernel"].orEmpty()){set("-kernel",it)}

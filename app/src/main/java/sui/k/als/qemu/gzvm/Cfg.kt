@@ -6,7 +6,7 @@ import sui.k.als.qemu.vm.QemuResolution
 import sui.k.als.qemu.vm.readPaths
 import sui.k.als.qemu.vm.toJsonArray
 
-internal const val gzvmSchemaVersion = 7
+internal const val gzvmSchemaVersion = 8
 internal const val bundledFirmware = "edk2-aarch64-gzvm.fd"
 internal const val bundledRom = "efi-virtio.rom"
 internal val defaultGzvmRom: String
@@ -39,6 +39,7 @@ data class QemuGzvmConfig(
     override val displayDevice: String = "virtio-gpu-gl-pci",
     override val audioOutput: Boolean = true,
     override val audioInput: Boolean = false,
+    val bootOrder: List<String>? = null,
     val cdromFirst: Boolean = false,
     override val serial: Boolean = true,
 ) : QemuEditorState
@@ -48,7 +49,7 @@ fun QemuGzvmConfig.toQemuGzvmJson(): String =
         .put("efiVirtioRomPath", efiVirtioRomPath)
         .put("isoPaths", isoPaths.toJsonArray()).put("diskPaths", diskPaths.toJsonArray()).put("cpuCores", cpuCores)
         .put("memMiB", memMiB).put("width", width).put("height", height)
-        .put("cdromFirst", cdromFirst).put("cdrom", cdrom).put("disk", disk).put("iothread", iothread).put("tcpForwards", JSONObject(tcpForwards.mapKeys { it.key.toString() })).put("network", network).put("networks", networks.toJsonArray())
+        .put("bootOrder",bootOrder?.toJsonArray()).put("cdromFirst", cdromFirst).put("cdrom", cdrom).put("disk", disk).put("iothread", iothread).put("tcpForwards", JSONObject(tcpForwards.mapKeys { it.key.toString() })).put("network", network).put("networks", networks.toJsonArray())
         .put("links",JSONObject(links.mapValues{it.value.json()})).put("tablet", tablet)
         .put("keyboard", keyboard).put("hideKeyboard", hideKeyboard).put("softKeyboard", softKeyboard)
         .put("displayDevice", displayDevice).put("audioOutput", audioOutput).put("audioInput", audioInput)
@@ -74,6 +75,7 @@ fun parseQemuGzvmConfigJson(text: String): QemuGzvmConfig {
         memMiB = json.optInt("memMiB", base.memMiB),
         width = if (version < 2) base.width else json.optInt("width", base.width),
         height = if (version < 2) base.height else json.optInt("height", base.height),
+        bootOrder=json.optJSONArray("bootOrder")?.let{array->List(array.length()){array.getString(it)}},
         cdromFirst = json.optBoolean("cdromFirst", false),
         cdrom = json.optBoolean("cdrom", base.cdrom),
         disk = json.optBoolean("disk", base.disk),
@@ -107,7 +109,21 @@ fun parseQemuGzvmConfigJson(text: String): QemuGzvmConfig {
         audioOutput = json.optBoolean("audioOutput", json.optBoolean("audio", base.audioOutput)),
         audioInput = json.optBoolean("audioInput", json.optBoolean("audio", base.audioInput)),
         serial = json.optBoolean("serial", base.serial),
-    )
+    ).also { c ->
+        c.bootOrder?.let { ids ->
+            require(ids.distinct().size==ids.size && ids.all{it in c.devices()}){"启动顺序含重复或失效设备"}
+        }
+    }
+}
+
+internal fun QemuGzvmConfig.devices()=buildMap<String,String>{
+    if(disk)diskPaths.filter(String::isNotBlank).forEachIndexed{i,path->put("dr$i",path)}
+    if(cdrom)isoPaths.filter(String::isNotBlank).forEachIndexed{i,path->put("cd$i",path)}
+}
+internal fun QemuGzvmConfig.priority():List<String>{
+    val media=devices()
+    return bootOrder ?: if(cdromFirst || "dr0" !in media)listOf("cd0","dr0").filter{it in media}
+        else listOf("dr0")
 }
 
 fun String.toQemuGzvmDisplayDevice(): String = when (this) {

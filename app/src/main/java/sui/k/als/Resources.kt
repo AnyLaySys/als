@@ -143,12 +143,13 @@ internal fun Networks(profiles:List<Pair<GzvmProfile,QemuGzvmConfig?>>,edit:(Str
 }
 
 @Composable
-internal fun catalog(iso:Boolean):List<String>{
+internal fun catalog(iso:Boolean,revision:Int=0):List<String>{
     val dir=if(iso)"$alsDir/iso" else images
-    val paths by produceState(emptyList<String>(),dir){
+    val paths by produceState(emptyList<String>(),dir,revision){
         value=withContext(Dispatchers.IO){runCatching{rootRead("find $dir -maxdepth 1 -type f -print0").split('\u0000').filter{it.isNotBlank() && !it.contains('\n')}.sorted()}.getOrDefault(emptyList())}
     }
-    return paths
+    val refs=remember(iso,revision){ALSApplication.instance.getSharedPreferences("media",0).getStringSet(if(iso)"iso" else "disk",emptySet()).orEmpty()}
+    return (paths+refs).distinct()
 }
 @Composable
 internal fun LibraryPick(iso:Boolean,choose:(String)->Unit){
@@ -164,7 +165,21 @@ internal fun DiskShelf(profiles:List<Pair<GzvmProfile,QemuGzvmConfig?>>,active:B
     var tab by rememberSaveable{mutableIntStateOf(0)}
     var selected by rememberSaveable{mutableStateOf("")}
     val iso=tab==1
-    val local=catalog(iso)
+    var revision by remember{mutableIntStateOf(0)}
+    val kind=if(iso)"iso" else "disk"
+    val local=catalog(iso,revision)
+    val scope=rememberCoroutineScope()
+    var feedback by remember(tab){mutableStateOf("")}
+    var pathInput by rememberSaveable(tab){mutableStateOf("")}
+    var adding by rememberSaveable(tab){mutableStateOf(false)}
+    val refs=remember(iso,revision){ALSApplication.instance.getSharedPreferences("media",0).getStringSet(kind,emptySet()).orEmpty()}
+    fun register(op:String,path:String){
+        scope.launch{
+            runCatching{withContext(Dispatchers.IO){tool("media",op,kind,path)}}.onSuccess{
+                revision++;adding=false;selected="";pathInput="";feedback=if(op=="add")"已加入资源库" else "已移除引用，原文件和虚拟机配置保持不变"
+            }.onFailure{feedback=it.message.orEmpty()}
+        }
+    }
     val owners=profiles.flatMap{(_,c)->if(c==null)emptyList() else (if(iso)c.isoPaths else c.diskPaths).filter{it.isNotBlank()}.map{it to c.name}}.groupBy({it.first},{it.second})
     val paths=(local+owners.keys).distinct()
     val sizes by produceState(emptyMap<String,Long>(),paths){
@@ -177,7 +192,10 @@ internal fun DiskShelf(profiles:List<Pair<GzvmProfile,QemuGzvmConfig?>>,active:B
             SelectionContainer{Caption(selected)}
             Caption("引用   ·   "+(owners[selected]?.joinToString() ?: "无"))
             Caption("实际占用   ·   "+(sizes[selected]?.let(::bytes) ?: "未采集"))
-            if(!active && !iso)Action("克隆或创建差分盘"){tools(selected)}
+            if(selected in refs)TextButton({register("remove",selected)}){Text("移除资源库引用")}
+            if(selected !in local)TextButton({register("add",selected)}){Text("加入资源库")}
+            if(feedback.isNotBlank())Caption(feedback)
+            if(!active && !iso)Action("转换或创建差分盘"){tools(selected)}
         }
         if(active){Caption("所有实例关机后可检查磁盘链");return}
         Caption("磁盘链   /   当前文件 → 底盘")
@@ -195,13 +213,20 @@ internal fun DiskShelf(profiles:List<Pair<GzvmProfile,QemuGzvmConfig?>>,active:B
         return
     }
     Head("磁盘","资源库与外部引用"){if(!active)Action("＋ 新建"){tools("")}}
-    Strip(listOf("虚拟磁盘","安装镜像"),tab){tab=it}
+    Strip(listOf("虚拟磁盘","ISO 介质"),tab){tab=it}
+    TextButton({adding=!adding}){Text(if(adding)"取消" else "＋ 引用已有文件")}
+    if(adding)Panel{
+        ALSTextField("外部路径",pathInput,path=true,trailing={ImagePicker(iso,pathInput){pathInput=it}}){pathInput=it}
+        Caption("保留原位置。移除引用不会删除文件。")
+        TextButton({register("add",pathInput)},enabled=pathInput.startsWith("/")){Text("加入资源库")}
+    }
+    if(feedback.isNotBlank())Caption(feedback)
     Caption(paths.size.toString()+" 个文件    /    实际占用 "+bytes(sizes.values.sum())+if(sizes.size<paths.size)"  ·  部分未采集" else "")
     if(paths.isEmpty())Blank(R.drawable.disc_vm,"暂无介质",if(iso)"将 ISO 放入 $alsDir/iso" else "创建磁盘后可在硬件设置中引用")
     paths.forEach{path->
         Panel{
             Entry(if(iso)R.drawable.disc_vm else R.drawable.storage,File(path).name,
-                (if(path in local)"资源库" else "外部引用")+"    ·    "+(sizes[path]?.let(::bytes) ?: "未采集")){selected=path}
+                (if(path in local && path !in refs)"资源库" else "外部引用")+"    ·    "+(sizes[path]?.let(::bytes) ?: "未采集")){selected=path}
             HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
             Caption(owners[path]?.joinToString("   /   ") ?: "未引用")
         }

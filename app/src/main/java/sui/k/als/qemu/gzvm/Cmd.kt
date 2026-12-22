@@ -44,7 +44,8 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
     efiVirtioRomPath.takeIf(String::isNotBlank)?.let { rom ->
         File(rom).parent?.let { args += listOf("-L", it) }
     }
-    val bootCd = (cdromFirst || !disk || diskPaths.none(String::isNotBlank)) && cdrom && isoPaths.any(String::isNotBlank)
+    val priority=priority()
+    fun boot(id:String)=priority.indexOf(id).let{if(it<0)"" else ",bootindex="+(it+1)}
     if (disk) {
         if (iothread) {
             args += listOf("-object", "iothread,id=io0")
@@ -64,7 +65,7 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
             )
             args += listOf(
                 "-device",
-                "virtio-blk-pci,drive=$id,num-queues=$queues${if (iothread) ",iothread=io0" else ""},disable-legacy=on,disable-modern=off${if (index == 0) ",bootindex=${if (bootCd) 2 else 1}" else ""}"
+                "virtio-blk-pci,drive=$id,num-queues=$queues${if (iothread) ",iothread=io0" else ""},disable-legacy=on,disable-modern=off${boot(id)}"
             )
         }
     }
@@ -80,7 +81,7 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
             )
             args += listOf(
                 "-device",
-                "virtio-blk-pci,drive=$id,num-queues=1${if (iothread) ",iothread=io1" else ""},disable-legacy=on,disable-modern=off${if (index == 0 && bootCd) ",bootindex=1" else ""}"
+                "virtio-blk-pci,drive=$id,num-queues=1${if (iothread) ",iothread=io1" else ""},disable-legacy=on,disable-modern=off${boot(id)}"
             )
         }
     }
