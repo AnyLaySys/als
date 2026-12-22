@@ -208,6 +208,14 @@ internal class DiskCli(private val rpc: (JSONObject) -> Any, private val progres
                 "backup" -> backup(args[1], path(2))
                 "restore" -> restore(path(1), path(2))
                 else -> when (args[1]) {
+                    "system" -> {
+                        val source=path(2)
+                        val head=chain(source).getJSONObject(0)
+                        require(head.getString("format")=="qcow2")
+                        val boot=File(tmp,"boot.raw")
+                        img("dd","-f","qcow2","-O","raw","bs=65536","count=64","if="+source.path,"of="+boot.path)
+                        boot.inputStream().buffered().use(::identifyBoot).ifEmpty { "unknown" }
+                    }
                     "graph" -> {
                         val nodes = JSONObject()
                         val errors = JSONObject()

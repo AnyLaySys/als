@@ -51,7 +51,7 @@ internal fun Head(title:String,note:String,action:@Composable ()->Unit={}){
     Row(Modifier.fillMaxWidth().padding(bottom=18.dp),verticalAlignment=Alignment.CenterVertically){
         Column(Modifier.weight(1f)){
             Text(title,style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
-            Text(note,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            if(note.isNotBlank())Text(note,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
         action()
     }
@@ -145,7 +145,7 @@ private fun Performance(names:Map<String,String?>,target:String,select:(String)-
     val activity=LocalContext.current as androidx.activity.ComponentActivity
     var pause by rememberSaveable{mutableStateOf(false)}
     var points by remember(launch,pid){mutableStateOf(listOf<Point>())}
-    var note by remember(launch,pid){mutableStateOf("正在采样")}
+    var note by remember(launch,pid){mutableStateOf("")}
     LaunchedEffect(launch,pid,pause,w?.state){
         if(pause || w!=null && (pid<=0 || w.state!=VMRunState.Running))return@LaunchedEffect
         withContext(Dispatchers.IO){
@@ -164,7 +164,7 @@ private fun Performance(names:Map<String,String?>,target:String,select:(String)-
                 points=(points+Point(cpu,r.memory,r.uptime,
                     old?.takeIf{it.sent>=0 && r.sent>=it.sent}?.let{rate(r.sent-it.sent)},
                     old?.takeIf{it.received>=0 && r.received>=it.received}?.let{rate(r.received-it.received)})).takeLast(40)
-                note=stamp(System.currentTimeMillis(),"HH:mm:ss")+"   ·   "+if(pid==0)"物理内存 "+bytes(r.limit) else "PID $pid"
+                note=stamp(System.currentTimeMillis(),"HH:mm:ss")+"   ·   "+if(pid==0)"物理内存 "+bytes(r.limit) else "进程号 $pid"
             }
             prev=r
             next+=1000
@@ -280,7 +280,7 @@ internal fun Reader(id:String,title:String,close:()->Unit){
                 }while(live && isActive)
             }
             val meta=remember(run,live){run?.metadata()}
-            ALSScaffold(title,if(id=="system")"全局日志" else if(live)"运行中" else meta?.optString("result").orEmpty().ifBlank{"启动记录"},close){p->
+            ALSScaffold(title,if(id=="system")"全局日志" else if(live)"运行中" else "启动记录",close){p->
                 LazyColumn(Modifier.padding(p),contentPadding=PaddingValues(18.dp)){
                     item{Head("日志文件",meta?.optLong("started")?.takeIf{it>0}?.let{stamp(it,"yyyy/MM/dd  HH:mm:ss")}.orEmpty()+"   ·   "+id.take(8))}
                     items(files){(f,size)->
@@ -288,7 +288,19 @@ internal fun Reader(id:String,title:String,close:()->Unit){
                     }
                     if(files.size>1)item{TextButton({file="*"}){Text("合并时间线")}}
                     if(files.isEmpty())item{Caption("暂无日志")}
-                    if(run!=null && !run.legacy && !run.system)item{TextButton({file="run.json"}){Text("启动详情与实际参数")}}
+                    if(run!=null && !run.legacy && !run.system)item{
+                        val info=meta ?: JSONObject()
+                        val status=when(info.optString("state")){
+                            "running"->if(live)"运行中" else "未记录退出"
+                            "starting"->"启动中"
+                            "failed"->"异常退出"
+                            "restart"->"重启"
+                            "stopped"->"已关机"
+                            else->"未知"
+                        }
+                        Caption("启动记录 · "+status+"    "+info.optInt("width")+" × "+info.optInt("height"))
+                        TextButton({file="run.json"}){Text("查看原始启动参数（诊断）")}
+                    }
                 }
             }
         }
@@ -377,11 +389,14 @@ private fun Feed(section:Int,names:Map<String,String?>,reload:Int,exec:(Array<St
 
     var error by remember{mutableStateOf("")}
     val activity=LocalContext.current as androidx.activity.ComponentActivity
-    val rows by produceState<List<JSONObject>?>(null,reload){
+    val busy=VMRuntime.workers.filter{it.busy}.mapNotNull{it.currentLaunch?.runId}.toSet()
+    val rows by produceState<List<JSONObject>?>(null,reload,busy){
         do{
             if(activity.lifecycle.currentState==androidx.lifecycle.Lifecycle.State.RESUMED){
                 val result=withContext(Dispatchers.IO){runCatching{
-                    JSONArray(tool(if(tasks)"tasks" else "logs","list")).rows()
+                    val data=if(tasks) JSONArray(tool("tasks","list"))
+                        else RunCli{error("无需远程调用")}.summaries(RunFiles.all(ALSApplication.instance.filesDir),busy)
+                    data.rows()
                         .sortedWith(compareByDescending<JSONObject>{it.optBoolean("pinned")}.thenByDescending{it.optLong(if(tasks)"updated" else "modifiedMs")})
                 }}
                 error=result.exceptionOrNull()?.message.orEmpty()
@@ -393,7 +408,7 @@ private fun Feed(section:Int,names:Map<String,String?>,reload:Int,exec:(Array<St
     }
     if(error.isNotEmpty()){Text(error);return}
     val list=rows
-    if(list==null){SlowProgress();return}
+    if(list==null)return
     var selected by rememberSaveable{mutableStateOf("")}
     var owner by rememberSaveable{mutableStateOf("")}
     fun title(r:JSONObject)=r.optString("name").ifBlank{names[r.optString("id")] ?: "历史虚拟机 · "+r.optString("id").take(7)}
@@ -442,7 +457,7 @@ private fun Feed(section:Int,names:Map<String,String?>,reload:Int,exec:(Array<St
                 var open by remember{mutableStateOf(false)}
                 Panel{
                     val op=cmd.optString(1)
-                    val name=if(cmd.optString(0)=="disk")mapOf("check" to "检查磁盘","convert" to "转换磁盘","grow" to "扩容","clone" to "克隆","branch" to "创建差分盘","create" to "创建磁盘","flatten" to "合并差分盘")[op] ?: op else label
+                    val name=if(cmd.optString(0)=="disk")mapOf("check" to "检查磁盘","convert" to "转换磁盘","grow" to "扩容","clone" to "克隆","branch" to "创建差分盘","create" to "创建磁盘","flatten" to "合并差分盘","extract" to "恢复快照","map" to "空间分布","info" to "磁盘信息")[op] ?: "磁盘操作" else label
                     val target=cmd.optString(2)
                     Entry(R.drawable.storage,"$name   ·   $status",stamp(r.optLong("updated"))+"    "+File(target).name){open=!open}
                     if(state=="succeeded"){
@@ -454,13 +469,17 @@ private fun Feed(section:Int,names:Map<String,String?>,reload:Int,exec:(Array<St
                             }.getOrDefault("检查完成")
                             raw.startsWith("/")->raw
                             cmd.optString(0)=="restore"->"已恢复 "+(names[raw] ?: raw)
-                            else->"点击查看原始输出"
+                            else->"操作已完成"
                         }
                         Caption(summary)
                     }
-                    if(state=="running")if(r.isNull("percent"))SlowProgress() else LinearProgressIndicator({r.optInt("percent")/100f},Modifier.fillMaxWidth())
+                    if(state=="running")if(r.isNull("percent"))Caption("正在处理") else LinearProgressIndicator({r.optInt("percent")/100f},Modifier.fillMaxWidth())
                     if(r.has("error"))Text(r.getString("error"),color=MaterialTheme.colorScheme.error)
-                    if(open)SelectionContainer{Text(cmd.join("  ")+"\n"+r.optString("result"),fontSize=13.sp)}
+                    if(open)SelectionContainer{Text(buildString{
+                        if(target.isNotBlank())appendLine("处理对象　"+(names[target] ?: target))
+                        cmd.optString(3).takeIf{it.startsWith("/")}?.let{appendLine("保存位置　$it")}
+                        append("提交时间　"+stamp(r.optLong("created",r.optLong("updated"))))
+                    },fontSize=13.sp)}
                 }
             }else{
                 val id=r.getString("run")
@@ -533,7 +552,7 @@ private fun Feed(section:Int,names:Map<String,String?>,reload:Int,exec:(Array<St
 internal fun Monitor(names:Map<String,String?>,target:String,select:(String)->Unit,section:Int,setSection:(Int)->Unit,reload:Int,refresh:()->Unit,exec:(Array<String>)->Unit){
     val count=VMRuntime.workers.count{it.busy}
     Column(Modifier.fillMaxSize().padding(horizontal=18.dp,vertical=16.dp)){
-        Head("监控","$count 台运行中   /   2 个实例槽"){
+        Head("监控",if(count==0)"" else "$count 台运行中"){
             if(section!=0)IconButton(refresh){Icon(painterResource(R.drawable.refresh_vm),"刷新")}
         }
         Strip(listOf("性能监控","日志","任务"),section,setSection)

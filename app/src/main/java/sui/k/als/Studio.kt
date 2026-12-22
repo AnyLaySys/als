@@ -58,21 +58,11 @@ internal fun Machine(name:String,status:String,c:QemuGzvmConfig?,files:List<Stri
     val os by produceState("",c){
         value=if(c==null)"" else withContext(Dispatchers.IO){runCatching{guestSystem(c)}.getOrDefault("")}
     }
-    val ubuntu=os=="Ubuntu"
-    val alpine=os=="Alpine"
+    val badge=systemBadges[os]
     Panel {
         Row(Modifier.fillMaxWidth().clickable(onClick=open).padding(top=9.dp),verticalAlignment=Alignment.CenterVertically){
-            val accent=when { ubuntu->Color(0xFFF66A35);alpine->Color(0xFF389DD9);else->scheme.primary }
-            if(ubuntu || alpine) Box(Modifier.size(44.dp).background(accent,RoundedCornerShape(13.dp)),contentAlignment=Alignment.Center){
-                Canvas(Modifier.size(32.dp)){
-                    val u=size.width/32
-                    if(ubuntu) for(i in 0..2) rotate(120f*i){
-                        drawCircle(Color.White,3*u,androidx.compose.ui.geometry.Offset(28*u,16*u))
-                        drawArc(Color.White,22f,76f,false,androidx.compose.ui.geometry.Offset(7*u,7*u),androidx.compose.ui.geometry.Size(18*u,18*u),style=androidx.compose.ui.graphics.drawscope.Stroke(3*u))
-                    } else drawPath(androidx.compose.ui.graphics.Path().apply{
-                        moveTo(u,23*u);lineTo(12*u,8*u);lineTo(17*u,15*u);lineTo(21*u,10*u);lineTo(31*u,23*u);lineTo(21*u,16*u);lineTo(17*u,21*u);lineTo(12*u,14*u);close()
-                    },Color.White)
-                }
+            if(badge!=null) Box(Modifier.size(44.dp).background(badge.second,RoundedCornerShape(13.dp)),contentAlignment=Alignment.Center){
+                Icon(painterResource(badge.first),os,Modifier.size(28.dp),tint=Color.White)
             } else if(os.isNotEmpty()) Box(Modifier.size(44.dp).background(scheme.primaryContainer,RoundedCornerShape(13.dp)),contentAlignment=Alignment.Center){
                 if(os=="Windows")Canvas(Modifier.size(24.dp)){
                     val cell=size.width/2
@@ -152,3 +142,28 @@ internal fun moduleSummary(status:String):String {
         fields["build"]?.takeIf{it.length>=8}?.let{append("构建版本    "+it.take(8))}
     }.trim()
 }
+
+// Simple Icons 13.21.0, CC0-1.0. See docs/guest-icons.md.
+private val systemBadges=mapOf(
+    "Ubuntu" to (R.drawable.os_ubuntu to Color(0xFFE95420)),
+    "Alpine" to (R.drawable.os_alpinelinux to Color(0xFF0D597F)),
+    "Debian" to (R.drawable.os_debian to Color(0xFFA81D33)),
+    "Fedora" to (R.drawable.os_fedora to Color(0xFF294172)),
+    "Arch" to (R.drawable.os_archlinux to Color(0xFF1793D1)),
+    "Manjaro" to (R.drawable.os_manjaro to Color(0xFF20775B)),
+    "CentOS" to (R.drawable.os_centos to Color(0xFF932279)),
+    "Rocky" to (R.drawable.os_rockylinux to Color(0xFF08795D)),
+    "AlmaLinux" to (R.drawable.os_almalinux to Color(0xFF196B88)),
+    "RedHat" to (R.drawable.os_redhat to Color(0xFFB80000)),
+    "openSUSE" to (R.drawable.os_opensuse to Color(0xFF387A24)),
+    "Kali" to (R.drawable.os_kalilinux to Color(0xFF3672A0)),
+    "Mint" to (R.drawable.os_linuxmint to Color(0xFF488735)),
+    "Gentoo" to (R.drawable.os_gentoo to Color(0xFF54487A)),
+    "FreeBSD" to (R.drawable.os_freebsd to Color(0xFFA01810)),
+    "OpenBSD" to (R.drawable.os_openbsd to Color(0xFF946900)),
+    "NetBSD" to (R.drawable.os_netbsd to Color(0xFF97491D)),
+    "Android" to (R.drawable.os_android to Color(0xFF188347)),
+    "NixOS" to (R.drawable.os_nixos to Color(0xFF486CAD)),
+    "Void" to (R.drawable.os_voidlinux to Color(0xFF465F39)),
+    "Artix" to (R.drawable.os_artixlinux to Color(0xFF297AA0))
+)

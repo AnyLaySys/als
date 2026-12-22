@@ -29,14 +29,14 @@ internal fun QemuGzvmConfig.options(i:Int)=diskOptions.getOrNull(i) ?: DiskOptio
 @Composable
 internal fun DiskSettings(path:String,opt:DiskOptions,change:(DiskOptions)->Unit){
     var expanded by remember(path){mutableStateOf(false)}
-    TextButton({expanded=!expanded}){Text(if(expanded)"收起高级设置" else "高级设置 · "+if(opt.scsi)"VirtIO SCSI" else "VirtIO Block")}
+    TextButton({expanded=!expanded}){Text(if(expanded)"收起高级设置" else "高级设置 · "+if(opt.scsi)"虚拟 SCSI 控制器" else "虚拟块设备")}
     if(!expanded)return
     ALSSwitchRow("VirtIO SCSI 控制器",checked=opt.scsi){change(opt.copy(scsi=it))}
     if(opt.scsi)Caption("客户机需要 virtio_scsi 驱动")
     if(path.gzvmReadOnlyDisk())Caption("格式仅支持只读") else ALSSwitchRow("只读",checked=opt.readOnly){change(opt.copy(readOnly=it))}
     ALSChoiceField("缓存",opt.cache,caches){change(opt.copy(cache=it))}
     ALSChoiceField("异步 I/O",opt.aio,asyncModes){change(opt.copy(aio=it))}
-    ALSChoiceField("Discard",opt.discard,discards){change(opt.copy(discard=it))}
+    ALSChoiceField("释放闲置空间",opt.discard,discards){change(opt.copy(discard=it))}
     ALSChoiceField("队列数 · 0 自动",opt.queues.toString(),listOf("0","1","2","4","8","16","32","64")){change(opt.copy(queues=it.toInt()))}
     ALSTextField("读写合计 MiB/s · 空白不限",if(opt.limitMiB==0)"" else opt.limitMiB.toString(),numeric=true){
         if(it.isBlank())change(opt.copy(limitMiB=0)) else it.toIntOrNull()?.takeIf{v->v>0}?.let{v->change(opt.copy(limitMiB=v))}

@@ -200,7 +200,57 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
         outAttrs.inputType = android.text.InputType.TYPE_CLASS_TEXT
         outAttrs.imeOptions = EditorInfo.IME_ACTION_NONE
-        return BaseInputConnection(this, false)
+        return object : BaseInputConnection(this@VMView, true) {
+            override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                editable?.clear()
+                return sendText(text?.toString().orEmpty())
+            }
+            override fun finishComposingText(): Boolean {
+                val word=editable?.toString().orEmpty()
+                editable?.clear()
+                return sendText(word)
+            }
+            override fun deleteSurroundingText(beforeLength:Int, afterLength:Int):Boolean {
+                if(!editable.isNullOrEmpty())return super.deleteSurroundingText(beforeLength,afterLength)
+                repeat(beforeLength.coerceIn(0,256)){tapKeyCode(KeyEvent.KEYCODE_DEL)}
+                repeat(afterLength.coerceIn(0,256)){tapKeyCode(KeyEvent.KEYCODE_FORWARD_DEL)}
+                return true
+            }
+            override fun performEditorAction(actionCode:Int):Boolean {
+                finishComposingText()
+                tapKeyCode(KeyEvent.KEYCODE_ENTER)
+                return true
+            }
+        }
+    }
+
+    private val pending=ArrayDeque<KeyEvent>()
+    private val typeNext=object:Runnable {
+        override fun run(){
+            if(!isAttachedToWindow || !hasWindowFocus() || worker!==VMRuntime.selected){pending.clear();return}
+            repeat(4){
+                val e=pending.removeFirstOrNull() ?: return
+                setKeyCode(e.keyCode,e.action==KeyEvent.ACTION_DOWN)
+            }
+            if(pending.isNotEmpty())postDelayed(this,12)
+        }
+    }
+
+    internal fun sendText(text:String):Boolean {
+        if(text.isEmpty())return true
+        fun reject(message:String):Boolean {
+            android.widget.Toast.makeText(context,message,android.widget.Toast.LENGTH_LONG).show()
+            return false
+        }
+        if(text.length>4096)return reject("请分段发送，每次最多 4096 个字符")
+        val chars=text.replace("\r\n","\n").replace('\r','\n')
+        val events=KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(chars.toCharArray())
+        if(events==null || events.any{linuxScanCode(it.keyCode)<=0})
+            return reject("图形键盘无法输入这些字符，请使用支持中文的串口终端")
+        val start=pending.isEmpty()
+        pending.addAll(events)
+        if(start)post(typeNext)
+        return true
     }
 
     internal fun handleHardwareKey(event: KeyEvent): Boolean {
@@ -263,6 +313,8 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     }
 
     internal fun releaseKeys() {
+        removeCallbacks(typeNext)
+        pending.clear()
         pressedKeys.forEach { worker.key(it, false) }
         pressedKeys.clear()
     }

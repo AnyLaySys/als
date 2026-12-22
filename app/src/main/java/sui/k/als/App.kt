@@ -146,7 +146,7 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
                                                 DropdownMenuItem({Text(label)},{close();f()})
                                             }
                                             if(running){
-                                                option("串口控制台"){VMRuntime.select(w);onConsole()}
+                                                if(c?.serial==true)option("串口终端"){VMRuntime.select(w);onConsole()}
                                                 option("性能"){monitorId=p.id;monitorSection=0;tab=3}
                                                 option("关机"){inspect("shutdown",p.id)}
                                                 option("重启"){inspect("restart",p.id)}
@@ -185,7 +185,7 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
                             val module by produceState("",reload,live){
                                 value=withContext(Dispatchers.IO){runCatching {tool("module","status")}.getOrElse {it.toString()} }
                             }
-                            Caption("虚拟化")
+
                             if(gz && module.isBlank()) SlowProgress() else if(gz) Driver(module,!active,{result=module},{k->
                                 confirm="切换加载策略可能需要重启手机，继续？" to {inspect("module",k)}
                             }){path->inspect("module","import",path)}
@@ -224,6 +224,7 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
 internal fun QemuGzvmConfig.media()=((if(disk) diskPaths else emptyList())+(if(cdrom) isoPaths else emptyList())).filter(String::isNotBlank)
 
 private fun describeResult(text:String):String? {
+    if(runCatching{UUID.fromString(text)}.isSuccess)return "已提交任务，进度可在监控中查看"
     if(text.startsWith("imported "))return "驱动已校验并导入，请在加载策略中选择已导入。"
     if(text=="module in use")return "驱动正在使用，请关闭虚拟机后重试"
     if(text=="unknown loaded module")return "无法确认已加载的驱动来源，未执行切换"
@@ -241,7 +242,7 @@ private fun describeResult(text:String):String? {
         return buildString {
             for(i in 0 until rows.length()){
                 val row=rows.getJSONObject(i)
-                appendLine(row.optString("mode").uppercase())
+                appendLine(networkName(row.optString("mode")))
                 val ports=row.getJSONArray("ports")
                 for(j in 0 until ports.length()){
                     val port=ports.getJSONObject(j)
@@ -259,7 +260,7 @@ private fun describeResult(text:String):String? {
     obj.optJSONArray("instances")?.let { list->
         return if(list.length()==0) "当前没有运行中的虚拟机" else (0 until list.length()).joinToString("\n") { i->
             val vm=list.getJSONObject(i)
-            "实例 "+(vm.optInt("slot")+1)+"    PID "+vm.optInt("pid")
+            "实例 "+(vm.optInt("slot")+1)+"    进程号 "+vm.optInt("pid")
         }
     }
     val state=when(obj.optString("state")){
@@ -271,7 +272,7 @@ private fun describeResult(text:String):String? {
     }
     return buildString {
         appendLine("实例 "+(obj.optInt("slot")+1)+"   ·   "+state)
-        if(obj.optInt("pid")>0) appendLine("PID   "+obj.optInt("pid"))
+        if(obj.optInt("pid")>0) appendLine("进程号   "+obj.optInt("pid"))
         if(obj.has("rssPages")){
             appendLine("常驻内存   "+obj.optLong("rssPages")*obj.optLong("pageBytes")/1048576+" MiB")
             appendLine("累计 CPU 时间   "+obj.optLong("cpuTicks")/obj.optLong("ticksPerSecond").coerceAtLeast(1)+" 秒")
@@ -280,7 +281,7 @@ private fun describeResult(text:String):String? {
             for(i in 0 until ports.length()){
                 val port=ports.getJSONObject(i)
                 appendLine()
-                appendLine(port.optString("tap")+"   ·   "+port.optString("mode").uppercase())
+                appendLine(port.optString("tap")+"   ·   "+networkName(port.optString("mode")))
                 appendLine("接收 "+port.optLong("rx_bytes")/1024+" KiB   发送 "+port.optLong("tx_bytes")/1024+" KiB")
             }
         }
@@ -289,6 +290,6 @@ private fun describeResult(text:String):String? {
 
 @Composable
 internal fun SlowProgress(modifier:Modifier=Modifier.fillMaxWidth()){
-    val visible by produceState(false){delay(350);value=true}
+    val visible by produceState(false){delay(1000);value=true}
     if(visible) LinearProgressIndicator(modifier)
 }

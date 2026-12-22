@@ -218,7 +218,7 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
                         NetworkFields(cfg,{cfg=it},ports){ports=it}
                     }
                 }
-                group("显示与输入",cfg.displayDevice+"   ·   "+if("-usb" in args)"USB" else "VirtIO"){
+                group("显示与输入",choiceTitle(cfg.displayDevice)+"   ·   "+if("-usb" in args)"USB" else "VirtIO"){
                     ALSChoiceField("显示设备",cfg.displayDevice,listOf("virtio-gpu-gl-pci","ramfb","off")){cfg=cfg.copy(displayDevice=it)}
                     if(cfg.displayDevice=="virtio-gpu-gl-pci") Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                         ALSTextField("宽度",width,Modifier.weight(1f),numeric=true){width=it}
@@ -237,12 +237,12 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
                 }
                 group("高级参数","内存、时钟、看门狗与设备属性"){
                     for((k,t) in listOf("-mem-prealloc" to "预分配内存","-nodefaults" to "不创建设备默认项","-numa" to "单 NUMA 节点")){
-                        ALSSwitchRow(t,k,k in args){set(k,if(!it) "" else if(k=="-numa") "node" else "1")}
+                        ALSSwitchRow(t,null,k in args){set(k,if(!it) "" else if(k=="-numa") "node" else "1")}
                     }
                     ALSChoiceField("看门狗 · 需客户机启用 SBSA 驱动",args["-watchdog-action"]?:"关闭",
                         listOf("关闭","reset","shutdown","poweroff","pause","debug","none")){set("-watchdog-action",if(it=="关闭")"" else it)}
                     for((k,t) in listOf("-name" to "QEMU 名称","-uuid" to "UUID","-rtc" to "实时时钟","-seed" to "随机种子","-msg" to "日志选项","-global" to "设备属性 · 每行一条")){
-                        ALSTextField("$t  $k",args[k].orEmpty(),singleLine=k!="-global"){set(k,it)}
+                        ALSTextField(t,args[k].orEmpty(),singleLine=k!="-global"){set(k,it)}
                     }
                 }
                 }

@@ -160,7 +160,7 @@ fun ALSChoiceField(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelSmall
             )
-            Text(value, style = MaterialTheme.typography.bodyLarge)
+            Text(choiceTitle(value), style = MaterialTheme.typography.bodyLarge)
         }
         Icon(
             painterResource(R.drawable.expand_more),
@@ -173,7 +173,7 @@ fun ALSChoiceField(
             Column {
                 options.forEachIndexed { index, option ->
                     Text(
-                        option,
+                        choiceTitle(option),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
@@ -219,4 +219,34 @@ fun ALSIconAction(
     IconButton(onClick = onClick) {
         Icon(painterResource(icon), description, Modifier.size(24.dp), tint = tint)
     }
+}
+
+internal fun choiceTitle(value:String)=when(value){
+    "auto"->"自动"
+    "threads"->"线程池"
+    "io_uring"->"内核异步队列（io_uring）"
+    "writeback"->"写回缓存"
+    "writethrough"->"写入即同步"
+    "none"->"禁用"
+    "directsync"->"直接同步写入"
+    "ignore"->"忽略回收请求"
+    "unmap"->"回收闲置空间"
+    "virtio-gpu-gl-pci"->"虚拟显卡 · 图形加速"
+    "ramfb"->"基础帧缓冲"
+    "off"->"关闭"
+    "reset"->"重启"
+    "shutdown"->"请求关机"
+    "poweroff"->"断电"
+    "pause"->"暂停"
+    "debug"->"记录调试信息"
+    "qcow2"->"可快照磁盘（QCOW2）"
+    "raw"->"原始磁盘（RAW）"
+    "qcow"->"旧版写时复制（QCOW）"
+    "vpc"->"微软虚拟磁盘（VHD）"
+    "vhdx"->"微软虚拟磁盘（VHDX）"
+    "vdi"->"VirtualBox 磁盘（VDI）"
+    "vmdk"->"VMware 磁盘（VMDK）"
+    "qed"->"可扩展磁盘（QED）"
+    "parallels"->"Parallels 磁盘"
+    else->value
 }

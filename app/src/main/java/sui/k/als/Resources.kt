@@ -54,7 +54,7 @@ internal fun NetworkFields(cfg:QemuGzvmConfig,change:(QemuGzvmConfig)->Unit,port
         Text("选择网络",fontSize=20.sp,fontWeight=FontWeight.Bold)
         Caption("每种连接方式可用一张网卡")
         choices.filter{(it.mode==picking || it.mode !in cfg.networks) && (picking!="nat" || ports.isBlank() || it.mode=="nat")}.forEach{net->
-            Entry(icon(net.mode),net.name,networkName(net.mode)+"    ·    MTU "+net.mtu){
+            Entry(icon(net.mode),net.name,networkName(net.mode)+"    ·    "+net.mtu+" 字节"){
                 val next=if(picking=="+")cfg.networks+net.mode else cfg.networks.map{if(it==picking)net.mode else it}
                 val map=cfg.links-picking
                 change(cfg.copy(networks=next,links=if(net.id in modes) map else map+(net.mode to net)))
@@ -98,11 +98,9 @@ internal fun Networks(profiles:List<Pair<GzvmProfile,QemuGzvmConfig?>>,edit:(Str
         var mode by rememberSaveable{mutableStateOf(net?.mode ?: "nat")}
         var mtu by rememberSaveable{mutableStateOf(net?.mtu?.toString() ?: "1500")}
         Panel{
-            Head(if(net==null)"新建网络" else "编辑网络",if(net==null)"保存后可在虚拟机配置中选择" else "下次启动时生效"){Action("返回"){selected=""}}
-            ALSTextField("名称",name){name=it}
-            if(net==null)modes.forEach{key->
-                Line(networkName(key),networkHint(key),{mode=key}){RadioButton(mode==key,{mode=key})}
-            }
+            Head(if(net==null)"新建网络" else "编辑网络",if(net==null)"" else "下次启动时生效"){Action("返回"){selected=""}}
+            if(net==null)Strip(listOf("共享上网","仅主机","隔离"),modes.indexOf(mode)){mode=modes[it]}
+            ALSTextField("网络名称",name){name=it}
             ALSTextField("最大传输单元（MTU）",mtu,numeric=true,supporting="1280–1500 字节，通常保留 1500"){mtu=it}
             Caption(when(mode){"nat"->"自动跟随手机上行，支持本机 TCP 转发";"host"->"仅连接手机，无默认网关";else->"无 DHCP，不连接宿主或外网"})
             val valid=name.isNotBlank() && all.none{it.id!=selected && it.name==name.trim()} && (mtu.toIntOrNull() ?: 0) in 1280..1500
@@ -116,7 +114,7 @@ internal fun Networks(profiles:List<Pair<GzvmProfile,QemuGzvmConfig?>>,edit:(Str
         }
         return
     }
-    if(expanded.isEmpty())Head("网络","可重复引用，每台虚拟机独立联网"){Action("＋ 新建"){selected="+"}}
+    if(expanded.isEmpty())Head("网络",""){Action("＋ 新建"){selected="+"}}
     else {
         BackHandler{expanded=""}
         Head("网络详情","连接与转发"){Action("返回"){expanded=""}}
@@ -129,17 +127,22 @@ internal fun Networks(profiles:List<Pair<GzvmProfile,QemuGzvmConfig?>>,edit:(Str
             conf?.network==true && k in conf.networks && conf.link(k).id==link.id
         }
         if(expanded.isEmpty()){
-            if(link==all.first()) Caption(if(link.id in modes)"默认连接" else "我的网络")
-            else if(link.id==modes.first())Caption("默认连接")
+            if(link==all.first()) Caption(if(link.id in modes)"内置网络" else "我的网络")
+            else if(link.id==modes.first())Caption("内置网络")
             Panel{
-                Entry(icon(k),link.name,networkHint(k)+"  ·  "+devices.size+" 台引用"){expanded=link.id}
+                val online=devices.count{it.first.id in runtime}
+                Entry(icon(k),link.name,if(link.id in modes)networkHint(k) else networkName(k)){expanded=link.id}
+                if(devices.isNotEmpty())Row(Modifier.fillMaxWidth().clickable{expanded=link.id}.padding(bottom=12.dp),verticalAlignment=Alignment.CenterVertically){
+                    Text(devices.joinToString("、"){it.second?.name.orEmpty()},Modifier.weight(1f),maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis,fontSize=13.sp)
+                    Text(if(online>0)"$online 台在线" else "全部离线",fontSize=13.sp,color=if(online>0)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         } else if(expanded==link.id) Panel{
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp),modifier=Modifier.padding(vertical=10.dp)){
                 Glyph(icon(k))
                 Column(Modifier.weight(1f)){
                     Text(link.name,fontWeight=FontWeight.Bold,fontSize=18.sp)
-                    Text((if(link.id in modes)"" else networkName(k)+"  ·  ")+"MTU "+link.mtu+"  ·  "+devices.size+" 台",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text((if(link.id in modes)"" else networkName(k)+"  ·  ")+"最大包长 "+link.mtu+" 字节"+"  ·  "+devices.size+" 台",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if(link.id !in modes)TextButton({selected=link.id}){Text("编辑")} else Text("内置",fontSize=12.sp)
             }
@@ -162,7 +165,7 @@ internal fun Networks(profiles:List<Pair<GzvmProfile,QemuGzvmConfig?>>,edit:(Str
                     }
                     Box(Modifier.weight(1f).padding(start=8.dp)){Line(conf.name,detail,{edit(p.id)}){Icon(painterResource(R.drawable.next_vm),null)}}
                 }
-                if(k=="nat" && conf.networks.first()==k)conf.tcpForwards.forEach{(h,g)->Caption("TCP   127.0.0.1:$h   →   .10:$g")}
+                if(k=="nat" && conf.networks.first()==k)conf.tcpForwards.forEach{(h,g)->Caption("端口转发   手机 $h   →   虚拟机 $g")}
             }
         }
     }
@@ -298,7 +301,7 @@ private fun Snapshots(path:String,head:JSONObject,refresh:()->Unit){
         busy=true
         scope.launch{
             message=withContext(Dispatchers.IO){runCatching{
-                if(op=="extract")"已提交恢复任务 · "+tool("tasks","submit","disk",op,path,key,"$images/recovered-${System.currentTimeMillis()}.qcow2")
+                if(op=="extract")tool("tasks","submit","disk",op,path,key,"$images/recovered-${System.currentTimeMillis()}.qcow2").let{"已提交恢复任务"}
                 else {tool("disk",op,path,key);"已完成"}
             }.getOrElse{it.message.orEmpty()}}
             busy=false

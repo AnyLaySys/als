@@ -87,6 +87,25 @@ internal fun BoxScope.Session(launch:VMLaunch,hidden:Boolean,toggle:()->Unit,con
     var page by remember{mutableIntStateOf(0)}
     var tucked by rememberSaveable{mutableStateOf(false)}
     BackHandler(expanded){expanded=false;request=""}
+    var paste by remember{mutableStateOf<String?>(null)}
+    val serial=JSONObject(launch.configuration).optBoolean("serial",true)
+    val terminal=VMRuntime.selected.console?.session?.emulator
+    paste?.let{preview->
+        AlertDialog({paste=null},title={Text("发送到当前虚拟机")},text={
+            OutlinedTextField(preview,{paste=it},maxLines=7,label={Text("文本 · 换行会按回车")})
+        },confirmButton={
+        if(serial && terminal!=null)TextButton({
+            terminal.paste(preview)
+            paste=null
+            expanded=false
+            console()
+        },enabled=preview.isNotEmpty()){Text("发到串口")}
+        TextButton({
+            paste=null
+            expanded=false
+            view.screen.postDelayed({view.screen.requestFocus();view.screen.sendText(preview)},180)
+        },enabled=preview.isNotEmpty()){Text("模拟键入")}},dismissButton={TextButton({paste=null}){Text("取消")}})
+    }
     if(log)Reader(VMRuntime.selected.currentLaunch?.runId ?: launch.runId,name){log=false}
     if(!expanded){
         if(tucked){
@@ -130,10 +149,23 @@ internal fun BoxScope.Session(launch:VMLaunch,hidden:Boolean,toggle:()->Unit,con
                     Action("后台运行"){activity.finish()}
                 }
                 Row{
-                    if(JSONObject(launch.configuration).optBoolean("serial"))TextButton({expanded=false;console()}){Text("串口")}
+                    TextButton({expanded=false;activity.startActivity(android.content.Intent(activity,MainActivity::class.java).putExtra("destination",Destination.Sessions.name))}){Text("本机终端")}
+                    if(serial)TextButton({expanded=false;console()}){Text("串口终端")}
+                }
+                Row{
+                    TextButton({
+                        paste=activity.getSystemService(android.content.ClipboardManager::class.java)
+                            .primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+                    }){Text("粘贴文本")}
                     TextButton({log=true}){Text("日志")}
                     TextButton({expanded=false;if(view.screen.holder.surface.isValid)view.screen.saveFrame(scope)}){Text("截图")}
                 }
+                if(serial && terminal!=null)TextButton({
+                    val output=terminal.screen.transcriptText.takeLast(32768)
+                    if(output.isNotBlank())activity.getSystemService(android.content.ClipboardManager::class.java)
+                        .setPrimaryClip(android.content.ClipData.newPlainText("串口输出",output))
+                    else Toast.makeText(activity,"暂无串口输出",Toast.LENGTH_SHORT).show()
+                }){Text("复制最近串口输出")}
                 VMRuntime.workers.filter{it.busy && it!=VMRuntime.selected}.forEach{w->
                     val other=w.currentLaunch ?: return@forEach
                     Entry(R.drawable.machines,JSONObject(other.configuration).optString("name"),"切换至实例 "+(w.slot+1)){

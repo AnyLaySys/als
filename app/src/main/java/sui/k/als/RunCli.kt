@@ -84,17 +84,7 @@ internal class RunCli(private val rpc: (JSONObject) -> Any) {
                 log.note.delete()
             } else check(log.base.deleteRecursively())
         }
-        if (args[1] == "list") return JSONArray().apply {
-            for (log in logs) {
-                val id = log.owner
-                if (args.size > 2 && args[2] != id) continue
-                val meta=log.metadata()
-                put(JSONObject().put("note",log.note.takeIf{it.isFile}?.readText()).put("name",meta.optString("name")).put("state",if(log.run !in busy && meta.optString("state")=="running")"interrupted" else meta.optString("state"))
-                    .put("files",JSONArray(log.channels().map { it.name })).put("id", id).put("run", log.run)
-                    .put("active", log.run in busy).put("bytes", log.bytes())
-                    .put("pinned", log.pin.exists()).put("modifiedMs", log.started))
-            }
-        }
+        if (args[1] == "list") return summaries(logs,busy,args.getOrNull(2))
         if(args[1]=="before"){
             val day=java.time.LocalDate.parse(args[2]).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
             val targets=logs.filter{it.started<day && it.run !in busy && !it.pin.exists() && (args.size==3 || it.owner==args[3])}
@@ -163,4 +153,15 @@ internal class RunCli(private val rpc: (JSONObject) -> Any) {
     private val events = listOf("process started", "Preflight started", "Preflight passed",
         "QEMU initialized", "QEMU restarting", "QEMU returned 0", "QEMU process exited unexpectedly",
         "QEMU launch failed", "Stopped", "Restarting")
+    fun summaries(logs:List<RunFiles>,busy:Set<String>,owner:String?=null)= JSONArray().apply {
+            for (log in logs) {
+                val id = log.owner
+                if (owner!=null && owner!=id) continue
+                val meta=log.metadata()
+                put(JSONObject().put("note",log.note.takeIf{it.isFile}?.readText()).put("name",meta.optString("name")).put("state",if(log.run !in busy && meta.optString("state")=="running")"interrupted" else meta.optString("state"))
+                    .put("files",JSONArray(log.channels().map { it.name })).put("id", id).put("run", log.run)
+                    .put("active", log.run in busy).put("bytes", log.bytes())
+                    .put("pinned", log.pin.exists()).put("modifiedMs", log.started))
+            }
+        }
 }

@@ -103,7 +103,7 @@ internal fun DiskTools(initial:String="",back: () -> Unit) {
 }
 
 internal fun diskSummary(node:org.json.JSONObject)=buildString{
-    appendLine("文件格式　"+node.getString("format").uppercase())
+    appendLine("文件格式　"+choiceTitle(node.getString("format")))
     appendLine("虚拟容量　"+sui.k.als.bytes(node.getLong("virtual-size")))
     if(node.has("actual-size"))appendLine("实际占用　"+sui.k.als.bytes(node.getLong("actual-size")))
     if(node.has("cluster-size"))appendLine("分配单元　"+sui.k.als.bytes(node.getLong("cluster-size")))

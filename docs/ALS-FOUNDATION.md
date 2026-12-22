@@ -240,3 +240,9 @@ PLC110，原厂 gzvm f2631913，qemu-gzvm cb48f51a3，Actions 50873169102 的 no
 - 20 项同开，Alpine 直启使用对应新 DTB，登录可见 console=tty0 与 nproc 2，reboot 因 -no-reboot 正常停机。证据 als42-proof.tar、als42-alpine.png、als42-ubuntu.png、als42-reboot.png、als42-a-back.png、als42-direct.png。
 - 仅删除本轮两台测试机和对应 15 份运行日志，batch39 已删除。日常 config 摘要 09a9ae02…、Ubuntu 原盘 inode、分配块数、长度和 mtime 未变。保留非本轮脚本创建的「新建虚拟机 4」。原厂模块 refs=0，ip_forward=0。
 - 结论限于上述硬件、值与组合。未穷举所有属性、取值和排列，未做长期 RTC 漂移和持续网络浸泡测试。-k 和 -no-user-config 不作为 AGL 的可操作功能。用户暂缓的 Gunyah、真实音频、实体 USB 键盘、超大盘整盘备份、长时功耗和断电续传未计入此次通过项。
+
+## 内置模块核对 · PLC110 · 版本 63
+
+- 模块补丁维护在 qemu-gzvm 的 scripts/gzvm-module，ALS 打包 app/src/main/assets/gzvm.ko。对应改动包括 1fc1091a1、59b6b2793、0f4ec84e5。APK 资源 SHA-256 为 7a20b3ceff3df596a347ea0f593353861b8172ebf34978483f57c3f19ec40f51。手机 sysfs 中的 GNU Build ID 和资源均为 d85e3454fc493b663dbbbf7ae4e9bc33477251cc。保留的两份早期 CI 产物标识不同，不能用它们证明当前文件逐字节可复现。
+- llvm-objdump 对照库存构建，内置模块有 gzvm_release_ioeventfds 调用，IRQFD 增加 eventfd_ctx_do_read 路径。idle-irq.patch 调整注入成功后的唤醒及私有计时器唤醒，lifecycle.patch 调整匹配冲突与回收。
+- 在未启动客户机时运行 test-ioeventfd.c，八轮均通过。同地址不同队列数据可注册，重复值和通配冲突返回 EEXIST，重复撤销返回 ENOENT，零长度内存槽返回 EOPNOTSUPP，关闭后引用数为零。该测试不证明实际中断投递、EOI 时序或功耗。
