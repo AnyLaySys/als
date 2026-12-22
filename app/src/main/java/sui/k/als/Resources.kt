@@ -152,15 +152,6 @@ internal fun catalog(iso:Boolean,revision:Int=0):List<String>{
     return (paths+refs).distinct()
 }
 @Composable
-internal fun LibraryPick(iso:Boolean,choose:(String)->Unit){
-    var open by rememberSaveable{mutableStateOf(false)}
-    val options=catalog(iso)
-    if(options.isNotEmpty()){
-        TextButton({open=!open}){Text(if(open)"收起资源库" else "从资源库选择  ·  "+options.size)}
-        if(open)options.forEach{path->Entry(R.drawable.disc_vm,File(path).name,File(path).parent.orEmpty()){choose(path);open=false}}
-    }
-}
-@Composable
 internal fun DiskShelf(profiles:List<Pair<GzvmProfile,QemuGzvmConfig?>>,active:Boolean,tools:(String)->Unit){
     var tab by rememberSaveable{mutableIntStateOf(0)}
     var selected by rememberSaveable{mutableStateOf("")}

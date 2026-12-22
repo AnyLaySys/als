@@ -47,7 +47,7 @@ internal fun DiskTools(initial:String="",back: () -> Unit) {
                 Panel {
                 if (mode != 0) {
                     ALSPathField(stringResource(R.string.disk_source), source) { source = it }
-                    ImagePicker(path = source) { source = it }
+                    ImagePicker(iso=false,path = source) { source = it }
                 }
                 if (mode != 1) {
                     ALSTextField(stringResource(R.string.disk_target), name) { name = it }

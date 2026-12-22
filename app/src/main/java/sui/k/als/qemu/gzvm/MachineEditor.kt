@@ -168,7 +168,6 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
                             files.forEachIndexed { i,v->
                                 val pos=cfg.priority().indexOf(cfg.devices().entries.find{it.value==v}?.key.orEmpty())
                                 Caption(if(pos<0)"仅挂载" else "启动顺序  ${pos+1}")
-                                LibraryPick(cd){s->replace(files.toMutableList().apply{set(i,s)})}
                                 Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
                                     Box(Modifier.weight(1f)){path(t+" "+(i+1),v,cd){s->replace(files.toMutableList().apply{set(i,s)})}}
                                 }

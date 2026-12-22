@@ -10,6 +10,11 @@ import androidx.compose.ui.res.*
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 import sui.k.als.R
+import sui.k.als.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.runtime.saveable.rememberSaveable
 import java.io.File
 
 internal const val images = "$alsDir/images"
@@ -33,55 +38,123 @@ internal suspend fun detect() {
 }
 
 @Composable
-internal fun ImagePicker(iso: Boolean? = null, path: String = "", json: Boolean = false, module:Boolean=false, select: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    TextButton(onClick = { open = true }) { Text(stringResource(if (json) R.string.import_vm else R.string.browse)) }
-    if (!open) return
-    var dir by remember { mutableStateOf(File(path).parent?.takeIf { it.startsWith("/") } ?: if (json) alsDir else if (iso == true) "$alsDir/iso" else images) }
-    val entries by produceState<List<String>?>(null, dir) {
-        value = null
-        val d = quote(dir)
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                rootRead("cd $d || exit 1; find . -mindepth 1 -maxdepth 1 -type d -print0; printf '\\0'; find . -maxdepth 1 -type f -print0")
-                    .split('\u0000').let { names ->
-                        val folders = names.takeWhile { it.isNotEmpty() }.sorted().map { it.drop(2) + "/" }
-                        folders + names.drop(folders.size + 1).filter { it.isNotBlank() && when {
-                            json -> it.endsWith(".json", true)
-                            module -> it.endsWith(".ko",true)
-                            iso == false -> it.substringAfterLast('.').lowercase() in setOf("raw","img","qcow","qcow2","vdi","vmdk","vhd","vhdx","vpc","qed","dmg","bochs","cloop","parallels")
-                            iso == true -> it.endsWith(".iso", true)
-                            else -> true
-                        } }.sorted().map { it.drop(2) }
-                    }
-            }.getOrDefault(emptyList())
+internal fun ImagePicker(iso:Boolean?=null,path:String="",json:Boolean=false,module:Boolean=false,select:(String)->Unit){
+    var open by rememberSaveable { mutableStateOf(false) }
+    TextButton({open=true}){Text(if(json)stringResource(R.string.import_vm) else "选择")}
+    if(!open)return
+    val media=iso!=null
+    val title=when{
+        json->"导入配置"
+        module->"选择内核模块"
+        iso==true->"选择 ISO"
+        iso==false->"选择虚拟硬盘"
+        else->"选择文件"
+    }
+    val scope=rememberCoroutineScope()
+    var tab by rememberSaveable{mutableIntStateOf(if(media)0 else 1)}
+    var dir by rememberSaveable{mutableStateOf(File(path).parent?.takeIf{it.startsWith("/")} ?: when(iso){
+        true->"$alsDir/iso"
+        false->images
+        null->alsDir
+    })}
+    var input by rememberSaveable{mutableStateOf(path)}
+    var error by remember{mutableStateOf("")}
+    var checking by remember{mutableStateOf(false)}
+    fun allowed(name:String)=when{
+        json->name.endsWith(".json",true)
+        module->name.endsWith(".ko",true)
+        iso==true->name.endsWith(".iso",true)
+        iso==false->name.substringAfterLast('.').lowercase() in diskSuffixes
+        else->true
+    }
+    fun choose(file:String){
+        if(checking)return
+        error=when{
+            !file.startsWith("/") || '\n' in file || '\u0000' in file->"请输入绝对文件路径"
+            !allowed(file)->"文件类型不符，请检查扩展名"
+            else->""
+        }
+        if(error.isNotEmpty())return
+        checking=true
+        scope.launch{
+            val f=quote(file)
+            val valid=withContext(Dispatchers.IO){runCatching{rootRead("test -f $f && test -r $f")}.isSuccess}
+            checking=false
+            if(valid){open=false;select(file)}else error="文件不存在或不可读"
         }
     }
-    fun up() { dir = File(dir).parent ?: "/" }
-    AlertDialog(onDismissRequest = { open = false },
-        title = { Text(stringResource(if (json) R.string.disk_import else R.string.browse)) },
-        text = {
-            Column {
-                Row {
-                    TextButton({ dir = alsDir }) { Text("ALS") }
-                    TextButton({ dir = "/storage/emulated/0" }) { Text(stringResource(R.string.phone_dir)) }
-                    TextButton({ dir = "/data" }) { Text("/data") }
+    Dialog({open=false},properties=DialogProperties(usePlatformDefaultWidth=false)){
+        Surface(Modifier.padding(12.dp).widthIn(max=540.dp).fillMaxWidth().fillMaxHeight(.86f),
+            shape=androidx.compose.foundation.shape.RoundedCornerShape(24.dp)){
+            Column(Modifier.imePadding().padding(16.dp)){
+                Row(verticalAlignment=Alignment.CenterVertically){
+                    Text(title,Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
+                    TextButton({open=false}){Text("取消")}
                 }
-                Text(dir, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                if (dir != "/") TextButton({ up() }) { Text("↑  " + stringResource(R.string.parent_dir)) }
-                if (entries == null) LinearProgressIndicator()
-                else if (entries.isNullOrEmpty()) Text(stringResource(R.string.library_empty))
-                key(dir) {
-                    LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                        items(entries.orEmpty()) { name ->
-                            val folder = name.endsWith("/")
-                            Text(name, Modifier.fillMaxWidth().clickable {
-                                val next = File(dir, name).path
-                                if (folder) dir = next else { open = false; select(next) }
-                            }.padding(vertical = 14.dp), color = if (folder) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
+                val offset=if(media)0 else 1
+                Strip(listOf("资源库","浏览","路径").drop(offset),tab-offset){tab=it+offset;error=""}
+                if(checking) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if(error.isNotEmpty())Text(error,color=MaterialTheme.colorScheme.error)
+                when(tab){
+                    0->{
+                        val files=catalog(iso==true).filter(::allowed)
+                        Caption("原地引用  ·  不复制文件")
+                        if(files.isEmpty())Text("没有匹配的介质，可切换到浏览或路径")
+                        LazyColumn{
+                            items(files){file->
+                                Entry(R.drawable.disc_vm,File(file).name,File(file).parent.orEmpty()){choose(file)}
+                            }
                         }
+                    }
+                    1->{
+                        fun visit(next:String){dir=next;error=""}
+                        Row(Modifier.horizontalScroll(rememberScrollState())){
+                            TextButton({visit(alsDir)}){Text("ALS")}
+                            TextButton({visit("/storage/emulated/0")}){Text("手机存储")}
+                            TextButton({visit("/data")}){Text("/data")}
+                        }
+                        Text(dir,style=MaterialTheme.typography.labelMedium,color=MaterialTheme.colorScheme.primary)
+                        if(dir!="/")TextButton({visit(File(dir).parent ?: "/")}){Text("↑  上一级")}
+                        key(dir){
+                            val listing by produceState<Result<List<String>>?>(null){
+                                val d=quote(dir)
+                                value=withContext(Dispatchers.IO){
+                                    runCatching{
+                                        val parts=rootRead("cd $d || exit 1; find . -mindepth 1 -maxdepth 1 -type d -print0 && printf '\\0' && find . -maxdepth 1 -type f -print0")
+                                            .split('\u0000')
+                                        val folders=parts.takeWhile{it.isNotEmpty()}.sorted().map{it.drop(2)+"/"}
+                                        folders+parts.drop(folders.size+1).filter{it.isNotEmpty() && allowed(it)}.sorted().map{it.drop(2)}
+                                    }
+                                }
+                            }
+                            val entries=listing?.getOrNull()
+                            when{
+                                listing==null->LinearProgressIndicator()
+                                entries==null->Text("目录不可访问")
+                                entries.isEmpty()->Caption("没有匹配的文件")
+                                else->LazyColumn{
+                                    items(entries){name->
+                                        val folder=name.endsWith("/")
+                                        Row(Modifier.fillMaxWidth().clickable{
+                                            val next=File(dir,name).path
+                                            if(folder)visit(next)else choose(next)
+                                        }.padding(vertical=14.dp),verticalAlignment=Alignment.CenterVertically){
+                                            Text(name.removeSuffix("/"),Modifier.weight(1f),color=if(folder)MaterialTheme.colorScheme.primary else LocalContentColor.current)
+                                            if(folder)Text("›")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    else->Column(Modifier.verticalScroll(rememberScrollState())){
+                        ALSTextField("绝对路径",input,path=true,singleLine=false){input=it;error=""}
+                        Caption("支持 /data 下的文件，使用 Root 检查可读性")
+                        Action("使用此文件"){choose(input)}
                     }
                 }
             }
-        }, confirmButton = { TextButton({ open = false }) { Text(stringResource(android.R.string.cancel)) } })
+        }
+    }
 }
+private val diskSuffixes=setOf("raw","img","qcow","qcow2","vdi","vmdk","vhd","vhdx","vpc","qed","dmg","bochs","cloop","parallels")
