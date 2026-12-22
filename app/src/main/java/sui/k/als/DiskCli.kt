@@ -45,14 +45,14 @@ internal class DiskCli(private val rpc: (JSONObject) -> Any, private val progres
     private fun img(vararg args: String) = command("$bundle/qemu-img", *args)
     private fun checksum(file: File) = command("/system/bin/sha256sum", file.path).substringBefore(' ')
 
-    private fun readLock(file: File) {
+    private fun readLock(file: File, shared: Boolean = true) {
         val st = Os.stat(file.path)
         val key = "${st.st_dev}-${st.st_ino}"
         locks.getOrPut(key) {
             val dir = File("/data/user/0/sui.k.als/no_backup/media-locks")
             dir.mkdirs()
             val channel = RandomAccessFile(File(dir, key), "rw").channel
-            checkNotNull(channel.tryLock(0L, Long.MAX_VALUE, true)) { "Disk in use: $file" }
+            checkNotNull(channel.tryLock(0L, Long.MAX_VALUE, shared)) { "Disk in use: $file" }
         }
     }
 
@@ -212,6 +212,25 @@ internal class DiskCli(private val rpc: (JSONObject) -> Any, private val progres
                             }
                         }
                         JSONObject().put("nodes", nodes).put("errors", errors).toString()
+                    }
+                    "snapshot", "drop-snapshot", "extract" -> {
+                        val file = path(2)
+                        val name = args[3]
+                        require(name.matches(Regex("[\\p{L}0-9._-]{1,64}"))) { "快照名仅支持文字、数字、点、横线和下划线" }
+                        readLock(file, false)
+                        val head = chain(file).getJSONObject(0)
+                        require(head.getString("format") == "qcow2")
+                        val snapshots = head.optJSONArray("snapshots") ?: JSONArray()
+                        val exists = (0 until snapshots.length()).any { snapshots.getJSONObject(it).optString("name") == name }
+                        if (args[1] == "snapshot") {
+                            require(!exists) { "已有同名快照" }
+                            img("snapshot", "-c", name, file.path)
+                        } else {
+                            require(exists) { "快照不存在" }
+                            if (args[1] == "extract") output(path(4), "qcow2") {
+                                img("convert", "-l", "snapshot.name=$name", "-O", "qcow2", file.path, it.path)
+                            } else img("snapshot", "-d", name, file.path)
+                        }
                     }
                     "info" -> chain(path(2)).toString()
                     "check", "map" -> {

@@ -198,11 +198,15 @@ internal fun DiskShelf(profiles:List<Pair<GzvmProfile,QemuGzvmConfig?>>,active:B
             if(!active && !iso)Action("转换或创建差分盘"){tools(selected)}
         }
         if(active){Caption("所有实例关机后可检查磁盘链");return}
-        Caption("磁盘链   /   当前文件 → 底盘")
-        val chain by produceState("",selected){
+        var page by remember(selected){mutableIntStateOf(0)}
+        var version by remember(selected){mutableIntStateOf(0)}
+        if(!iso)Strip(listOf("详情","快照","依赖树"),page){page=it}
+        if(page==2){DependencyTree(selected,paths,owners){selected=it};return}
+        val chain by produceState("",selected,version){
             value=withContext(Dispatchers.IO){runCatching{tool("disk","info",selected)}.getOrElse{it.toString()}}
         }
         if(chain.isEmpty())LinearProgressIndicator(Modifier.fillMaxWidth())
+        else if(page==1 && chain.startsWith("["))Snapshots(selected,JSONArray(chain).getJSONObject(0)){version++;revision++}
         else if(chain.startsWith("["))JSONArray(chain).rows().forEachIndexed{i,node->
             Panel{
                 Caption(if(i==0)"当前文件" else "↳  上级 $i")
@@ -231,4 +235,76 @@ internal fun DiskShelf(profiles:List<Pair<GzvmProfile,QemuGzvmConfig?>>,active:B
             Caption(owners[path]?.joinToString("   /   ") ?: "未引用")
         }
     }
+}
+
+@Composable
+private fun DependencyTree(selected:String,paths:List<String>,owners:Map<String,List<String>>,open:(String)->Unit){
+    val graph by produceState("",paths,selected){
+        value=withContext(Dispatchers.IO){runCatching{tool("disk","graph",*(paths+selected).distinct().toTypedArray())}.getOrElse{it.toString()}}
+    }
+    Caption("资源库与已挂载路径   ·   从底盘到差分盘")
+    if(graph.isEmpty()){LinearProgressIndicator();return}
+    if(!graph.startsWith("{")){Text(graph);return}
+    val data=JSONObject(graph)
+    val all=data.getJSONObject("nodes")
+    val nodes=all.keys().asSequence().map{all.getJSONObject(it)}.associateBy{it.getString("path")}
+    val ordered=mutableListOf<Pair<String,Int>>()
+    fun visit(path:String,depth:Int){
+        ordered.add(path to depth)
+        val children=nodes.getValue(path).getJSONArray("children")
+        for(i in 0 until children.length())visit(children.getString(i),depth+1)
+    }
+    nodes.filterValues{!it.has("parent")}.keys.forEach{visit(it,0)}
+    ordered.forEach{(path,depth)->
+        Box(Modifier.padding(start=(depth.coerceAtMost(5)*12).dp)){
+            Panel{
+                Line((if(depth>0)"↳ " else "")+File(path).name, nodes.getValue(path).getString("format")+" · "+(owners[path]?.joinToString() ?: "未直接引用"),{open(path)})
+                Caption((if(path==selected)"当前   " else "")+path)
+            }
+        }
+    }
+    val errors=data.getJSONObject("errors")
+    errors.keys().forEach{Caption(it+" · "+errors.getString(it))}
+}
+
+@Composable
+private fun Snapshots(path:String,head:JSONObject,refresh:()->Unit){
+    if(head.getString("format")!="qcow2"){Caption("内部快照需要 QCOW2，可先转换或创建差分盘");return}
+    var name by remember{mutableStateOf("")}
+    var remove by remember{mutableStateOf("")}
+    var message by remember{mutableStateOf("")}
+    var busy by remember{mutableStateOf(false)}
+    val scope=rememberCoroutineScope()
+    fun runOp(op:String,key:String){
+        busy=true
+        scope.launch{
+            message=withContext(Dispatchers.IO){runCatching{
+                if(op=="extract")"已提交恢复任务 · "+tool("tasks","submit","disk",op,path,key,"$images/recovered-${System.currentTimeMillis()}.qcow2")
+                else {tool("disk",op,path,key);"已完成"}
+            }.getOrElse{it.message.orEmpty()}}
+            busy=false
+            refresh()
+        }
+    }
+    Panel{
+        Caption("关机磁盘快照   ·   不保存内存和 CPU 状态")
+        ALSTextField("快照名称",name){name=it}
+        TextButton({runOp("snapshot",name)},enabled=!busy&&name.isNotBlank()){Text("创建快照")}
+        if(busy)LinearProgressIndicator()
+        if(message.isNotEmpty())Caption(message)
+    }
+    val entries=head.optJSONArray("snapshots")?.rows().orEmpty()
+    if(entries.isEmpty())Caption("尚无快照")
+    entries.reversed().forEach{entry->
+        val key=entry.getString("name")
+        Panel{
+            Text(key,fontWeight=FontWeight.Bold)
+            Caption(java.util.Date(entry.optLong("date-sec")*1000).toString())
+            Row{
+                TextButton({runOp("extract",key)},enabled=!busy){Text("恢复到新盘")}
+                TextButton({remove=key},enabled=!busy){Text("删除")}
+            }
+        }
+    }
+    if(remove.isNotEmpty())AlertDialog({remove=""},title={Text("删除快照 $remove？")},text={Text("无法撤销。当前磁盘内容保持不变。")},confirmButton={TextButton({runOp("drop-snapshot",remove);remove=""}){Text("删除")}},dismissButton={TextButton({remove=""}){Text("取消")}})
 }
