@@ -83,6 +83,17 @@ internal class DiskCli(private val rpc: (JSONObject) -> Any, private val progres
         img("compare", source.path, dest.path)
     }
 
+    private fun dependencies(cfg: JSONObject): Map<String,String> = buildMap {
+        for (key in listOf("uefiPath","efiVirtioRomPath")) {
+            cfg.optString(key).takeIf { it.isNotBlank() }?.let { put(key,it) }
+        }
+        val args = cfg.getJSONArray("extraArgs")
+        for (i in 0 until args.length()) {
+            val key = args.getString(i)
+            if (key in listOf("-kernel","-initrd","-dtb")) put(key,args.getString(i+1))
+        }
+    }
+
     private fun backup(id: String, dir: File): String {
         fun query(op: String) = rpc(JSONObject().put("op", op).put("id", id)) as JSONObject
         check(query("status").getString("state") in listOf("Stopped", "Idle", "Failed")) { "VM active" }
@@ -109,7 +120,14 @@ internal class DiskCli(private val rpc: (JSONObject) -> Any, private val progres
                     media.put(record.put("sha256", checksum(destination)))
                 }
             }
-            val manifest = JSONObject().put("version", 1).put("config", cfg).put("media", media)
+            val files = JSONObject()
+            for ((key,path) in dependencies(cfg)) {
+                val source = File(path)
+                readLock(source)
+                val copy = source.copyTo(File(dir,"asset-$key"))
+                files.put(key,checksum(copy))
+            }
+            val manifest = JSONObject().put("version", 2).put("assets",files).put("config", cfg).put("media", media)
                 .put("firmware", cfg.getString("uefiPath")).put("rom", cfg.getString("efiVirtioRomPath"))
             File(dir, "manifest.json").writeText(manifest.toString(2))
         } catch (e: Exception) {
@@ -121,7 +139,7 @@ internal class DiskCli(private val rpc: (JSONObject) -> Any, private val progres
 
     private fun restore(source: File, dir: File): String {
         val manifest = JSONObject(File(source, "manifest.json").readText())
-        require(manifest.getInt("version") == 1)
+        require(manifest.getInt("version") in 1..2)
         val cfg = manifest.getJSONObject("config")
         val media = manifest.getJSONArray("media")
         val restored = mutableSetOf<String>()
@@ -149,6 +167,19 @@ internal class DiskCli(private val rpc: (JSONObject) -> Any, private val progres
                 for (i in 0 until paths.length()) {
                     val path = paths.getString(i)
                     require(path.isBlank() || path in restored) { "Incomplete backup" }
+                }
+            }
+            if (manifest.getInt("version") == 2) {
+                val args = cfg.getJSONArray("extraArgs")
+                for (key in dependencies(cfg).keys) {
+                    val name = "asset-$key"
+                    val target = if (key == "efiVirtioRomPath") "efi-virtio.rom" else name
+                    val dest = File(source,name).copyTo(File(dir,target))
+                    check(checksum(dest) == manifest.getJSONObject("assets").getString(key)) { "Checksum mismatch: $name" }
+                    if (key.startsWith("-")) {
+                        val i = (0 until args.length()).first { args.getString(it) == key }
+                        args.put(i+1,dest.path)
+                    } else cfg.put(key,dest.path)
                 }
             }
             cfg.put("name", cfg.getString("name") + " (restored)")

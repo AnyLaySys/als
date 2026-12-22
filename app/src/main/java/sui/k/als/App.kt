@@ -196,9 +196,15 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
             }
         }
     }
+    var restoring by rememberSaveable { mutableStateOf(false) }
+    if(restoring) RestoreDialog({restoring=false}) { source ->
+        restoring=false
+        inspect("tasks","submit","restore",source,"$images/restored-"+UUID.randomUUID())
+    }
     if(creating) AlertDialog({creating=false},title={Text("选择启动来源")},text={
         Column {
             listOf("已有磁盘","安装镜像","Linux 内核","空白虚拟机").forEach { t->Line(t,click={new(t)}){Icon(painterResource(R.drawable.arrow_forward),null)} }
+            Line("从备份恢复副本",click={creating=false;restoring=true})
             ImagePicker(json=true){new("json:"+it)}
         }
     },confirmButton={TextButton({creating=false}){Text("取消")}})

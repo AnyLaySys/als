@@ -68,7 +68,7 @@ newid=$(als restore /data/local/als/backups/demo /data/local/als/images/restored
 als show "$newid"
 ```
 
-Back up powered-off profiles only. The manifest records the source configuration, chain information, firmware and ROM references and SHA-256 checksums. Disk contents are flattened. Referenced ISO files are copied. Firmware and ROM remain external dependencies. There is no separate writable UEFI variable store in this launch mode. CPU state, RAM and snapshot history are excluded. Restore only trusted local backups, using a fresh directory. Check available space before copying.
+Back up powered-off profiles only. The manifest records the source configuration, chain information, firmware and ROM references and SHA-256 checksums. Disk contents are flattened. Referenced ISO files are copied. Version 2 includes firmware, the virtio ROM and explicit Linux kernel, initrd and DTB files with SHA-256 checksums. Version 1 still needs its original external dependencies. Restore places the ROM under efi-virtio.rom for QEMU’s -L lookup. There is no separate writable UEFI variable store in this launch mode. CPU state, RAM and snapshot history are excluded. Restore only trusted local backups, using a fresh directory. Check available space before copying.
 
 ### TCP forwarding, samples and run logs
 
@@ -190,3 +190,13 @@ An optional bootOrder array names enabled devices by their position among nonemp
 For example ["cd0","dr1","dr0"] requests ISO first, then disk 2 and disk 1. Omitted devices remain attached
 without an explicit firmware priority. An empty array leaves the ordering to firmware. With bootOrder omitted,
 cdromFirst and the original first-device defaults apply. A --once patch can override bootOrder without saving it.
+
+### Offline QCOW2 snapshots
+
+    als disk snapshot PATH NAME
+    als disk info PATH
+    als tasks submit disk extract PATH NAME NEW.qcow2
+    als disk drop-snapshot PATH NAME
+    als disk graph PATH...
+
+Snapshots contain disk data only. Extraction flattens the selected state into a new disk and leaves the source intact. The UI graph starts from registered paths, attached disks and library files. Unregistered children elsewhere cannot be discovered by reading a parent.

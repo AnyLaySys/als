@@ -308,3 +308,26 @@ private fun Snapshots(path:String,head:JSONObject,refresh:()->Unit){
     }
     if(remove.isNotEmpty())AlertDialog({remove=""},title={Text("删除快照 $remove？")},text={Text("无法撤销。当前磁盘内容保持不变。")},confirmButton={TextButton({runOp("drop-snapshot",remove);remove=""}){Text("删除")}},dismissButton={TextButton({remove=""}){Text("取消")}})
 }
+
+@Composable
+internal fun RestoreDialog(close:()->Unit,restore:(String)->Unit){
+    var path by rememberSaveable{mutableStateOf("")}
+    val backups by produceState(emptyList<Pair<String,String>>()){
+        value=withContext(Dispatchers.IO){
+            rootRead("find $alsDir/backups -mindepth 2 -maxdepth 2 -name manifest.json -type f").lines().filter{it.startsWith("/")}.mapNotNull{
+                runCatching{
+                    val data=JSONObject(rootRead("cat "+quote(it)))
+                    val config=data.getJSONObject("config")
+                    File(it).parent.orEmpty() to (config.getString("name")+" · "+data.getJSONArray("media").length()+" 个介质")
+                }.getOrNull()
+            }
+        }
+    }
+    AlertDialog(close,title={Text("从备份恢复副本")},text={
+        Column(Modifier.verticalScroll(rememberScrollState())){
+            Caption("仅恢复可信备份。校验文件后新建虚拟机，磁盘副本放入 images，不覆盖原机。进度见监控 › 任务。")
+            backups.forEach{(dir,title)->Line(title,File(dir).name,{path=dir})}
+            ALSTextField("包含 manifest.json 的目录",path,path=true){path=it}
+        }
+    },confirmButton={TextButton({restore(path.trim())},enabled=path.startsWith("/")){Text("恢复副本")}},dismissButton={TextButton(close){Text("取消")}})
+}
