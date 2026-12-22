@@ -155,7 +155,10 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
                     for(cd in listOf(false,true)){
                         val t=if(cd) "ISO 介质 · 只读" else "虚拟硬盘"
                         val files=if(cd) cfg.isoPaths else cfg.diskPaths
-                        fun replace(list:List<String>){changeDevices(if(cd) cfg.copy(isoPaths=list,cdrom=list.isNotEmpty()) else cfg.copy(diskPaths=list,disk=list.isNotEmpty()))}
+                        fun replace(list:List<String>){changeDevices(if(cd) cfg.copy(isoPaths=list,cdrom=list.isNotEmpty()) else cfg.copy(diskPaths=list,disk=list.isNotEmpty(),diskOptions=list.mapIndexed{idx,path->
+                            val old=files.indexOf(path)
+                            if(old>=0)cfg.options(old) else if(list.size==files.size)cfg.options(idx) else DiskOptions()
+                        }))}
                         val enabled=if(cd) cfg.cdrom else cfg.disk
                         ALSSwitchRow(t,checked=enabled){on->
                             changeDevices(if(cd)cfg.copy(cdrom=on) else cfg.copy(disk=on))
@@ -175,6 +178,9 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
                                     TextButton({
                                         replace(files.filterIndexed{j,_->i!=j})
                                     }){Text("卸载")}
+                                }
+                                if(!cd && v.isNotBlank())DiskSettings(v,cfg.options(i)){o->
+                                    cfg=cfg.copy(diskOptions=files.indices.map{if(it==i)o else cfg.options(it)})
                                 }
                             }
                             TextButton({replace(files+"")}){Text(if(cd)"+ 挂载 ISO" else "+ 添加硬盘")}

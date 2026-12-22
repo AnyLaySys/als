@@ -14,11 +14,11 @@ import sui.k.als.R
 import sui.k.als.Strip
 import sui.k.als.Panel
 
-private fun diskOperation(mode:Int,source:String,name:String,size:String,format:String):String{
+private fun diskOperation(mode:Int,source:String,name:String,size:String,format:String,option:String):String{
     val output="$images/$name.$format"
     rootRead("mkdir -p "+quote(images))
     return when(mode){
-        0->sui.k.als.tool("disk","create",output,format,size+"G")
+        0->sui.k.als.tool("disk","create",output,format,size+"G",*listOf(option).filter{it!="默认"}.toTypedArray())
         1->sui.k.als.tool("disk","info",source)
         2->sui.k.als.tool("disk","convert",source,output,format)
         else->sui.k.als.tool("disk","branch",source,output)
@@ -37,6 +37,7 @@ internal fun DiskTools(initial:String="",back: () -> Unit) {
     var result by remember { mutableStateOf("") }
     var running by remember { mutableStateOf(false) }
     val fmt = if (mode == 3) "qcow2" else format
+    var option by remember(fmt,mode){mutableStateOf("默认")}
     androidx.activity.compose.BackHandler { if (!running) back() }
     ALSScaffold(stringResource(R.string.tools), onBack = { if (!running) back() }) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(18.dp),
@@ -52,6 +53,15 @@ internal fun DiskTools(initial:String="",back: () -> Unit) {
                     ALSTextField(stringResource(R.string.disk_target), name) { name = it }
                     if (mode == 0) ALSTextField(stringResource(R.string.disk_size), size, numeric = true) { size = it }
                     if (mode != 3) ALSChoiceField("磁盘格式",fmt,listOf("qcow2","raw","vdi","vhdx","vmdk","vpc","qcow","qed","parallels")) { format=it }
+                    if(mode==0){
+                        val choices=when(fmt){
+                            "qcow2"->listOf("cluster_size=16384","cluster_size=65536","cluster_size=262144")
+                            "raw"->listOf("preallocation=falloc")
+                            "vmdk"->listOf("subformat=monolithicSparse")
+                            else->emptyList()
+                        }
+                        if(choices.isNotEmpty())ALSChoiceField("格式选项",option,listOf("默认")+choices){option=it}
+                    }
                     Text("$images/$name.$fmt", style = MaterialTheme.typography.bodySmall)
                     Text(stringResource(R.string.disk_help), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -62,7 +72,7 @@ internal fun DiskTools(initial:String="",back: () -> Unit) {
                     result = ""
                     scope.launch {
                         result = withContext(Dispatchers.IO) {
-                            runCatching { diskOperation(mode, source, name, size, fmt) }
+                            runCatching { diskOperation(mode, source, name, size, fmt,option) }
                                 .fold({ "$done\n$it" }, { it.message ?: it.toString() })
                         }
                         running = false

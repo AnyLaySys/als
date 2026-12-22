@@ -270,7 +270,17 @@ internal class DiskCli(private val rpc: (JSONObject) -> Any, private val progres
                     }
                     "create" -> output(path(2), format(3)) {
                         require(args[4].matches(Regex("[1-9][0-9]*[KMGT]?")))
-                        img("create", "-f", format(3), it.path, args[4])
+                        val option=args.getOrNull(5)
+                        if(option==null)img("create","-f",format(3),it.path,args[4])
+                        else {
+                            require(when(format(3)){
+                                "qcow2" -> option in listOf("cluster_size=16384","cluster_size=65536","cluster_size=262144")
+                                "raw" -> option=="preallocation=falloc"
+                                "vmdk" -> option=="subformat=monolithicSparse"
+                                else -> false
+                            })
+                            img("create","-f",format(3),"-o",option,it.path,args[4])
+                        }
                     }
                     "grow" -> {
                         val source = path(2)

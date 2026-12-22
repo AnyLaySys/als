@@ -6,7 +6,7 @@ import sui.k.als.qemu.vm.QemuResolution
 import sui.k.als.qemu.vm.readPaths
 import sui.k.als.qemu.vm.toJsonArray
 
-internal const val gzvmSchemaVersion = 8
+internal const val gzvmSchemaVersion = 9
 internal const val bundledFirmware = "edk2-aarch64-gzvm.fd"
 internal const val bundledRom = "efi-virtio.rom"
 internal val defaultGzvmRom: String
@@ -39,6 +39,7 @@ data class QemuGzvmConfig(
     override val displayDevice: String = "virtio-gpu-gl-pci",
     override val audioOutput: Boolean = true,
     override val audioInput: Boolean = false,
+    val diskOptions: List<DiskOptions> = emptyList(),
     val bootOrder: List<String>? = null,
     val cdromFirst: Boolean = false,
     override val serial: Boolean = true,
@@ -47,6 +48,7 @@ data class QemuGzvmConfig(
 fun QemuGzvmConfig.toQemuGzvmJson(): String =
     JSONObject().put("schemaVersion", gzvmSchemaVersion).put("name", name).put("uefiPath", uefiPath)
         .put("efiVirtioRomPath", efiVirtioRomPath)
+        .put("diskOptions",org.json.JSONArray(diskOptions.map{it.json()}))
         .put("isoPaths", isoPaths.toJsonArray()).put("diskPaths", diskPaths.toJsonArray()).put("cpuCores", cpuCores)
         .put("memMiB", memMiB).put("width", width).put("height", height)
         .put("bootOrder",bootOrder?.toJsonArray()).put("cdromFirst", cdromFirst).put("cdrom", cdrom).put("disk", disk).put("iothread", iothread).put("tcpForwards", JSONObject(tcpForwards.mapKeys { it.key.toString() })).put("network", network).put("networks", networks.toJsonArray())
@@ -70,6 +72,7 @@ fun parseQemuGzvmConfigJson(text: String): QemuGzvmConfig {
             if (it == "$qemuGzvmDir/$bundledRom") base.efiVirtioRomPath else it
         },
         isoPaths = json.readPaths("isoPaths", "isoPath", base.isoPaths),
+        diskOptions = json.optJSONArray("diskOptions")?.let{a->List(a.length()){DiskOptions(a.getJSONObject(it))}}.orEmpty(),
         diskPaths = json.readPaths("diskPaths", "diskPath", base.diskPaths),
         cpuCores = json.optInt("cpuCores", base.cpuCores),
         memMiB = json.optInt("memMiB", base.memMiB),

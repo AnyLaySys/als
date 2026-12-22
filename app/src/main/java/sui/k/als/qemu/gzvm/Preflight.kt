@@ -24,9 +24,10 @@ object QemuGzvmPreflight {
             check(previous == null || (!previous && !writable)) { "Duplicate writable disk: $path" }
             return key
         }
-        if (config.disk) config.diskPaths.filter(String::isNotBlank).forEach { path ->
+        if (config.disk) config.diskPaths.forEachIndexed { i,path ->
+            if(path.isBlank()) return@forEachIndexed
             var file = File(path)
-            val seen = mutableSetOf(add(path, !path.gzvmReadOnlyDisk()))
+            val seen = mutableSetOf(add(path, !path.gzvmReadOnlyDisk() && !config.options(i).readOnly))
             while (true) {
                 val parent = RandomAccessFile(file, "r").use { disk ->
                     if (disk.length() < 20 || disk.readInt() != 0x514649fb || disk.readInt() !in 1..3) return@use null
@@ -138,10 +139,11 @@ object QemuGzvmPreflight {
         config.uefiPath.takeIf(String::isNotBlank)?.let { FileInputStream(it).use { } }
         config.efiVirtioRomPath.takeIf(String::isNotBlank)?.let { FileInputStream(it).use { } }
         if (config.disk) {
-            config.diskPaths.filter(String::isNotBlank).forEach { path ->
+            config.diskPaths.forEachIndexed { i,path ->
+            if(path.isBlank()) return@forEachIndexed
                 Log.info("Storage","Disk $path")
                 check(File(path).exists()) { "Missing disk: $path" }
-                val mode = if (path.gzvmReadOnlyDisk()) "r" else "rw"
+                val mode = if (path.gzvmReadOnlyDisk() || config.options(i).readOnly) "r" else "rw"
                 RandomAccessFile(path, mode).use { disk ->
                     // A renamed QCOW image must never be exposed as a writable raw disk.
                     if (path.gzvmDiskFormat() == "raw" && disk.length() >= 8 && disk.readInt() == 0x514649fb) {

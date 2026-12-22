@@ -50,23 +50,28 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
         if (iothread) {
             args += listOf("-object", "iothread,id=io0")
         }
-        diskPaths.filter(String::isNotBlank).forEachIndexed { index, path ->
-            val id = "dr$index"
-            val format = path.gzvmDiskFormat()
-            val io = when {
-                format == "raw" -> "aio=io_uring,discard=unmap"
-                path.gzvmReadOnlyDisk() -> "aio=threads,readonly=on"
-                else -> "aio=threads"
+        var index = 0
+        diskPaths.forEachIndexed { i,path ->
+            if(path.isBlank())return@forEachIndexed
+            val opt=options(i)
+            val id="dr${index++}"
+            val format=path.gzvmDiskFormat()
+            val aio=if(opt.aio!="auto")opt.aio else if(format=="raw")"io_uring" else "threads"
+            val discard=if(opt.discard!="auto")opt.discard else if(format=="raw")"unmap" else "ignore"
+            val queues=if(opt.queues>0)opt.queues else if(format=="raw")queueCount else 1
+            val drive=buildString{
+                append("file=${path.qemuDrivePath()},format=$format,if=none,id=$id,media=disk,cache=${opt.cache},aio=$aio,discard=$discard")
+                if(opt.readOnly || path.gzvmReadOnlyDisk())append(",readonly=on")
+                if(opt.limitMiB>0)append(",bps=${opt.limitMiB*1048576L}")
             }
-            val queues = if (format == "raw") queueCount else 1
-            args += listOf(
-                "-drive",
-                "file=${path.qemuDrivePath()},format=$format,if=none,id=$id,media=disk,cache=writeback,$io"
-            )
-            args += listOf(
-                "-device",
-                "virtio-blk-pci,drive=$id,num-queues=$queues${if (iothread) ",iothread=io0" else ""},disable-legacy=on,disable-modern=off${boot(id)}"
-            )
+            val thread=if(iothread)",iothread=io0" else ""
+            val queueKey=if(opt.scsi)"num_queues" else "num-queues"
+            val common="$queueKey=$queues$thread,disable-legacy=on,disable-modern=off"
+            args+=listOf("-drive",drive)
+            if(opt.scsi){
+                args+=listOf("-device","virtio-scsi-pci,id=sc$id,$common",
+                    "-device","scsi-hd,bus=sc$id.0,drive=$id${boot(id)}")
+            }else args+=listOf("-device","virtio-blk-pci,drive=$id,$common${boot(id)}")
         }
     }
     if (cdrom) {

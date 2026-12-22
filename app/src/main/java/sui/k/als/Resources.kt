@@ -215,6 +215,7 @@ internal fun DiskShelf(profiles:List<Pair<GzvmProfile,QemuGzvmConfig?>>,active:B
                 Caption(node.getString("format").uppercase()+"   ·   虚拟容量 "+bytes(node.getLong("virtual-size")))
             }
         }else Text(chain)
+        if(!iso && page==0 && chain.startsWith("["))OfflineDisk(selected,JSONArray(chain))
         return
     }
     Head("磁盘","资源库与外部引用"){if(!active)Action("＋ 新建"){tools("")}}
@@ -331,4 +332,53 @@ internal fun RestoreDialog(close:()->Unit,restore:(String)->Unit){
             ALSTextField("包含 manifest.json 的目录",path,path=true){path=it}
         }
     },confirmButton={TextButton({restore(path.trim())},enabled=path.startsWith("/")){Text("恢复副本")}},dismissButton={TextButton(close){Text("取消")}})
+}
+
+@Composable
+private fun OfflineDisk(path:String,chain:JSONArray){
+    val scope=rememberCoroutineScope()
+    val fmt=chain.getJSONObject(0).getString("format")
+    val actions=buildList{
+        add("空间分布" to "map")
+        if(fmt in listOf("qcow2","qcow","vdi","vmdk","vhdx","qed"))add("一致性检查" to "check")
+        if(fmt in listOf("raw","qcow2","qcow","vdi","vmdk","vhdx","qed","vpc","parallels"))add("完整克隆" to "clone")
+        add("合并为独立盘" to "flatten")
+        add("扩容副本" to "grow")
+        if(chain.length()>1)add("从父盘重置为新分支" to "branch")
+    }
+    var op by remember(path){mutableStateOf(actions.first().first)}
+    var name by remember(path){mutableStateOf("")}
+    var size by remember{mutableStateOf("")}
+    var result by remember(path,op){mutableStateOf("")}
+    var busy by remember{mutableStateOf(false)}
+    val code=actions.first{it.first==op}.second
+    val source=if(code=="branch")chain.getJSONObject(1).getString("filename") else path
+    val target="$images/$name."+(if(code=="clone")fmt else "qcow2")
+    val copy=code!="map" && code!="check"
+    Panel{
+        ALSChoiceField("离线操作",op,actions.map{it.first}){op=it}
+        if(copy){
+            ALSTextField("新文件名",name){name=it}
+            if(code=="grow")ALSTextField("目标容量 MiB",size,numeric=true){size=it}
+            Caption("$source → $target")
+            Caption("保留源盘与其他分支。进度见监控 › 任务。")
+        }
+        TextButton({
+            busy=true
+            scope.launch{
+                result=withContext(Dispatchers.IO){runCatching{
+                    if(copy){
+                        val more=if(code=="grow")arrayOf(Math.multiplyExact(size.toLong(),1048576L).toString()) else emptyArray()
+                        "已提交 · "+tool("tasks","submit","disk",code,source,target,*more)
+                    }else if(code=="map"){
+                        val rows=JSONArray(tool("disk","map",source)).rows()
+                        "共 ${rows.size} 个区段，数据 "+bytes(rows.filter{it.optBoolean("data")}.sumOf{it.getLong("length")})+
+                            rows.take(32).joinToString(""){"\n"+bytes(it.getLong("start"))+"  + "+bytes(it.getLong("length"))+" · "+if(it.optBoolean("data"))"数据" else "空白"}
+                    }else "检查通过 · "+JSONObject(tool("disk","check",source)).optInt("check-errors")+" 个错误"
+                }.getOrElse{it.message.orEmpty()}}
+                busy=false
+            }
+        },enabled=!busy && (!copy || name.isNotBlank() && '/' !in name && '\n' !in name)){Text(if(copy)"创建副本" else "开始分析")}
+        if(result.isNotBlank())SelectionContainer{Caption(result)}
+    }
 }

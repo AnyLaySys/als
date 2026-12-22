@@ -200,3 +200,22 @@ cdromFirst and the original first-device defaults apply. A --once patch can over
     als disk graph PATH...
 
 Snapshots contain disk data only. Extraction flattens the selected state into a new disk and leaves the source intact. The UI graph starts from registered paths, attached disks and library files. Unregistered children elsewhere cannot be discovered by reading a parent.
+
+### Schema 9 — per-disk settings
+
+diskOptions is parallel to diskPaths, including empty slots. Missing entries use the existing VirtIO Block defaults. Reorder both arrays together in CLI updates. The editor moves options with the disk. Example for a read-only SCSI disk and a writable VirtIO Block disk
+
+    "diskOptions": [
+      {"scsi":true,"readOnly":true,"cache":"none","queues":2,"aio":"threads","discard":"ignore","limitMiB":12},
+      {"cache":"writethrough","queues":4,"aio":"io_uring","discard":"unmap","limitMiB":16}
+    ]
+
+SCSI needs a virtio_scsi guest driver. Cache supports writeback, writethrough, none and directsync. Direct I/O needs compatible backing storage. Auto AIO uses io_uring for raw, threads for other formats. Auto discard uses unmap for raw and ignore otherwise. Queues 0 selects the previous default. limitMiB is the total read and write rate in MiB/s, 0 disables throttling. The VM-wide iothread switch applies to both controllers.
+
+    als disk create /data/local/als/images/a.qcow2 qcow2 4G cluster_size=16384
+    als disk create /data/local/als/images/b.raw raw 1G preallocation=falloc
+    als disk create /data/local/als/images/c.vmdk vmdk 2G subformat=monolithicSparse
+
+QCOW2 cluster sizes are 16384, 65536 or 262144 bytes. Raw falloc reserves storage immediately.
+
+The one-shot launch panel can override device priority, serial, extraArgs and foreground/background placement. Temporary overlays remain under /data/local/als/tmp/once-UUID.qcow2 until explicitly kept in images or discarded. Keep their parent disks intact. After shutdown, handle these files in the disk tab before referencing them in other profiles or creating more branches.
