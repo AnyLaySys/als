@@ -1,0 +1,51 @@
+package sui.k.als
+
+import sui.k.als.ui.quote
+import sui.k.als.ui.su
+import sui.k.als.qemu.gzvm.*
+
+internal fun guestSystem(config:QemuGzvmConfig):String {
+    val devices=config.devices()
+    val key=config.priority().firstOrNull() ?: devices.keys.singleOrNull() ?: return ""
+    val path=devices[key] ?: return ""
+    // Only the volume descriptor and early boot area, never scan an entire disk.
+    val media=quote(path)
+    val process=ProcessBuilder(su,"-c","test -f $media && exec head -c 4194304 $media").start()
+    val loaders=mutableSetOf<String>()
+    var volume=""
+    try {
+        process.inputStream.buffered(65536).use { input->
+            val block=ByteArray(512)
+            for(sector in 0 until 8192){
+                var at=0
+                while(at<512){
+                    val n=input.read(block,at,512-at)
+                    if(n<=0)break
+                    at+=n
+                }
+                if(at<512)break
+                fun ascii(offset:Int,length:Int)=String(block,offset,length,Charsets.US_ASCII).trim().lowercase()
+                if(sector==0 && ascii(0,3)=="qfi")break
+                if(sector==64 && block[0].toInt()==1 && ascii(1,5)=="cd001"){
+                    volume=ascii(40,32)
+                    break
+                }
+                // FAT short directory entries under EFI, next to the fallback BOOT folder.
+                if(block[0].toInt()!=46 || block[32].toInt()!=46 || block[33].toInt()!=46)continue
+                val folders=(64 until 512 step 32).filter{block[it+11].toInt()==16}.map{ascii(it,11)}
+                if("boot" in folders)loaders.addAll(folders)
+            }
+        }
+    }finally{process.destroy()}
+    val systems=listOf("Ubuntu","Alpine","Debian","Fedora","Arch","Manjaro","CentOS","Rocky","AlmaLinux","RedHat","openSUSE","Kali","Mint","Gentoo","FreeBSD","OpenBSD","NetBSD","Android","Windows")
+    val matches=systems.filter{os->
+        val token=os.lowercase()
+        volume.startsWith(token) || token in loaders || when(os){
+            "Windows"->"microsoft" in loaders || "windows boot manager" in loaders || volume.startsWith("cccoma_")
+            "Mint"->volume.startsWith("linux mint")
+            "Arch"->volume.startsWith("archlinux")
+            else->false
+        }
+    }
+    return matches.singleOrNull().orEmpty()
+}

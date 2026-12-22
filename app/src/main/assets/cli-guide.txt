@@ -1,0 +1,34 @@
+在电脑上连接手机，进入终端并取得管理员权限
+
+adb shell
+su
+
+在当前终端定义快捷命令
+
+als() { sh /data/user/0/sui.k.als/no_backup/gzvm/als "$@"; }
+
+查看虚拟机和运行状态
+
+als list
+als status
+
+将下面的 ID 替换为列表中的配置编号
+
+als show ID
+als start ID
+als attach ID
+als shutdown ID
+
+导出配置到手机
+
+als export ID > /data/local/als/tmp/vm.json
+
+用配置创建另一台虚拟机
+
+als create /data/local/als/tmp/vm.json
+
+仅复制配置，不会复制磁盘。请避免让两台虚拟机同时写入同一块磁盘。
+
+查看所有命令
+
+als help

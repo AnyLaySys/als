@@ -1,6 +1,7 @@
 package sui.k.als
 
 import androidx.activity.compose.BackHandler
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -72,10 +73,23 @@ internal fun Blank(icon:Int,title:String,note:String){
 
 private data class Reading(val time:Long,val cpu:Long,val total:Long,val memory:Long,val limit:Long,val uptime:Long,val sent:Long,val received:Long)
 private data class Point(val cpu:Float?,val rss:Long,val uptime:Long,val sent:Long?,val received:Long?)
-private fun sample(pid:Int,taps:List<String>):Reading {
+private class Sampler:java.io.Closeable {
+    private val process=ProcessBuilder(su,"-c","exec sh 2>/dev/null").start()
+    private val input=process.inputStream.bufferedReader()
+    private val output=process.outputStream.bufferedWriter()
+    override fun close(){process.destroy();output.close();input.close()}
+    fun sample(pid:Int,taps:List<String>):Reading {
     val script=if(pid==0) "head -1 /proc/stat; head -3 /proc/meminfo" else
         "cat /proc/$pid/stat"+taps.joinToString(""){"; cat /sys/class/net/$it/statistics/rx_bytes /sys/class/net/$it/statistics/tx_bytes"}
-    val lines=rootRead(script).trim().lines()
+    output.write("$script; echo END\n")
+    output.flush()
+    val lines=buildList<String>{
+        while(true){
+            val line=input.readLine() ?: error("采样进程已退出")
+            if(line=="END")break
+            add(line)
+        }
+    }
     val now=android.os.SystemClock.elapsedRealtime()
     if(pid==0){
         val ticks=lines.first().trim().split(Regex(" +")).drop(1).take(8).map{it.toLong()}
@@ -89,6 +103,7 @@ private fun sample(pid:Int,taps:List<String>):Reading {
     return Reading(now,f[11].toLong()+f[12].toLong(),0,f[21].toLong()*android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE),0,
         now-f[19].toLong()*1000/android.system.Os.sysconf(android.system.OsConstants._SC_CLK_TCK),
         counters.sumOf{it[0]},counters.sumOf{it[1]})
+    }
 }
 
 @Composable
@@ -103,8 +118,8 @@ private fun Plot(label:String,value:String,values:List<Float>,tint:Color,minimum
             if(values.isEmpty())return@Canvas
             val max=maxOf(values.maxOrNull()?:0f,minimum)
             val path=androidx.compose.ui.graphics.Path()
-            val step=(size.width-8.dp.toPx())/29
-            val start=4.dp.toPx()+step*(30-values.size)
+            val step=(size.width-8.dp.toPx())/39
+            val start=4.dp.toPx()+step*(40-values.size)
             var end=androidx.compose.ui.geometry.Offset.Zero
             values.forEachIndexed{i,v->
                 end=androidx.compose.ui.geometry.Offset(start+step*i,h*(1-v/max)+2.dp.toPx())
@@ -133,22 +148,32 @@ private fun Performance(names:Map<String,String?>,target:String,select:(String)-
     var note by remember(launch,pid){mutableStateOf("正在采样")}
     LaunchedEffect(launch,pid,pause,w?.state){
         if(pause || w!=null && (pid<=0 || w.state!=VMRunState.Running))return@LaunchedEffect
+        withContext(Dispatchers.IO){
+        activity.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED){
+        val sampler=runCatching{Sampler()}.getOrNull() ?: run {note="无法读取性能数据";return@repeatOnLifecycle}
+        sampler.use{
         var prev:Reading?=null
+        var next=android.os.SystemClock.elapsedRealtime()
         while(isActive){
-            if(activity.lifecycle.currentState!=androidx.lifecycle.Lifecycle.State.RESUMED){prev=null;delay(1000);continue}
-            val r=withContext(Dispatchers.IO){runCatching{sample(pid,taps)}.getOrNull()}
+            val r=runCatching{sampler.sample(pid,taps)}.getOrNull()
             val old=prev
-            if(r==null){note="未采集";points=emptyList()} else {
+            if(r==null){note="暂时无法读取"} else {
                 val ms=(r.time-(old?.time?:0)).coerceAtLeast(1)
                 val cpu=old?.let{100f*(r.cpu-it.cpu)/if(pid==0)(r.total-it.total).coerceAtLeast(1).toFloat() else (ms*android.system.Os.sysconf(android.system.OsConstants._SC_CLK_TCK)/1000f).coerceAtLeast(1f)}
                 fun rate(n:Long)=(1000*n.coerceAtLeast(0)/ms)
                 points=(points+Point(cpu,r.memory,r.uptime,
                     old?.takeIf{it.sent>=0 && r.sent>=it.sent}?.let{rate(r.sent-it.sent)},
-                    old?.takeIf{it.received>=0 && r.received>=it.received}?.let{rate(r.received-it.received)})).takeLast(30)
+                    old?.takeIf{it.received>=0 && r.received>=it.received}?.let{rate(r.received-it.received)})).takeLast(40)
                 note=stamp(System.currentTimeMillis(),"HH:mm:ss")+"   ·   "+if(pid==0)"物理内存 "+bytes(r.limit) else "PID $pid"
             }
             prev=r
-            delay(2000)
+            next+=1000
+            val now=android.os.SystemClock.elapsedRealtime()
+            if(next<now)next=now+1000
+            delay(next-now)
+        }
+        }
+        }
         }
     }
     val last=points.lastOrNull()
@@ -158,7 +183,7 @@ private fun Performance(names:Map<String,String?>,target:String,select:(String)-
         Panel {
             Row(verticalAlignment=Alignment.CenterVertically){
                 Column(Modifier.weight(1f)){
-                    Text(if(w==null)"手机开机时长" else "QEMU 进程时长",fontSize=12.sp,color=c.onSurfaceVariant)
+                    Text(if(w==null)"开机时长" else "已运行",fontSize=12.sp,color=c.onSurfaceVariant)
                     Text(last?.let{android.text.format.DateUtils.formatElapsedTime(it.uptime.coerceAtLeast(0)/1000)}?:"—",
                         fontSize=24.sp,fontFamily=FontFamily.Monospace,fontWeight=FontWeight.Bold)
                 }
@@ -171,18 +196,17 @@ private fun Performance(names:Map<String,String?>,target:String,select:(String)-
                     Plot(if(w==null)"CPU 总占用" else "CPU · 单核 100%",last?.cpu?.let{"%.1f %%".format(it)} ?: "—",points.mapNotNull{it.cpu},c.primary,100f)
                 }
                 Column(Modifier.weight(1f)){
-                    Plot(if(w==null)"已用内存" else "常驻内存 RSS",last?.let{bytes(it.rss)} ?: "—",points.map{it.rss.toFloat()},Color(0xff37ada1))
+                    Plot(if(w==null)"已用内存" else "常驻内存",last?.let{bytes(it.rss)} ?: "—",points.map{it.rss.toFloat()},Color(0xff37ada1))
                 }
             }
         }
         if(w==null || taps.isNotEmpty())Panel{
-            Text(if(w==null)"手机流量 · 所有接口" else "客户机流量 · "+taps.joinToString(" + "),fontSize=13.sp,fontWeight=FontWeight.Bold)
+            Text(if(w==null)"网络流量" else "客户机流量 · "+taps.joinToString(" + "),fontSize=13.sp,fontWeight=FontWeight.Bold)
             Row(horizontalArrangement=Arrangement.spacedBy(14.dp)){
                 Column(Modifier.weight(1f)){Plot("↓  接收",last?.received?.let{bytes(it)+"/s"} ?: "—",points.mapNotNull{it.received?.toFloat()},c.primary)}
                 Column(Modifier.weight(1f)){Plot("↑  发送",last?.sent?.let{bytes(it)+"/s"} ?: "—",points.mapNotNull{it.sent?.toFloat()},Color(0xffde9153))}
             }
         } else Caption("没有启用网络的接口")
-        Text("每 2 秒一次  ·  最近 30 个采样点  ·  独立刻度",fontSize=12.sp,color=c.onSurfaceVariant,modifier=Modifier.padding(bottom=10.dp))
         if(w!=null)Action("采集实例诊断"){exec(arrayOf("diagnose",ids[index]))}
     }
 }
@@ -369,7 +393,7 @@ private fun Feed(section:Int,names:Map<String,String?>,reload:Int,exec:(Array<St
     }
     if(error.isNotEmpty()){Text(error);return}
     val list=rows
-    if(list==null){LinearProgressIndicator(Modifier.fillMaxWidth());return}
+    if(list==null){SlowProgress();return}
     var selected by rememberSaveable{mutableStateOf("")}
     var owner by rememberSaveable{mutableStateOf("")}
     fun title(r:JSONObject)=r.optString("name").ifBlank{names[r.optString("id")] ?: "历史虚拟机 · "+r.optString("id").take(7)}
@@ -434,7 +458,7 @@ private fun Feed(section:Int,names:Map<String,String?>,reload:Int,exec:(Array<St
                         }
                         Caption(summary)
                     }
-                    if(state=="running")if(r.isNull("percent"))LinearProgressIndicator(Modifier.fillMaxWidth()) else LinearProgressIndicator({r.optInt("percent")/100f},Modifier.fillMaxWidth())
+                    if(state=="running")if(r.isNull("percent"))SlowProgress() else LinearProgressIndicator({r.optInt("percent")/100f},Modifier.fillMaxWidth())
                     if(r.has("error"))Text(r.getString("error"),color=MaterialTheme.colorScheme.error)
                     if(open)SelectionContainer{Text(cmd.join("  ")+"\n"+r.optString("result"),fontSize=13.sp)}
                 }
@@ -512,7 +536,7 @@ internal fun Monitor(names:Map<String,String?>,target:String,select:(String)->Un
         Head("监控","$count 台运行中   /   2 个实例槽"){
             if(section!=0)IconButton(refresh){Icon(painterResource(R.drawable.refresh_vm),"刷新")}
         }
-        Strip(listOf("性能","日志","任务"),section,setSection)
+        Strip(listOf("性能监控","日志","任务"),section,setSection)
         key(section,count){
             if(section==0)Performance(names,target,select,exec)
             else Feed(section,names,reload,exec)

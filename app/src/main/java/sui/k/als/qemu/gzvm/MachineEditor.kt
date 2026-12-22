@@ -76,7 +76,7 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
         if(cfg!=base || original!=args || ports!=oldPorts || cpu!=base.cpuCores.toString() || ram!=base.memMiB.toString() ||
             width!=base.width.toString() || height!=base.height.toString()) discard=true else back()
     }
-    fun up(){if(section.isNotEmpty()) section="" else leave()}
+    fun up(){if(section.isNotEmpty() && !context.intent.hasExtra("section")) section="" else leave()}
     BackHandler {up()}
     fun commit(mode:Int){
         discard=false
@@ -212,7 +212,7 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
                     ALSTextField("启动选项 · -boot",args["-boot"].orEmpty(),placeholder="menu=on"){set("-boot",it)}
                     ALSSwitchRow("重启时关机",checked="-no-reboot" in args){set("-no-reboot",if(it)"1" else "")}
                 }
-                group("网络",if(cfg.network) cfg.networks.joinToString("  /  "){cfg.links[it]?.name ?: networkName(it)} else "未连接"){
+                group("网络",if(cfg.network) cfg.networks.joinToString("  /  "){cfg.resolvedNetworks().links[it]?.name ?: networkName(it)} else "未连接"){
                     ALSSwitchRow("启用网络",checked=cfg.network){cfg=cfg.copy(network=it)}
                     if(cfg.network){
                         NetworkFields(cfg,{cfg=it},ports){ports=it}

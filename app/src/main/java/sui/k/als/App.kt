@@ -63,6 +63,7 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
     val scope= rememberCoroutineScope()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var creating by rememberSaveable { mutableStateOf(false) }
+    var fromNetwork by rememberSaveable {mutableStateOf(false)}
     var monitorSection by rememberSaveable{mutableIntStateOf(0)}
     var monitorId by rememberSaveable {mutableStateOf("auto")}
     var diskSource by rememberSaveable {mutableStateOf("")}
@@ -87,20 +88,20 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
         context.startActivity(android.content.Intent(context,MainActivity::class.java)
             .putExtra("destination", Destination.Gzvm.name).putExtra("profile",UUID.randomUUID().toString()).putExtra("source",source))
     }
-    BackHandler(active || tab!=0){ if(tab!=0) tab=0 else (context as android.app.Activity).moveTaskToBack(true) }
+    BackHandler(active || tab!=0){ if(tab==3 && fromNetwork){tab=2;fromNetwork=false} else if(tab!=0) tab=0 else (context as android.app.Activity).moveTaskToBack(true) }
     if(disks){ DiskTools(diskSource) { disks=false }; return }
     val live=VMRuntime.workers.count { it.busy }
     val gz="gzvm" in backends
     val wide=LocalConfiguration.current.screenWidthDp>=700
     Scaffold(bottomBar={
         if(!wide) NavigationBar(containerColor=MaterialTheme.colorScheme.surfaceContainerLow) {
-            tabs.forEachIndexed { i,label -> NavigationBarItem(tab==i,{tab=i},
+            tabs.forEachIndexed { i,label -> NavigationBarItem(tab==i,{fromNetwork=false;tab=i},
                 {Icon(painterResource(icons[i]),null)},label={ Text(label) }) }
         }
     }) { pad ->
         Row(Modifier.padding(pad).fillMaxSize()){
             if(wide) NavigationRail { tabs.forEachIndexed { i,t ->
-                NavigationRailItem(tab==i,{tab=i},{Icon(painterResource(icons[i]),null)},label={Text(t)})
+                NavigationRailItem(tab==i,{fromNetwork=false;tab=i},{Icon(painterResource(icons[i]),null)},label={Text(t)})
             } }
             states.SaveableStateProvider(tab) {
                 if(tab==3)Monitor(machines.associate {it.first.id to it.second?.name},monitorId,{monitorId=it},monitorSection,{monitorSection=it},reload,{reload++}){args->
@@ -113,7 +114,7 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
 
                             if(tab>=2) IconButton({reload++}){Icon(painterResource(R.drawable.refresh_vm),"刷新")}
                         }
-                        if(working) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        if(working) SlowProgress()
                         Spacer(Modifier.height(12.dp))
                     }
                     when(tab) {
@@ -175,23 +176,21 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
                         1 -> item { DiskShelf(machines,active){diskSource=it;disks=true} }
                         2 -> item {
                             Networks(machines){id->
-                                if(VMRuntime.find(id)?.busy==true){monitorId=id;monitorSection=0;tab=3}
+                                if(VMRuntime.find(id)?.busy==true){fromNetwork=true;monitorId=id;monitorSection=0;tab=3}
                                 else context.startActivity(android.content.Intent(context,MainActivity::class.java)
                                     .putExtra("destination",Destination.Gzvm.name).putExtra("profile",id).putExtra("section","网络"))
                             }
                         }
                         4 -> item {
-                            val module by produceState("读取中…",reload,live){
+                            val module by produceState("",reload,live){
                                 value=withContext(Dispatchers.IO){runCatching {tool("module","status")}.getOrElse {it.toString()} }
                             }
-                            Caption("系统")
-                            Panel {
-                                Entry(R.drawable.pulse,"运行环境",backends.joinToString().uppercase()+"    ·    $live / 2 实例"){inspect("status")}
-                                Entry(R.drawable.terminal,"命令行","ALS CLI  ·  用法与参数"){run{context.noBackupFilesDir.path+"/gzvm/als\n"+tool("help")}}
-                            }
-                            if(gz) Driver(module,!active,{result=module},{k->
+                            Caption("虚拟化")
+                            if(gz && module.isBlank()) SlowProgress() else if(gz) Driver(module,!active,{result=module},{k->
                                 confirm="切换加载策略可能需要重启手机，继续？" to {inspect("module",k)}
                             }){path->inspect("module","import",path)}
+                            Caption("帮助")
+                            Panel{Entry(R.drawable.terminal,"终端使用指南","连接、启动与管理虚拟机"){run{context.assets.open("cli-guide.txt").bufferedReader().use{it.readText()}}}}
                             if(gz && "gunyah" in backends) TextButton(onQemuGunyah){Text("Gunyah")}
                         }
                     }
@@ -212,7 +211,7 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
         }
     },confirmButton={TextButton({creating=false}){Text("取消")}})
     confirm?.let { (title,f)->AlertDialog({confirm=null},title={Text(title)},confirmButton={TextButton({confirm=null;f()}){Text("确认")}},dismissButton={TextButton({confirm=null}){Text("取消")}}) }
-    if(result.isNotEmpty()) AlertDialog({result=""},title={Text("操作详情")},text={
+    if(result.isNotEmpty()) AlertDialog({result=""},title={Text(if(result.startsWith("在电脑"))"终端使用指南" else "操作详情")},text={
         val summary=remember(result){ describeResult(result) }
         var raw by remember(result){mutableStateOf(false)}
         Column {
@@ -225,6 +224,16 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
 internal fun QemuGzvmConfig.media()=((if(disk) diskPaths else emptyList())+(if(cdrom) isoPaths else emptyList())).filter(String::isNotBlank)
 
 private fun describeResult(text:String):String? {
+    if(text.startsWith("imported "))return "驱动已校验并导入，请在加载策略中选择已导入。"
+    if(text=="module in use")return "驱动正在使用，请关闭虚拟机后重试"
+    if(text=="unknown loaded module")return "无法确认已加载的驱动来源，未执行切换"
+    if(text=="missing or invalid module")return "驱动文件缺失或版本不匹配"
+    if(text=="unload failed")return "无法卸载当前驱动"
+    if(text.contains("system restored"))return "切换失败，已恢复系统驱动"
+    if(text=="invalid module")return "无法读取模块或文件大小不匹配"
+    if(text=="unapproved module digest")return "校验值与当前版本不匹配，未导入"
+    if(text=="unsupported kernel or system module")return "当前内核或系统驱动不匹配"
+    if("policy=" in text && "source=" in text) return moduleSummary(text)
     if(text.startsWith("[")){
         val rows=runCatching {org.json.JSONArray(text)}.getOrNull() ?: return null
         if(rows.length()==0) return "暂无记录"
@@ -276,4 +285,10 @@ private fun describeResult(text:String):String? {
             }
         }
     }.trim()
+}
+
+@Composable
+internal fun SlowProgress(modifier:Modifier=Modifier.fillMaxWidth()){
+    val visible by produceState(false){delay(350);value=true}
+    if(visible) LinearProgressIndicator(modifier)
 }

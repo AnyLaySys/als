@@ -93,7 +93,7 @@ internal fun ImagePicker(iso:Boolean?=null,path:String="",json:Boolean=false,mod
                 }
                 val offset=if(media)0 else 1
                 Strip(listOf("资源库","浏览","路径").drop(offset),tab-offset){tab=it+offset;error=""}
-                if(checking) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if(checking) SlowProgress()
                 if(error.isNotEmpty())Text(error,color=MaterialTheme.colorScheme.error)
                 when(tab){
                     0->{
@@ -129,7 +129,7 @@ internal fun ImagePicker(iso:Boolean?=null,path:String="",json:Boolean=false,mod
                             }
                             val entries=listing?.getOrNull()
                             when{
-                                listing==null->LinearProgressIndicator()
+                                listing==null->SlowProgress()
                                 entries==null->Text("目录不可访问")
                                 entries.isEmpty()->Caption("没有匹配的文件")
                                 else->LazyColumn{

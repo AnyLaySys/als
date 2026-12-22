@@ -123,7 +123,7 @@ fun Splash(onTimeout: () -> Unit) {
                     )
                     if (checking) {
                         Spacer(Modifier.height(27.dp))
-                        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
+                        sui.k.als.SlowProgress(Modifier.width(96.dp))
                     }
                 }
             }

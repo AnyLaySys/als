@@ -24,6 +24,11 @@ import sui.k.als.ui.*
 import java.io.File
 
 private val modes=listOf("nat","host","isolated")
+private fun networkHint(mode:String)=when(mode){
+    "nat"->"通过手机上网"
+    "host"->"仅与手机通信"
+    else->"不连接手机或外网"
+}
 private fun defaults()=modes.map{NetLink(it,networkName(it),it)}
 private fun icon(mode:String)=when(mode){"nat"->R.drawable.globe_vm;"host"->R.drawable.topology;else->R.drawable.lock_vm}
 private fun QemuGzvmConfig.link(mode:String)=links[mode] ?: defaults().first{it.mode==mode}
@@ -35,7 +40,7 @@ internal fun NetworkFields(cfg:QemuGzvmConfig,change:(QemuGzvmConfig)->Unit,port
     val choices=(library+defaults()+cfg.links.values).distinctBy{it.id}
     cfg.networks.forEachIndexed{i,k->
         val net=choices.first{it.id==cfg.link(k).id}
-        Entry(icon(k),"网卡 "+(i+1)+"   /   "+net.name,networkName(k)+"    ·    MTU "+net.mtu){picking=k}
+        Entry(icon(k),"网卡 "+(i+1)+"   /   "+net.name,networkHint(k)+" · "+net.mtu+" 字节"){picking=k}
         if(cfg.networks.size>1)Row{
             if(i>0)TextButton({change(cfg.copy(networks=listOf(k)+(cfg.networks-k)))},enabled=ports.isBlank()){Text("设为首卡")}
             TextButton({change(cfg.copy(networks=cfg.networks-k,links=cfg.links-k))},enabled=k!="nat" || ports.isBlank()){Text("移除")}
@@ -43,7 +48,11 @@ internal fun NetworkFields(cfg:QemuGzvmConfig,change:(QemuGzvmConfig)->Unit,port
     }
     if(cfg.networks.size<3)Action("＋ 添加网卡"){picking="+"}
     if(picking!=""){
-        Caption("选择网络   ·   每种模式可接一张网卡")
+        androidx.compose.ui.window.Dialog({picking=""}){
+        Surface(shape=RoundedCornerShape(24.dp)){
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp)){
+        Text("选择网络",fontSize=20.sp,fontWeight=FontWeight.Bold)
+        Caption("每种连接方式可用一张网卡")
         choices.filter{(it.mode==picking || it.mode !in cfg.networks) && (picking!="nat" || ports.isBlank() || it.mode=="nat")}.forEach{net->
             Entry(icon(net.mode),net.name,networkName(net.mode)+"    ·    MTU "+net.mtu){
                 val next=if(picking=="+")cfg.networks+net.mode else cfg.networks.map{if(it==picking)net.mode else it}
@@ -53,9 +62,10 @@ internal fun NetworkFields(cfg:QemuGzvmConfig,change:(QemuGzvmConfig)->Unit,port
             }
         }
         TextButton({picking=""}){Text("取消")}
+        }}}
     }
     if(cfg.networks.first()=="nat"){
-        Caption("本机 TCP 转发   /   127.0.0.1 → 客户机 .10")
+        Caption("端口转发 · 本机 → 虚拟机（TCP）")
         val rows=if(ports.isBlank())emptyList() else ports.split(",")
         rows.forEachIndexed{i,pair->
             val h=pair.substringBefore(":")
@@ -75,6 +85,7 @@ internal fun NetworkFields(cfg:QemuGzvmConfig,change:(QemuGzvmConfig)->Unit,port
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun Networks(profiles:List<Pair<GzvmProfile,QemuGzvmConfig?>>,edit:(String)->Unit){
+    var expanded by rememberSaveable{mutableStateOf("")}
     var links by remember{mutableStateOf(savedLinks())}
     val used=profiles.flatMap{it.second?.links?.values.orEmpty()}
     val all=(links+defaults()+used).distinctBy{it.id}
@@ -87,23 +98,29 @@ internal fun Networks(profiles:List<Pair<GzvmProfile,QemuGzvmConfig?>>,edit:(Str
         var mode by rememberSaveable{mutableStateOf(net?.mode ?: "nat")}
         var mtu by rememberSaveable{mutableStateOf(net?.mtu?.toString() ?: "1500")}
         Panel{
-            Caption(if(net==null)"新网络" else "修改网络   ·   下次启动生效")
+            Head(if(net==null)"新建网络" else "编辑网络",if(net==null)"保存后可在虚拟机配置中选择" else "下次启动时生效"){Action("返回"){selected=""}}
             ALSTextField("名称",name){name=it}
-            if(net==null)Strip(modes.map(::networkName),modes.indexOf(mode)){mode=modes[it]}
-            ALSTextField("TAP MTU",mtu,numeric=true,supporting="1280–1500 字节  ·  同步至 VirtIO 网卡"){mtu=it}
+            if(net==null)modes.forEach{key->
+                Line(networkName(key),networkHint(key),{mode=key}){RadioButton(mode==key,{mode=key})}
+            }
+            ALSTextField("最大传输单元（MTU）",mtu,numeric=true,supporting="1280–1500 字节，通常保留 1500"){mtu=it}
             Caption(when(mode){"nat"->"自动跟随手机上行，支持本机 TCP 转发";"host"->"仅连接手机，无默认网关";else->"无 DHCP，不连接宿主或外网"})
             val valid=name.isNotBlank() && all.none{it.id!=selected && it.name==name.trim()} && (mtu.toIntOrNull() ?: 0) in 1280..1500
             if(name.isNotBlank() && !valid)Text("请检查重名或 MTU 范围",color=MaterialTheme.colorScheme.error)
             Row(verticalAlignment=Alignment.CenterVertically){
                 TextButton({selected=""}){Text("取消")}
-                if(net!=null && used.none{it.id==net.id})TextButton({saveLink(net,true);links=savedLinks();selected=""}){Text("移除网络")}
+                if(net!=null && used.none{it.id==net.id})TextButton({saveLink(net,true);links=savedLinks();selected="";expanded=""}){Text("移除网络")}
                 Spacer(Modifier.weight(1f))
                 if(valid)Action("保存"){saveLink(NetLink(net?.id ?: java.util.UUID.randomUUID().toString(),name.trim(),mode,mtu.toInt()));links=savedLinks();selected=""}
             }
         }
         return
     }
-    Head("网络","每台虚拟机独立分配 TAP 和子网"){Action("＋ 新建"){selected="+"}}
+    if(expanded.isEmpty())Head("网络","可重复引用，每台虚拟机独立联网"){Action("＋ 新建"){selected="+"}}
+    else {
+        BackHandler{expanded=""}
+        Head("网络详情","连接与转发"){Action("返回"){expanded=""}}
+    }
     val runtime=VMRuntime.workers.filter{it.busy}.mapNotNull{w->w.currentLaunch?.takeIf{it.backend==VMBackend.Gzvm}?.let{it.profileId to (w.slot to parseQemuGzvmConfigJson(it.configuration))}}.toMap()
     all.forEach{link->
         val k=link.mode
@@ -111,7 +128,13 @@ internal fun Networks(profiles:List<Pair<GzvmProfile,QemuGzvmConfig?>>,edit:(Str
             val conf=runtime[p.id]?.second ?: c
             conf?.network==true && k in conf.networks && conf.link(k).id==link.id
         }
-        if(link.id !in modes || k=="nat" || devices.isNotEmpty())Panel{
+        if(expanded.isEmpty()){
+            if(link==all.first()) Caption(if(link.id in modes)"默认连接" else "我的网络")
+            else if(link.id==modes.first())Caption("默认连接")
+            Panel{
+                Entry(icon(k),link.name,networkHint(k)+"  ·  "+devices.size+" 台引用"){expanded=link.id}
+            }
+        } else if(expanded==link.id) Panel{
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp),modifier=Modifier.padding(vertical=10.dp)){
                 Glyph(icon(k))
                 Column(Modifier.weight(1f)){
@@ -120,12 +143,15 @@ internal fun Networks(profiles:List<Pair<GzvmProfile,QemuGzvmConfig?>>,edit:(Str
                 }
                 if(link.id !in modes)TextButton({selected=link.id}){Text("编辑")} else Text("内置",fontSize=12.sp)
             }
-            if(devices.isEmpty())Caption("在虚拟机的网络设置中引用")
+            Caption(networkHint(k))
+            HorizontalDivider()
+            Caption("连接设备")
+            if(devices.isEmpty())Caption("在虚拟机配置中选择「网络」，点击网卡并选择此网络。")
             devices.forEach{(p,c)->
                 val live=runtime[p.id]
                 val conf=live?.second ?: c!!
                 val i=live?.let{VMNetwork.index(it.first,k)}
-                val detail=if(i==null)"未连接   ·   网卡 "+(conf.networks.indexOf(k)+1) else "tap$i   ·   "+if(k=="isolated")"无子网" else "100.99."+ (99+i)+".0/24"
+                val detail=if(i==null) "已关机 · 网卡 "+(conf.networks.indexOf(k)+1) else  "已连接 · "+if(k=="isolated")"无子网" else "100.99."+ (99+i)+".0/24"
                 Row(verticalAlignment=Alignment.CenterVertically){
                     val tint=if(live==null)MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary
                     Canvas(Modifier.width(34.dp).height(60.dp)){
@@ -136,7 +162,7 @@ internal fun Networks(profiles:List<Pair<GzvmProfile,QemuGzvmConfig?>>,edit:(Str
                     }
                     Box(Modifier.weight(1f).padding(start=8.dp)){Line(conf.name,detail,{edit(p.id)}){Icon(painterResource(R.drawable.next_vm),null)}}
                 }
-                if(k=="nat")conf.tcpForwards.forEach{(h,g)->Caption("TCP   127.0.0.1:$h   →   .10:$g")}
+                if(k=="nat" && conf.networks.first()==k)conf.tcpForwards.forEach{(h,g)->Caption("TCP   127.0.0.1:$h   →   .10:$g")}
             }
         }
     }
@@ -197,13 +223,13 @@ internal fun DiskShelf(profiles:List<Pair<GzvmProfile,QemuGzvmConfig?>>,active:B
         val chain by produceState("",selected,version){
             value=withContext(Dispatchers.IO){runCatching{tool("disk","info",selected)}.getOrElse{it.toString()}}
         }
-        if(chain.isEmpty())LinearProgressIndicator(Modifier.fillMaxWidth())
+        if(chain.isEmpty())SlowProgress()
         else if(page==1 && chain.startsWith("["))Snapshots(selected,JSONArray(chain).getJSONObject(0)){version++;revision++}
         else if(chain.startsWith("["))JSONArray(chain).rows().forEachIndexed{i,node->
             Panel{
                 Caption(if(i==0)"当前文件" else "↳  上级 $i")
                 Text(File(node.getString("filename")).name,fontWeight=FontWeight.Bold)
-                Caption(node.getString("format").uppercase()+"   ·   虚拟容量 "+bytes(node.getLong("virtual-size")))
+                Text(diskSummary(node),style=MaterialTheme.typography.bodyMedium)
             }
         }else Text(chain)
         if(!iso && page==0 && chain.startsWith("["))OfflineDisk(selected,JSONArray(chain))
@@ -236,7 +262,7 @@ private fun DependencyTree(selected:String,paths:List<String>,owners:Map<String,
         value=withContext(Dispatchers.IO){runCatching{tool("disk","graph",*(paths+selected).distinct().toTypedArray())}.getOrElse{it.toString()}}
     }
     Caption("资源库与已挂载路径   ·   从底盘到差分盘")
-    if(graph.isEmpty()){LinearProgressIndicator();return}
+    if(graph.isEmpty()){SlowProgress();return}
     if(!graph.startsWith("{")){Text(graph);return}
     val data=JSONObject(graph)
     val all=data.getJSONObject("nodes")
@@ -283,7 +309,7 @@ private fun Snapshots(path:String,head:JSONObject,refresh:()->Unit){
         Caption("关机磁盘快照   ·   不保存内存和 CPU 状态")
         ALSTextField("快照名称",name){name=it}
         TextButton({runOp("snapshot",name)},enabled=!busy&&name.isNotBlank()){Text("创建快照")}
-        if(busy)LinearProgressIndicator()
+        if(busy)SlowProgress()
         if(message.isNotEmpty())Caption(message)
     }
     val entries=head.optJSONArray("snapshots")?.rows().orEmpty()
@@ -360,7 +386,8 @@ private fun OfflineDisk(path:String,chain:JSONArray){
                 result=withContext(Dispatchers.IO){runCatching{
                     if(copy){
                         val more=if(code=="grow")arrayOf(Math.multiplyExact(size.toLong(),1048576L).toString()) else emptyArray()
-                        "已提交 · "+tool("tasks","submit","disk",code,source,target,*more)
+                        tool("tasks","submit","disk",code,source,target,*more)
+                        "已提交任务，可在监控中查看进度"
                     }else if(code=="map"){
                         val rows=JSONArray(tool("disk","map",source)).rows()
                         "共 ${rows.size} 个区段，数据 "+bytes(rows.filter{it.optBoolean("data")}.sumOf{it.getLong("length")})+

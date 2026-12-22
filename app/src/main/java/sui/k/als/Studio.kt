@@ -55,9 +55,11 @@ internal fun Entry(icon:Int,title:String,detail:String,go:()->Unit){
 internal fun Machine(name:String,status:String,c:QemuGzvmConfig?,files:List<String>,running:Boolean,open:()->Unit,
     menu:@Composable ()->Unit, launch:@Composable ()->Unit){
     val scheme=MaterialTheme.colorScheme
-    val os=(name+files.joinToString()).lowercase()
-    val ubuntu="ubuntu" in os
-    val alpine="alpine" in os
+    val os by produceState("",c){
+        value=if(c==null)"" else withContext(Dispatchers.IO){runCatching{guestSystem(c)}.getOrDefault("")}
+    }
+    val ubuntu=os=="Ubuntu"
+    val alpine=os=="Alpine"
     Panel {
         Row(Modifier.fillMaxWidth().clickable(onClick=open).padding(top=9.dp),verticalAlignment=Alignment.CenterVertically){
             val accent=when { ubuntu->Color(0xFFF66A35);alpine->Color(0xFF389DD9);else->scheme.primary }
@@ -71,10 +73,15 @@ internal fun Machine(name:String,status:String,c:QemuGzvmConfig?,files:List<Stri
                         moveTo(u,23*u);lineTo(12*u,8*u);lineTo(17*u,15*u);lineTo(21*u,10*u);lineTo(31*u,23*u);lineTo(21*u,16*u);lineTo(17*u,21*u);lineTo(12*u,14*u);close()
                     },Color.White)
                 }
+            } else if(os.isNotEmpty()) Box(Modifier.size(44.dp).background(scheme.primaryContainer,RoundedCornerShape(13.dp)),contentAlignment=Alignment.Center){
+                if(os=="Windows")Canvas(Modifier.size(24.dp)){
+                    val cell=size.width/2
+                    for(i in 0..3)drawRect(scheme.primary,androidx.compose.ui.geometry.Offset(i%2*cell,i/2*cell),androidx.compose.ui.geometry.Size(cell-2.dp.toPx(),cell-2.dp.toPx()))
+                } else Text(os.take(2),fontSize=18.sp,fontWeight=FontWeight.Bold,color=scheme.onPrimaryContainer)
             } else Glyph(R.drawable.machines)
             Column(Modifier.weight(1f).padding(start=12.dp)){
                 Text(name,fontSize=19.sp,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis)
-                Text("●  "+status,style=MaterialTheme.typography.bodySmall,color=when {
+                Text("●  "+status+if(os.isBlank())"" else "  ·  $os",style=MaterialTheme.typography.bodySmall,color=when {
                     running->scheme.primary;status=="异常退出"->scheme.error;else->scheme.onSurfaceVariant
                 })
             }
@@ -98,7 +105,7 @@ internal fun Machine(name:String,status:String,c:QemuGzvmConfig?,files:List<Stri
     }
 }
 
-internal fun networkName(k:String)=when(k){"nat"->"NAT 上网";"host"->"仅宿主";else->"隔离网络"}
+internal fun networkName(k:String)=when(k){"nat"->"共享上网（NAT）";"host"->"仅主机";else->"隔离网络"}
 
 @Composable
 internal fun Driver(status:String,enabled:Boolean,details:()->Unit,change:(String)->Unit,importFile:(String)->Unit){
@@ -109,7 +116,7 @@ internal fun Driver(status:String,enabled:Boolean,details:()->Unit,change:(Strin
     var path by rememberSaveable {mutableStateOf("")}
     Caption("内核模块")
     Panel {
-        Entry(R.drawable.chip_vm,"gzvm.ko",choices[fields["source"]] ?: if(status.contains("source=")) "未知来源" else "查看检测结果",details)
+        Entry(R.drawable.chip_vm,"虚拟化驱动",if("source" in fields) moduleSummary(status).substringBefore("\n") else "无法读取模块状态",details)
         if(fields["blocked"]=="yes") Text("已暂停自动加载",color=MaterialTheme.colorScheme.error)
         if(enabled){
             Line("加载策略",click={choosing=!choosing}){Text(choices[fields["policy"]] ?: "选择",color=MaterialTheme.colorScheme.primary);Icon(painterResource(R.drawable.expand_more),null)}
@@ -126,4 +133,22 @@ internal fun Driver(status:String,enabled:Boolean,details:()->Unit,change:(Strin
             }
         } else Text("关闭全部虚拟机后可切换模块",Modifier.padding(bottom=12.dp))
     }
+}
+
+internal fun moduleSummary(status:String):String {
+    val fields=status.trim().split(Regex("\\s+")).associate{it.substringBefore("=") to it.substringAfter("=")}
+    fun label(key:String)=when(fields[key]){
+        "auto"->"自动匹配"
+        "builtin"->"应用内置"
+        "system"->"系统自带"
+        "imported"->"手动导入"
+        else->"未知来源"
+    }
+    return buildString{
+        appendLine(if(fields["refs"]=="missing")"尚未加载" else label("source")+" · "+if(fields["refs"]=="0")"空闲" else "使用中")
+        appendLine("加载策略    "+label("policy"))
+        appendLine("自动加载    "+if(fields["blocked"]=="yes")"已暂停" else "允许")
+        appendLine("模块文件    gzvm.ko")
+        fields["build"]?.takeIf{it.length>=8}?.let{append("构建版本    "+it.take(8))}
+    }.trim()
 }

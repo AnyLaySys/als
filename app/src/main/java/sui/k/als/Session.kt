@@ -169,7 +169,7 @@ internal fun BoxScope.Session(launch:VMLaunch,hidden:Boolean,toggle:()->Unit,con
         if(page!=0)return@Column
         HorizontalDivider(Modifier.padding(vertical=8.dp))
         if(error.isNotEmpty())Text(error,color=c.error)
-        if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+        if(busy)SlowProgress()
         else if(request=="")Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
             TextButton({request="restart"}){Text("重启虚拟机")}
             TextButton({request="shutdown"}){Text("请求关机",color=c.error)}
