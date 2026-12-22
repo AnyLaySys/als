@@ -88,6 +88,7 @@ internal fun BoxScope.Session(launch:VMLaunch,hidden:Boolean,toggle:()->Unit,con
     var tucked by rememberSaveable{mutableStateOf(false)}
     BackHandler(expanded){expanded=false;request=""}
     var paste by remember{mutableStateOf<String?>(null)}
+    val channel=VMRuntime.selected.clipboard
     val serial=JSONObject(launch.configuration).optBoolean("serial",true)
     val terminal=VMRuntime.selected.console?.session?.emulator
     paste?.let{preview->
@@ -103,8 +104,8 @@ internal fun BoxScope.Session(launch:VMLaunch,hidden:Boolean,toggle:()->Unit,con
         TextButton({
             paste=null
             expanded=false
-            view.screen.postDelayed({view.screen.requestFocus();view.screen.sendText(preview)},180)
-        },enabled=preview.isNotEmpty()){Text("模拟键入")}},dismissButton={TextButton({paste=null}){Text("取消")}})
+            view.screen.postDelayed({view.screen.requestFocus();view.screen.sendText(preview, channel?.ready == true)},180)
+        },enabled=preview.isNotEmpty()){Text(if(channel?.ready==true)"粘贴到桌面" else "模拟键入")}},dismissButton={TextButton({paste=null}){Text("取消")}})
     }
     if(log)Reader(VMRuntime.selected.currentLaunch?.runId ?: launch.runId,name){log=false}
     if(!expanded){
@@ -159,6 +160,22 @@ internal fun BoxScope.Session(launch:VMLaunch,hidden:Boolean,toggle:()->Unit,con
                     }){Text("粘贴文本")}
                     TextButton({log=true}){Text("日志")}
                     TextButton({expanded=false;if(view.screen.holder.surface.isValid)view.screen.saveFrame(scope)}){Text("截图")}
+                }
+                if(channel != null) Row(verticalAlignment=Alignment.CenterVertically) {
+                    TextButton(enabled=channel.ready && channel.available,onClick={
+                        channel.copy { value ->
+                            if(activity.hasWindowFocus() && VMRuntime.selected.clipboard === channel) {
+                                if(!value.isNullOrEmpty()) activity.getSystemService(android.content.ClipboardManager::class.java)
+                                    .setPrimaryClip(android.content.ClipData.newPlainText("虚拟机桌面",value))
+                                else Toast.makeText(activity,"未读到桌面文本",Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }) { Text("复制到手机") }
+                    Caption(when {
+                        !channel.ready -> "等待桌面代理连接"
+                        !channel.available -> "请先在桌面复制文本"
+                        else -> "桌面文本可用"
+                    })
                 }
                 if(serial && terminal!=null)TextButton({
                     val output=terminal.screen.transcriptText.takeLast(32768)

@@ -29,7 +29,11 @@ internal fun VMBackend.prepare(configuration: String, allowCapture: Boolean = tr
         val config = if (allowCapture) it else it.copy(audioInput = false)
         val run = java.util.UUID.fromString(org.json.JSONObject(configuration).getString("_run"))
         val path = sui.k.als.ALSApplication.instance.filesDir.resolve("$run.qmp")
-        val args = config.toQemuGzvmArgs(VMNetwork.current.slot, org.json.JSONObject(configuration).getString("_profile")) + arrayOf("-qmp", "unix:$path,server=on,wait=off")
+        val args = config.toQemuGzvmArgs(VMNetwork.current.slot, org.json.JSONObject(configuration).getString("_profile")) + arrayOf(
+            "-device", "virtio-serial-pci,id=alsserial",
+            "-chardev", "socket,id=alsclip,path=${path.parent}/$run.clip,server=on,wait=off",
+            "-device", "virtserialport,bus=alsserial.0,chardev=alsclip,name=com.redhat.spice.0",
+            "-qmp", "unix:$path,server=on,wait=off")
         VMPreparedLaunch(args, config.audioOutput && config.audioInput) {
             QemuGzvmPreflight.run(config)
         }

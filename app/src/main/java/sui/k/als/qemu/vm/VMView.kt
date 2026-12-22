@@ -236,7 +236,7 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
         }
     }
 
-    internal fun sendText(text:String):Boolean {
+    internal fun sendText(text:String, desktop:Boolean=false):Boolean {
         if(text.isEmpty())return true
         fun reject(message:String):Boolean {
             android.widget.Toast.makeText(context,message,android.widget.Toast.LENGTH_LONG).show()
@@ -245,8 +245,23 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
         if(text.length>4096)return reject("请分段发送，每次最多 4096 个字符")
         val chars=text.replace("\r\n","\n").replace('\r','\n')
         val events=KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(chars.toCharArray())
-        if(events==null || events.any{linuxScanCode(it.keyCode)<=0})
-            return reject("图形键盘无法输入这些字符，请使用支持中文的串口终端")
+        if(desktop || events==null || events.any{linuxScanCode(it.keyCode)<=0}) {
+            val channel = worker.clipboard?.takeIf { it.ready }
+                ?: return reject("桌面剪贴板未连接，请登录桌面并启动 spice-vdagent")
+            channel.offer(chars) { sent ->
+                if(!sent) reject("文本发送失败")
+                else postDelayed({
+                    if(isAttachedToWindow && hasWindowFocus() && worker === VMRuntime.selected && worker.clipboard === channel) {
+                        val ctrl = KeyEvent.KEYCODE_CTRL_LEFT
+                        val held = isKeyCodeDown(ctrl)
+                        if(!held) setKeyCode(ctrl,true)
+                        tapKeyCode(KeyEvent.KEYCODE_V)
+                        if(!held) setKeyCode(ctrl,false)
+                    }
+                },150)
+            }
+            return true
+        }
         val start=pending.isEmpty()
         pending.addAll(events)
         if(start)post(typeNext)

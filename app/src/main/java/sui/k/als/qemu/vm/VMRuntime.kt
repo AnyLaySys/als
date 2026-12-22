@@ -49,6 +49,8 @@ internal class VMInstance(val slot: Int) {
     private var restarting = false
     private var cleanExit = false
     private var token = 0L
+    var clipboard by mutableStateOf<DesktopClipboard?>(null)
+        private set
     var reachedRunning = false
         private set
     var state by mutableStateOf(VMRunState.Idle)
@@ -193,6 +195,7 @@ internal class VMInstance(val slot: Int) {
         if (value == token && state == VMRunState.Starting) {
             pid = process
             launch?.let { vm -> runCatching { RunFiles.forVM(vm).update { put("state","running").put("pid",process) } } }
+            launch?.takeIf { it.backend == VMBackend.Gzvm }?.let { clipboard = DesktopClipboard(it.runId) }
             reachedRunning = true
             state = VMRunState.Running
         }
@@ -258,6 +261,8 @@ internal class VMInstance(val slot: Int) {
         }
         launch?.let { vm ->
             val files = ALSApplication.instance.filesDir
+            clipboard?.close()
+            clipboard = null
             files.resolve("${vm.runId}.qmp").delete()
             val result = failureMessage ?: when {
                 restarting -> "Restarting"
