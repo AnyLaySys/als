@@ -72,7 +72,7 @@ private fun VMView.saveFrame(scope:CoroutineScope){
 @Composable
 internal fun BoxScope.Session(launch:VMLaunch,hidden:Boolean,toggle:()->Unit,console:()->Unit,mode:DisplayControls,view:VMDisplay,displayWidth:Int,displayHeight:Int){
     val profile=launch.profileId
-    if(profile==null && !launch.softKeyboard)return
+
     val name=remember(launch){JSONObject(launch.configuration).optString("name")}
     val activity=LocalContext.current as android.app.Activity
     val c=MaterialTheme.colorScheme
@@ -171,6 +171,7 @@ internal fun BoxScope.Session(launch:VMLaunch,hidden:Boolean,toggle:()->Unit,con
                     Shortcut(R.drawable.logs_vm,"日志"){log=true}
                 }
                 Row(Modifier.fillMaxWidth()){
+                    Shortcut(R.drawable.keyboard_alt_24,if(hidden)"显示按键" else "隐藏按键"){toggle();expanded=false}
                     Shortcut(R.drawable.chip_vm,"本机终端"){expanded=false;activity.startActivity(android.content.Intent(activity,MainActivity::class.java).putExtra("destination",Destination.Sessions.name))}
                     if(serial)Shortcut(R.drawable.terminal,"串口终端"){expanded=false;console()}
                     Shortcut(R.drawable.machines,"转后台"){activity.finish()}

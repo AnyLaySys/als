@@ -517,7 +517,7 @@ internal fun VMScreen(launch: VMLaunch, onRetry: () -> Unit, onConsole: () -> Un
             key(worker){AndroidView(factory = {
                 view
             }, modifier = Modifier.fillMaxSize(), update = {
-                it.configure(displayWidth, displayHeight, hidden || imeUp)
+                it.configure(displayWidth, displayHeight, hidden || imeUp) { hidden=true }
                 it.screen.capture=controls.capture
                 it.screen.relative=controls.relative
                 val fit=controls.fit

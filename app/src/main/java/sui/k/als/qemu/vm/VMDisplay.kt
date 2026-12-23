@@ -10,7 +10,14 @@ class VMDisplay(context: Context) : FrameLayout(context) {
     internal val screen = VMView(context)
     private val display get() = screen
     private val keyboard = VMKeyboard(context, display)
+    private var keyboardInset = 0
     init {
+        keyboard.onInset = {
+            if (keyboardInset != it) {
+                keyboardInset = it
+                resize?.invoke()
+            }
+        }
         addView(
             display, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         )
@@ -18,10 +25,14 @@ class VMDisplay(context: Context) : FrameLayout(context) {
         post(keyboard::applyLayout)
     }
 
-    fun configure(width: Int, height: Int, hideKeyboard: Boolean) {
+    fun configure(width: Int, height: Int, hideKeyboard: Boolean, onHide: () -> Unit) {
+        keyboard.onHide = onHide
         display.configure(width, height)
         if (hideKeyboard && keyboard.visibility == VISIBLE) keyboard.release()
-        keyboard.visibility = if (hideKeyboard) GONE else VISIBLE
+        if (hideKeyboard != (keyboard.visibility == GONE)) {
+            keyboard.visibility = if (hideKeyboard) GONE else VISIBLE
+            keyboard.applyLayout()
+        }
     }
 
     fun hideIme() { context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(screen.windowToken, 0) }
@@ -43,11 +54,12 @@ class VMDisplay(context: Context) : FrameLayout(context) {
     fun scaleTo(fit:Boolean, w:Int, h:Int) {
         resize={scaleTo(fit,w,h)}
         if(width==0 || height==0)return
-        val scale=minOf(width.toFloat()/w,height.toFloat()/h,if(fit)Float.MAX_VALUE else 1f)
+        val scale=minOf(width.toFloat()/w,(height-keyboardInset).coerceAtLeast(1).toFloat()/h,if(fit)Float.MAX_VALUE else 1f)
         val x=(w*scale).toInt()
         val y=(h*scale).toInt()
         val lp=display.layoutParams as LayoutParams
-        if(lp.width!=x || lp.height!=y)display.layoutParams=LayoutParams(x,y,Gravity.CENTER)
+        if(lp.width!=x || lp.height!=y || lp.bottomMargin!=keyboardInset/2)
+            display.layoutParams=LayoutParams(x,y,Gravity.CENTER).apply { bottomMargin=keyboardInset/2 }
     }
     fun releaseInput(){
         keyboard.release()

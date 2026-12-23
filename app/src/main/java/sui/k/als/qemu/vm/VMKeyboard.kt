@@ -39,7 +39,7 @@ internal class VMKeyboard @JvmOverloads constructor(
         const val FLOATING_FULL_HEIGHT_PORTRAIT_RATIO = 0.36f
         const val FLOATING_COMPACT_WIDTH_DP = 324f
         val compactRows = arrayOf(
-            arrayOf("Esc", "F1", "F2", "F3", "·", "F4", "F5", "F6", "Del"),
+            arrayOf("Esc", "F1", "F2", "F3", "·", "F4", "F5", "F6", "Del", "×"),
             arrayOf("Shift", "F7", "F8", "F9", UP, "F10", "F11", "F12", "Back"),
             arrayOf("Tab", "Ctrl", "Alt", LEFT, DOWN, RIGHT, "Home", "End", "Enter")
         )
@@ -59,7 +59,7 @@ internal class VMKeyboard @JvmOverloads constructor(
                 "F10",
                 "F11",
                 "F12",
-                "Del"
+                "Del", "×"
             ),
             arrayOf("`", "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=", "Back"),
             arrayOf("Tab", "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "[", "]", "\\"),
@@ -169,10 +169,14 @@ internal class VMKeyboard @JvmOverloads constructor(
             gravity = Gravity.BOTTOM or Gravity.START
         }
         isClickable = true
-        setBackgroundColor(Color.argb(224, 23, 25, 29))
+
         setOnHoverListener { _, _ -> true }
         setOnGenericMotionListener { _, _ -> true }
     }
+
+    var onHide: () -> Unit = {}
+    var onInset: (Int) -> Unit = {}
+    private val panel = Paint().apply { color = Color.rgb(23, 25, 29) }
 
     internal fun applyLayout() {
         val host = parent as? View ?: return
@@ -204,7 +208,7 @@ internal class VMKeyboard @JvmOverloads constructor(
 
             fullKeyboardVisible && !portrait -> {
                 params.width = FrameLayout.LayoutParams.MATCH_PARENT
-                params.height = FrameLayout.LayoutParams.MATCH_PARENT
+                params.height = hostHeight * 46 / 100
                 params.gravity = Gravity.BOTTOM or Gravity.START
             }
 
@@ -220,6 +224,11 @@ internal class VMKeyboard @JvmOverloads constructor(
                 params.gravity = Gravity.BOTTOM or Gravity.START
             }
         }
+        onInset(when {
+            floating || visibility != VISIBLE -> 0
+            fullKeyboardVisible && portrait -> params.height / 2
+            else -> params.height
+        })
         layoutParams = params
         translationX = if (floating) floatingOffsetX else 0f
         translationY = if (floating) floatingOffsetY else 0f
@@ -230,6 +239,7 @@ internal class VMKeyboard @JvmOverloads constructor(
         if (!::display.isInitialized) {
             return
         }
+        fullKeyboardVisible = false
         finishAll()
         finishTouchpad()
         releaseModifiers()
@@ -245,7 +255,7 @@ internal class VMKeyboard @JvmOverloads constructor(
 
     private fun rows() = if (fullKeyboardVisible) fullRows else compactRows
 
-    private fun isControlKey(label: String) = label.isEmpty() || label == "·"
+    private fun isControlKey(label: String) = label.isEmpty() || label == "·" || label == "×"
 
     private fun isModifier(label: String) =
         label == "Ctrl" || label == "Shift" || label == "Alt" || label == "Caps"
@@ -257,6 +267,7 @@ internal class VMKeyboard @JvmOverloads constructor(
         val top = areaTop()
         val width = areaWidth()
         val rowHeight = areaHeight() / rows.size
+        canvas.drawRect(left, top, left + width, top + areaHeight(), panel)
         rows.forEachIndexed { index, row ->
             drawRow(canvas, row, left, top + index * rowHeight, width, rowHeight)
         }
@@ -301,7 +312,7 @@ internal class VMKeyboard @JvmOverloads constructor(
 
     private fun displayLabel(label: String): String {
         if (isControlKey(label)) {
-            return ""
+            return when (label) { "×" -> "×"; "·" -> "▲"; else -> "▼" }
         }
         if (isModifier(label) || label.length > 1) {
             return label
@@ -407,7 +418,7 @@ internal class VMKeyboard @JvmOverloads constructor(
             val dx = if (index >= 0) rawX(event, index) - touch.downRawX else 0f
             val dy = if (index >= 0) rawY(event, index) - touch.downRawY else 0f
             if (!touch.moved && dx * dx + dy * dy <= touchSlop * touchSlop) {
-                tapControlKey()
+                if (touch.label == "×") onHide() else tapControlKey()
             }
         }
         touches.remove(pointerId)
@@ -439,7 +450,7 @@ internal class VMKeyboard @JvmOverloads constructor(
             val dy = rawY - touch.downRawY
             if (dx * dx + dy * dy > touchSlop * touchSlop) {
                 touch.moved = true
-                if (isControlKey(touch.label)) {
+                if (isControlKey(touch.label) && touch.label != "×") {
                     if (!touch.floatingDrag) {
                         touch.floatingDrag = true
                         if (!floating) {
@@ -520,7 +531,7 @@ internal class VMKeyboard @JvmOverloads constructor(
         return null
     }
 
-    private fun portrait() = height >= width
+    private fun portrait() = (parent as View).let { it.height >= it.width }
 
     private fun areaAt(x: Float, y: Float): Int {
         if (floating || !fullKeyboardVisible) {
