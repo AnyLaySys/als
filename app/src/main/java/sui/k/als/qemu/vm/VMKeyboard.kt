@@ -169,7 +169,7 @@ internal class VMKeyboard @JvmOverloads constructor(
             gravity = Gravity.BOTTOM or Gravity.START
         }
         isClickable = true
-        setBackgroundColor(Color.TRANSPARENT)
+        setBackgroundColor(Color.argb(224, 23, 25, 29))
         setOnHoverListener { _, _ -> true }
         setOnGenericMotionListener { _, _ -> true }
     }
@@ -275,7 +275,7 @@ internal class VMKeyboard @JvmOverloads constructor(
                 textPaint.color = if (modifierActive(label)) {
                     Color.rgb(168, 199, 250)
                 } else {
-                    KEY_LABEL_COLOR
+                    Color.WHITE
                 }
                 canvas.drawText(
                     text,

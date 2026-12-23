@@ -506,23 +506,24 @@ internal fun VMScreen(launch: VMLaunch, onRetry: () -> Unit, onConsole: () -> Un
             }
         }
     } else {
-        var hidden by remember(launch){mutableStateOf(launch.hideKeyboard)}
+        var hidden by worker.keysHidden
         DisposableEffect(activity){
             val original=activity?.requestedOrientation
             onDispose{if(original!=null)activity.requestedOrientation=original}
         }
+        val imeUp=androidx.compose.foundation.layout.WindowInsets.ime.getBottom(LocalDensity.current)>0
         val view=remember(worker){VMDisplay(context)}
         Box(modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).then(if(controls.full)Modifier else Modifier.systemBarsPadding())){
             key(worker){AndroidView(factory = {
                 view
             }, modifier = Modifier.fillMaxSize(), update = {
-                it.configure(displayWidth, displayHeight, hidden, launch.softKeyboard)
+                it.configure(displayWidth, displayHeight, hidden || imeUp)
                 it.screen.capture=controls.capture
                 it.screen.relative=controls.relative
                 val fit=controls.fit
                 it.post{it.scaleTo(fit,displayWidth,displayHeight)}
             })}
-            Session(launch,hidden,{hidden=!hidden},onConsole,controls,view)
+            Session(launch,hidden,{hidden=!hidden},onConsole,controls,view,displayWidth,displayHeight)
         }
     }
 }

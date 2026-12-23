@@ -10,29 +10,25 @@ class VMDisplay(context: Context) : FrameLayout(context) {
     internal val screen = VMView(context)
     private val display get() = screen
     private val keyboard = VMKeyboard(context, display)
-    private val softKeyboardButton =
-        LayoutInflater.from(context).inflate(R.layout.vm_keyboard, this, false) as ImageView
-
     init {
         addView(
             display, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
         )
         addView(keyboard)
-        addView(softKeyboardButton)
-        softKeyboardButton.setOnClickListener {
-            display.requestFocus()
-            display.post {
-                context.getSystemService(InputMethodManager::class.java)?.showSoftInput(display, 0)
-            }
-        }
         post(keyboard::applyLayout)
     }
 
-    fun configure(width: Int, height: Int, hideKeyboard: Boolean, softKeyboard: Boolean) {
+    fun configure(width: Int, height: Int, hideKeyboard: Boolean) {
         display.configure(width, height)
         if (hideKeyboard && keyboard.visibility == VISIBLE) keyboard.release()
         keyboard.visibility = if (hideKeyboard) GONE else VISIBLE
-        softKeyboardButton.visibility = if (softKeyboard) VISIBLE else GONE
+    }
+
+    fun hideIme() { context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(screen.windowToken, 0) }
+
+    fun showIme() {
+        screen.requestFocus()
+        screen.post { context.getSystemService(InputMethodManager::class.java)?.showSoftInput(screen, 0) }
     }
 
     // Route physical keyboards before the IME consumes navigation and shortcuts.

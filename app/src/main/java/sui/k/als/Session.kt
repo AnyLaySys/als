@@ -70,8 +70,9 @@ private fun VMView.saveFrame(scope:CoroutineScope){
 }
 
 @Composable
-internal fun BoxScope.Session(launch:VMLaunch,hidden:Boolean,toggle:()->Unit,console:()->Unit,mode:DisplayControls,view:VMDisplay){
-    val profile=launch.profileId ?: return
+internal fun BoxScope.Session(launch:VMLaunch,hidden:Boolean,toggle:()->Unit,console:()->Unit,mode:DisplayControls,view:VMDisplay,displayWidth:Int,displayHeight:Int){
+    val profile=launch.profileId
+    if(profile==null && !launch.softKeyboard)return
     val name=remember(launch){JSONObject(launch.configuration).optString("name")}
     val activity=LocalContext.current as android.app.Activity
     val c=MaterialTheme.colorScheme
@@ -85,6 +86,8 @@ internal fun BoxScope.Session(launch:VMLaunch,hidden:Boolean,toggle:()->Unit,con
     val height=with(LocalDensity.current){LocalConfiguration.current.screenHeightDp.dp.toPx()}
     var fraction by rememberSaveable{mutableFloatStateOf(-.18f)}
     var page by remember{mutableIntStateOf(0)}
+    fun openTools(){view.hideIme();page=0;expanded=true}
+    fun ime(){expanded=false;view.showIme()}
     var tucked by rememberSaveable{mutableStateOf(false)}
     BackHandler(expanded){expanded=false;request=""}
     var paste by remember{mutableStateOf<String?>(null)}
@@ -113,53 +116,64 @@ internal fun BoxScope.Session(launch:VMLaunch,hidden:Boolean,toggle:()->Unit,con
             Box(Modifier.align(if(side)Alignment.CenterStart else Alignment.CenterEnd)
                 .offset{IntOffset(0,(height*fraction).toInt())}.size(16.dp,112.dp)
                 .pointerInput(side){detectHorizontalDragGestures{change,dx->
-                    if(if(side)dx>0 else dx<0){change.consume();tucked=false;expanded=true}
+                    if(if(side)dx>0 else dx<0){change.consume();tucked=false;openTools()}
                 }})
-            BackHandler{tucked=false;expanded=true}
+            BackHandler{tucked=false;openTools()}
             return
         }
         Box(Modifier.align(if(side)Alignment.CenterStart else Alignment.CenterEnd)
             .offset{IntOffset(0,(height*fraction).toInt())}
             .pointerInput(height){detectVerticalDragGestures{change,dy->change.consume();fraction=(fraction+dy/height).coerceIn(-.39f,.39f)}}
-            .clickable{expanded=true}.size(34.dp,64.dp),contentAlignment=if(side)Alignment.CenterStart else Alignment.CenterEnd){
-            Box(Modifier.size(22.dp,54.dp).background(c.primaryContainer.copy(alpha=.90f),RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){
-                Icon(painterResource(R.drawable.more_vm),"运行控制",tint=c.onPrimaryContainer)
-            }
+            .combinedClickable(onClickLabel="运行工具",onLongClickLabel="软键盘",
+                onLongClick={ime()},onClick={openTools()})
+            .size(28.dp,72.dp),contentAlignment=if(side)Alignment.CenterStart else Alignment.CenterEnd){
+            Box(Modifier.padding(horizontal=5.dp).size(5.dp,44.dp)
+                .background(Color.Black.copy(alpha=.42f),RoundedCornerShape(4.dp))
+                .padding(1.dp).fillMaxSize().background(Color.White.copy(alpha=.68f),RoundedCornerShape(3.dp)))
         }
         return
     }
     val portrait=LocalConfiguration.current.screenHeightDp>LocalConfiguration.current.screenWidthDp
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha=.38f)).clickable{expanded=false;request=""})
-    CompositionLocalProvider(LocalContentColor provides c.onSurface){
-    Column(Modifier.align(if(portrait)Alignment.BottomCenter else Alignment.CenterEnd).padding(12.dp)
-        .widthIn(max=420.dp).fillMaxWidth().background(c.surface,RoundedCornerShape(24.dp)).clickable(enabled=false){}
-        .verticalScroll(rememberScrollState()).padding(16.dp)){
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha=.18f)).clickable{expanded=false;request=""})
+    MaterialTheme(colorScheme=darkColorScheme(primary=Color.White,onPrimary=Color.Black,
+        surface=Color(0xff191a1c),onSurface=Color.White,onSurfaceVariant=Color(0xffb3b5ba),
+        primaryContainer=Color(0xff393b40),onPrimaryContainer=Color.White)){
+    CompositionLocalProvider(LocalContentColor provides Color.White){
+    Column(Modifier.align(if(portrait)Alignment.BottomCenter else if(side)Alignment.CenterStart else Alignment.CenterEnd)
+        .safeDrawingPadding().padding(10.dp).widthIn(max=if(portrait)420.dp else 302.dp).fillMaxWidth()
+        .background(Color(0xfa191a1c),RoundedCornerShape(18.dp)).clickable(enabled=false){}
+        .verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=10.dp)){
         Row(verticalAlignment=Alignment.CenterVertically){
-            Column(Modifier.weight(1f)){
-                Text(name,fontWeight=FontWeight.Bold,fontSize=20.sp)
-                Caption("实例 "+(VMRuntime.selected.slot+1)+"   /   "+launch.width+" × "+launch.height)
-            }
-            Action("收起"){expanded=false;request=""}
+            Text(name,Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.Medium,fontSize=16.sp)
+            Text("${displayWidth} × ${displayHeight}",fontSize=12.sp,color=Color.LightGray)
+            IconButton({expanded=false;request=""}){Icon(painterResource(R.drawable.expand_more),"收起")}
         }
-        Spacer(Modifier.height(14.dp))
-        Strip(listOf("常用","显示","输入"),page){page=it;request=""}
+        Row(Modifier.fillMaxWidth()){
+            listOf("快捷","显示","输入","电源").forEachIndexed { index,title ->
+                Column(Modifier.weight(1f).clickable{page=index;request=""},horizontalAlignment=Alignment.CenterHorizontally){
+                    Text(title,Modifier.padding(vertical=10.dp),fontSize=14.sp,color=if(page==index)Color.White else Color.LightGray)
+                    Box(Modifier.fillMaxWidth().height(2.dp).background(if(page==index)Color.White else Color(0xff343538)))
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
         when(page){
             0->{
-                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                    Action(if(hidden)"功能键" else "收起键盘"){toggle();expanded=false}
-                    Action("后台运行"){activity.finish()}
-                }
-                Row{
-                    TextButton({expanded=false;activity.startActivity(android.content.Intent(activity,MainActivity::class.java).putExtra("destination",Destination.Sessions.name))}){Text("本机终端")}
-                    if(serial)TextButton({expanded=false;console()}){Text("串口终端")}
-                }
-                Row{
-                    TextButton({
+                Row(Modifier.fillMaxWidth()){
+                    Shortcut(R.drawable.keyboard_alt_24,"软键盘"){
+                        ime()
+                    }
+                    Shortcut(R.drawable.paste_vm,"粘贴"){
                         paste=activity.getSystemService(android.content.ClipboardManager::class.java)
                             .primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
-                    }){Text("粘贴文本")}
-                    TextButton({log=true}){Text("日志")}
-                    TextButton({expanded=false;if(view.screen.holder.surface.isValid)view.screen.saveFrame(scope)}){Text("截图")}
+                    }
+                    Shortcut(R.drawable.preview,"截图"){expanded=false;if(view.screen.holder.surface.isValid)view.screen.saveFrame(scope)}
+                    Shortcut(R.drawable.logs_vm,"日志"){log=true}
+                }
+                Row(Modifier.fillMaxWidth()){
+                    Shortcut(R.drawable.chip_vm,"本机终端"){expanded=false;activity.startActivity(android.content.Intent(activity,MainActivity::class.java).putExtra("destination",Destination.Sessions.name))}
+                    if(serial)Shortcut(R.drawable.terminal,"串口终端"){expanded=false;console()}
+                    Shortcut(R.drawable.machines,"转后台"){activity.finish()}
                 }
                 if(channel != null) Row(verticalAlignment=Alignment.CenterVertically) {
                     TextButton(enabled=channel.ready && channel.available,onClick={
@@ -177,12 +191,6 @@ internal fun BoxScope.Session(launch:VMLaunch,hidden:Boolean,toggle:()->Unit,con
                         else -> "桌面文本可用"
                     })
                 }
-                if(serial && terminal!=null)TextButton({
-                    val output=terminal.screen.transcriptText.takeLast(32768)
-                    if(output.isNotBlank())activity.getSystemService(android.content.ClipboardManager::class.java)
-                        .setPrimaryClip(android.content.ClipData.newPlainText("串口输出",output))
-                    else Toast.makeText(activity,"暂无串口输出",Toast.LENGTH_SHORT).show()
-                }){Text("复制最近串口输出")}
                 VMRuntime.workers.filter{it.busy && it!=VMRuntime.selected}.forEach{w->
                     val other=w.currentLaunch ?: return@forEach
                     Entry(R.drawable.machines,JSONObject(other.configuration).optString("name"),"切换至实例 "+(w.slot+1)){
@@ -202,7 +210,8 @@ internal fun BoxScope.Session(launch:VMLaunch,hidden:Boolean,toggle:()->Unit,con
                     TextButton({tucked=true;expanded=false;Toast.makeText(activity,"从原位置向内滑或按返回唤出",Toast.LENGTH_LONG).show()}){Text("隐藏手柄")}
                 }
             }
-            else->{
+            2->{
+                Row(verticalAlignment=Alignment.CenterVertically){ Text("屏幕功能键",Modifier.weight(1f)); Switch(!hidden,{toggle()}) }
                 Caption("指针  ·  触控板轻点左键，长按右键")
                 Strip(listOf("直接触控","相对触控板"),if(mode.relative)1 else 0){view.releaseInput();mode.relative=it==1}
                 Row(verticalAlignment=Alignment.CenterVertically){
@@ -211,12 +220,17 @@ internal fun BoxScope.Session(launch:VMLaunch,hidden:Boolean,toggle:()->Unit,con
                 }
                 Row{
                     TextButton({view.releaseInput();expanded=false}){Text("释放按键与指针")}
-                    TextButton({expanded=false;view.screen.requestFocus();activity.getSystemService(android.view.inputmethod.InputMethodManager::class.java).showSoftInput(view.screen,0)}){Text("软键盘")}
                 }
+                if(serial && terminal!=null)TextButton({
+                    val output=terminal.screen.transcriptText.takeLast(32768)
+                    if(output.isNotBlank())activity.getSystemService(android.content.ClipboardManager::class.java)
+                        .setPrimaryClip(android.content.ClipData.newPlainText("串口输出",output))
+                    else Toast.makeText(activity,"暂无串口输出",Toast.LENGTH_SHORT).show()
+                }){Text("复制最近串口输出")}
             }
         }
-        if(page!=0)return@Column
-        HorizontalDivider(Modifier.padding(vertical=8.dp))
+        if(page!=3)return@Column
+        if(profile==null){Text("请在虚拟机内关机");return@Column}
         if(error.isNotEmpty())Text(error,color=c.error)
         if(busy)SlowProgress()
         else if(request=="")Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly){
@@ -238,4 +252,15 @@ internal fun BoxScope.Session(launch:VMLaunch,hidden:Boolean,toggle:()->Unit,con
         }
     }
 }
+}
+}
+
+@Composable
+private fun RowScope.Shortcut(icon:Int,title:String,action:()->Unit){
+    Column(Modifier.weight(1f).clickable(onClick=action).padding(vertical=11.dp),
+        horizontalAlignment=Alignment.CenterHorizontally){
+        Icon(painterResource(icon),null,Modifier.size(22.dp))
+        Spacer(Modifier.height(6.dp))
+        Text(title,fontSize=12.sp,maxLines=1)
+    }
 }

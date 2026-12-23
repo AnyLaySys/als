@@ -36,6 +36,7 @@ internal object VMRuntime {
 }
 
 internal class VMInstance(val slot: Int) {
+    var keysHidden = androidx.compose.runtime.mutableStateOf(false)
     var pid = 0
         private set
     var console: sui.k.als.tty.TTYInstance? = null
@@ -73,6 +74,7 @@ internal class VMInstance(val slot: Int) {
     }
 
     private fun begin(value: VMLaunch, preserveSurface: Boolean) {
+        keysHidden.value = value.hideKeyboard
         pid = 0
         cleanExit = false
         token++
