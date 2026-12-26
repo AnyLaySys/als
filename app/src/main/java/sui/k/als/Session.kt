@@ -143,9 +143,25 @@ internal fun BoxScope.Session(launch:VMLaunch,hidden:Boolean,toggle:()->Unit,con
         .safeDrawingPadding().padding(10.dp).widthIn(max=if(portrait)420.dp else 302.dp).fillMaxWidth()
         .background(Color(0xfa191a1c),RoundedCornerShape(18.dp)).clickable(enabled=false){}
         .verticalScroll(rememberScrollState()).padding(horizontal=16.dp,vertical=10.dp)){
+        val cfgJson = remember(launch) { runCatching { JSONObject(launch.configuration) }.getOrNull() }
+        val gpuBadge = when (cfgJson?.optString("displayDevice")) {
+            "virtio-gpu-kbase-pci" -> "Mali 原生"
+            "virtio-gpu-gl-pci" -> "VirGL"
+            "ramfb" -> "ramfb"
+            else -> ""
+        }
         Row(verticalAlignment=Alignment.CenterVertically){
-            Text(name,Modifier.weight(1f),maxLines=1,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.Medium,fontSize=16.sp)
-            Text("${displayWidth} × ${displayHeight}",fontSize=12.sp,color=Color.LightGray)
+            Column(Modifier.weight(1f)) {
+                Text(name,maxLines=1,overflow=TextOverflow.Ellipsis,fontWeight=FontWeight.Medium,fontSize=16.sp)
+                Text(
+                    buildString {
+                        append("${displayWidth} × ${displayHeight}")
+                        if (gpuBadge.isNotEmpty()) append("  ·  $gpuBadge")
+                    },
+                    fontSize = 12.sp,
+                    color = Color.LightGray
+                )
+            }
             IconButton({expanded=false;request=""}){Icon(painterResource(R.drawable.expand_more),"收起")}
         }
         Row(Modifier.fillMaxWidth()){
@@ -175,6 +191,22 @@ internal fun BoxScope.Session(launch:VMLaunch,hidden:Boolean,toggle:()->Unit,con
                     Shortcut(R.drawable.chip_vm,"本机终端"){expanded=false;activity.startActivity(android.content.Intent(activity,MainActivity::class.java).putExtra("destination",Destination.Sessions.name))}
                     if(serial)Shortcut(R.drawable.terminal,"串口终端"){expanded=false;console()}
                     Shortcut(R.drawable.machines,"转后台"){activity.finish()}
+                }
+                if (cfgJson?.optBoolean("network", false) == true) {
+                    val slot = VMRuntime.selected.slot
+                    val fwds = cfgJson.optJSONObject("tcpForwards")
+                    var sshFwdPort: String? = null
+                    fwds?.keys()?.forEach { k -> if (fwds.optInt(k) == 22) sshFwdPort = k }
+                    val sshCmd = sshFwdPort?.let { "ssh -p $it ubuntu@127.0.0.1" }
+                        ?: "ssh ubuntu@100.99.${99 + slot}.10"
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(sshCmd, Modifier.weight(1f), fontSize = 12.sp, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        TextButton({
+                            activity.getSystemService(android.content.ClipboardManager::class.java)
+                                ?.setPrimaryClip(android.content.ClipData.newPlainText("SSH", sshCmd))
+                            Toast.makeText(activity, "已复制：$sshCmd", Toast.LENGTH_SHORT).show()
+                        }) { Text("复制 SSH") }
+                    }
                 }
                 if(channel != null) Row(verticalAlignment=Alignment.CenterVertically) {
                     TextButton(enabled=channel.ready && channel.available,onClick={

@@ -15,11 +15,16 @@ import java.util.UUID
 internal const val managementSocket = "sui.k.als.manager.v1"
 
 class ManagerService : Service() {
+    companion object {
+        @Volatile var running = false
+            private set
+    }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var server: LocalServerSocket
 
     override fun onCreate() {
         super.onCreate()
+        running = true
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel("manager", "ALS", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
@@ -42,6 +47,7 @@ class ManagerService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
 
     override fun onDestroy() {
+        running = false
         scope.cancel()
         server.close()
         super.onDestroy()

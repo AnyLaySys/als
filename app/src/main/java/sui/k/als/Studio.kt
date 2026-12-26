@@ -107,6 +107,108 @@ internal fun Machine(name:String,status:String,c:QemuGzvmConfig?,files:List<Stri
 
 internal fun networkName(k:String)=when(k){"nat"->"共享上网（NAT）";"host"->"仅主机";else->"隔离网络"}
 
+internal data class DaemonSnapshot(
+    val managerRunning: Boolean = false,
+    val managerPid: Int = 0,
+    val socketReady: Boolean = false,
+    val powerdPid: Int = 0,
+    val gpuFreqMhz: Int = 0,
+    val gpuOpp: Int = -1
+)
+
+internal fun probeDaemonSnapshot(): DaemonSnapshot {
+    val managerUp = ManagerService.running
+    val managerPid = android.os.Process.myPid()
+    val script = """
+        echo "SOCK=$(grep -q 'sui.k.als.manager.v1' /proc/net/unix 2>/dev/null && echo 1 || echo 0)"
+        PPID_VAL=$(pidof panvk-kbase-powerd 2>/dev/null | awk '{print $1}')
+        if [ -z "${'$'}PPID_VAL" ]; then
+            PPID_VAL=$(ps -ef 2>/dev/null | awk '/panvk-kbase-powerd/ && !/awk/ {print $2; exit}')
+        fi
+        echo "POWERD=${'$'}{PPID_VAL:-0}"
+        if [ -r /proc/gpufreqv2/gpufreq_status ]; then
+            grep -m1 '\[GPU   OPP\]' /proc/gpufreqv2/gpufreq_status 2>/dev/null || true
+        fi
+    """.trimIndent()
+    var sockReady = false
+    var powerdPid = 0
+    var freqMhz = 0
+    var opp = -1
+    runCatching {
+        val out = rootRead(script)
+        for (line in out.lines()) {
+            when {
+                line.startsWith("SOCK=") -> sockReady = line.removePrefix("SOCK=").trim() == "1"
+                line.startsWith("POWERD=") -> powerdPid = line.removePrefix("POWERD=").trim().toIntOrNull() ?: 0
+                line.contains("Freq:") -> {
+                    Regex("""Index:\s*(\d+)""").find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { opp = it }
+                    Regex("""Freq:\s*(\d+)""").find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { freqMhz = it / 1000 }
+                }
+            }
+        }
+    }
+    return DaemonSnapshot(managerUp, managerPid, sockReady || managerUp, powerdPid, freqMhz, opp)
+}
+
+@Composable
+internal fun DaemonStatusCard(
+    snapshot: DaemonSnapshot?,
+    liveWorkers: List<Pair<Int, Int>>,
+    onRefresh: () -> Unit,
+    onStartManager: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    Caption("守护进程与服务状态")
+    Panel {
+        if (snapshot == null) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("正在检测守护进程状态…", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
+            return@Panel
+        }
+        val workerDetail = if (liveWorkers.isEmpty()) {
+            "空闲（0 / 2 槽位）"
+        } else {
+            "活跃 ${liveWorkers.size} / 2 槽位 · " + liveWorkers.joinToString("，") { (slot, pid) ->
+                "槽位 ${slot + 1} (PID $pid)"
+            }
+        }
+        Line(
+            title = "ALS 管理守护服务",
+            note = (if (snapshot.managerRunning) "● 运行中 · PID ${snapshot.managerPid}" else "● 未运行") +
+                (if (snapshot.socketReady) " · RPC 就绪" else " · RPC 未监听") +
+                "\nQEMU 工作进程：$workerDetail"
+        ) {
+            if (!snapshot.managerRunning) {
+                TextButton(onStartManager) { Text("启动") }
+            } else {
+                Text("正常", style = MaterialTheme.typography.labelMedium, color = scheme.primary, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        val powerdNote = buildString {
+            append(if (snapshot.powerdPid > 0) "● 运行中 · PID ${snapshot.powerdPid}" else "● 未检测到（仅使用系统默认调频）")
+            if (snapshot.gpuFreqMhz > 0) {
+                append("\n宿主机 Mali GPU：${snapshot.gpuFreqMhz} MHz")
+                if (snapshot.gpuOpp >= 0) append("（OPP ${snapshot.gpuOpp}）")
+            }
+        }
+        Line(
+            title = "Mali 调频守护进程（panvk-kbase-powerd）",
+            note = powerdNote
+        ) {
+            Text(
+                if (snapshot.powerdPid > 0) "运行中" else "未运行",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (snapshot.powerdPid > 0) scheme.primary else scheme.onSurfaceVariant,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onRefresh) { Text("刷新状态") }
+        }
+    }
+}
+
 @Composable
 internal fun Driver(status:String,enabled:Boolean,details:()->Unit,change:(String)->Unit,importFile:(String)->Unit){
     val fields=status.split(" ").associate{it.substringBefore("=") to it.substringAfter("=")}

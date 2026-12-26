@@ -115,21 +115,56 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
     }
     if(discard) AlertDialog({discard=false},title={Text("保存这次修改？")},confirmButton={TextButton({commit(0)}){Text("保存")}},
         dismissButton={Row{TextButton(back){Text("放弃")};TextButton({discard=false}){Text("继续编辑")}}})
-    if(preview.isNotEmpty()) AlertDialog({preview=""},title={Text("启动预览 · 槽位 0")},text={
+    if(preview.isNotEmpty()) AlertDialog({preview=""},title={Text("启动命令预览")},text={
         SelectionContainer { Text(preview,Modifier.verticalScroll(rememberScrollState()),style=MaterialTheme.typography.bodySmall) }
     },confirmButton={TextButton({preview=""}){Text("关闭")}})
+    val isRunning = VMRuntime.find(profile.id)?.busy == true
     ALSScaffold(section.ifEmpty{if(source==null) "虚拟机配置" else "新建虚拟机"},subtitle=cfg.name.takeIf{section.isNotEmpty()},onBack={up()},actions={
         TextButton({commit(2)}){Text("预览命令")}
     }){pad->
         Column(Modifier.padding(pad).fillMaxSize().imePadding()){
             key(section){
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                if (isRunning) {
+                    Text(
+                        "该虚拟机正在运行，请先关机再保存配置修改。",
+                        Modifier.fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.errorContainer, androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                }
                 if(section.isEmpty()){
-                    Caption("基本信息")
+                    val hostCores = remember { Runtime.getRuntime().availableProcessors() }
+                    val hostMemMiB = remember {
+                        runCatching {
+                            java.io.File("/proc/meminfo").useLines { lines ->
+                                lines.first { it.startsWith("MemTotal:") }.split(Regex("\\s+"))[1].toLong() / 1024
+                            }.toInt()
+                        }.getOrDefault(0)
+                    }
+                    Caption("基本信息" + if (hostMemMiB > 0) "  ·  宿主机 ${hostCores} 核 / ${hostMemMiB / 1024} GiB 内存" else "  ·  宿主机 ${hostCores} 核")
                     ALSTextField("虚拟机名称",cfg.name){cfg=cfg.copy(name=it)}
                     Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
                         ALSTextField("vCPU",cpu,Modifier.weight(1f),numeric=true){cpu=it}
                         ALSTextField("内存 · MiB",ram,Modifier.weight(1f),numeric=true){ram=it}
+                    }
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val ramPresets = listOf(2048 to "2 GiB", 4096 to "4 GiB", 6144 to "6 GiB", 8192 to "8 GiB", 12288 to "12 GiB")
+                            .filter { hostMemMiB <= 0 || it.first <= hostMemMiB - 2048 }
+                        val curRam = ram.toIntOrNull() ?: 0
+                        for ((mib, label) in ramPresets) {
+                            if (curRam == mib) {
+                                Button({ ram = mib.toString() }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                                    Text(label, style = MaterialTheme.typography.labelMedium)
+                                }
+                            } else {
+                                OutlinedButton({ ram = mib.toString() }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+                                    Text(label, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
                     }
                     Caption("设备与启动")
                 }
@@ -218,7 +253,12 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
                     ALSSwitchRow("串口控制台",checked=cfg.serial){cfg=cfg.copy(serial=it)}
                     ALSSwitchRow("重启时关机",checked="-no-reboot" in args){set("-no-reboot",if(it)"1" else "")}
                 }
-                group("网络",if(cfg.network) cfg.networks.joinToString("  /  "){cfg.resolvedNetworks().links[it]?.name ?: networkName(it)} else "未连接"){
+                val sshPort = ports.split(",").firstOrNull { it.substringAfter(":", "").trim() == "22" }?.substringBefore(":")?.trim()?.takeIf { it.isNotEmpty() }
+                val netSub = if(!cfg.network) "未连接" else buildString {
+                    append(cfg.networks.joinToString("  /  "){cfg.resolvedNetworks().links[it]?.name ?: networkName(it)})
+                    if (sshPort != null) append("  ·  SSH :$sshPort")
+                }
+                group("网络", netSub){
                     ALSSwitchRow("启用网络",checked=cfg.network){cfg=cfg.copy(network=it)}
                     if(cfg.network){
                         NetworkFields(cfg,{cfg=it},ports){ports=it}
@@ -241,9 +281,16 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
                         Caption("独立显存（Heap 0）与零拷贝画面缓冲（dma_heap）均不占客机内存；共享窗口（64 位高地址 BAR4）用于 CPU↔GPU 传输，支持 256M / 512M / 1 GiB。")
                     }
                     if(cfg.displayDevice=="virtio-gpu-kbase-pci" || cfg.displayDevice=="virtio-gpu-gl-pci") {
-                        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                        val curW = width.toIntOrNull() ?: 0
+                        val curH = height.toIntOrNull() ?: 0
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement=Arrangement.spacedBy(6.dp)){
                             for((label,wh) in listOf("600×1300" to (600 to 1300),"1200×2600" to (1200 to 2600),"720p" to (1280 to 720),"1080p" to (1920 to 1080))){
-                                OutlinedButton({width=wh.first.toString();height=wh.second.toString()},contentPadding=PaddingValues(horizontal=10.dp,vertical=4.dp)){Text(label,style=MaterialTheme.typography.labelMedium)}
+                                val selected = curW == wh.first && curH == wh.second
+                                if (selected) {
+                                    Button({width=wh.first.toString();height=wh.second.toString()},contentPadding=PaddingValues(horizontal=12.dp,vertical=4.dp)){Text(label,style=MaterialTheme.typography.labelMedium)}
+                                } else {
+                                    OutlinedButton({width=wh.first.toString();height=wh.second.toString()},contentPadding=PaddingValues(horizontal=12.dp,vertical=4.dp)){Text(label,style=MaterialTheme.typography.labelMedium)}
+                                }
                             }
                         }
                         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
@@ -272,8 +319,8 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
             }
             }
             Row(Modifier.padding(16.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                OutlinedButton({commit(0)},Modifier.weight(1f)){Text("保存")}
-                Button({commit(1)},Modifier.weight(1.5f)){Text("保存并启动")}
+                OutlinedButton({commit(0)},Modifier.weight(1f),enabled=!isRunning){Text("保存")}
+                Button({commit(1)},Modifier.weight(1.5f),enabled=!isRunning){Text("保存并启动")}
             }
         }
     }

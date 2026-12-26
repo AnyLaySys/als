@@ -120,8 +120,43 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
                     when(tab) {
                         0 -> {
                             item {
+                                val daemon by produceState<DaemonSnapshot?>(null, reload, live) {
+                                    value = withContext(Dispatchers.IO) { probeDaemonSnapshot() }
+                                }
                                 if(backends.isEmpty()) TextButton({scope.launch { runCatching { detect() }.onFailure { result=it.toString() } }}){Text("未检测到设备 · 重试")}
                                 if("gunyah" in backends && !gz) Button(onQemuGunyah){ Text("打开虚拟机设置") }
+                                daemon?.let { d ->
+                                    val scheme = MaterialTheme.colorScheme
+                                    val summary = buildString {
+                                        append(if (d.managerRunning) "管理服务正常" else "管理服务未启动")
+                                        append("  ·  ")
+                                        append(if (d.powerdPid > 0) "GPU 调频守护运行中" else "GPU 调频守护未启动")
+                                        if (d.gpuFreqMhz > 0) append(" (${d.gpuFreqMhz} MHz)")
+                                    }
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(bottom = 10.dp)
+                                            .background(scheme.surfaceContainerLow, RoundedCornerShape(14.dp))
+                                            .clickable { tab = 4 }
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            "●",
+                                            color = if (d.managerRunning && d.powerdPid > 0) scheme.primary else scheme.onSurfaceVariant,
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                        Text(
+                                            summary,
+                                            Modifier.weight(1f),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = scheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text("详情", style = MaterialTheme.typography.labelMedium, color = scheme.primary)
+                                    }
+                                }
                             }
                             if(gz) items(machines,key={it.first.id}) { (p,c) ->
                                 val w=VMRuntime.find(p.id)
@@ -182,6 +217,19 @@ fun App(onQemuGunyah:()->Unit, active:Boolean,onDisplay:()->Unit,onConsole:()->U
                             }
                         }
                         4 -> item {
+                            val daemon by produceState<DaemonSnapshot?>(null, reload, live) {
+                                value = withContext(Dispatchers.IO) { probeDaemonSnapshot() }
+                            }
+                            val liveWorkers = VMRuntime.workers.filter { it.busy }.map { it.slot to it.pid }
+                            DaemonStatusCard(
+                                snapshot = daemon,
+                                liveWorkers = liveWorkers,
+                                onRefresh = { reload++ },
+                                onStartManager = {
+                                    context.startForegroundService(android.content.Intent(context, ManagerService::class.java))
+                                    reload++
+                                }
+                            )
                             val module by produceState("",reload,live){
                                 value=withContext(Dispatchers.IO){runCatching {tool("module","status")}.getOrElse {it.toString()} }
                             }
