@@ -66,8 +66,20 @@ android {
             version = "4.1.2"
         }
     }
+    signingConfigs {
+        create("local") {
+            storeFile = file("als-local.jks")
+            storePassword = System.getenv("ALS_STORE_PASS") ?: "als-local-dev-key"
+            keyAlias = System.getenv("ALS_KEY_ALIAS") ?: "als-local"
+            keyPassword = System.getenv("ALS_KEY_PASS") ?: "als-local-dev-key"
+        }
+    }
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("local")
+        }
         release {
+            signingConfig = signingConfigs.getByName("local")
             isMinifyEnabled = true
             isShrinkResources = true
             setProguardFiles(

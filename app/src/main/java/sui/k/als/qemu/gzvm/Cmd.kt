@@ -8,9 +8,11 @@ const val qemuGzvmDir = "/data/local/tmp/als/qemu-gzvm"
 
 fun QemuGzvmConfig.qemuMemArgument(): String = memMiB.toString() + "M"
 
-fun QemuGzvmConfig.qemuDisplayDeviceArgument(
-    device: String = displayDevice
-): String? = when (device.toQemuGzvmDisplayDevice()) {
+fun QemuGzvmConfig.qemuDisplayDeviceArgument(): String? = when (displayDevice.toQemuGzvmDisplayDevice()) {
+    "virtio-gpu-kbase-pci" -> buildString {
+        append("virtio-gpu-kbase-pci,xres=$width,yres=$height,hostmem=${kbaseHostMemMiB}M")
+        if (kbaseVramMiB > 0) append(",vram=${kbaseVramMiB}M")
+    }
     "virtio-gpu-gl-pci" -> "virtio-gpu-gl-pci,xres=$width,yres=$height"
     "ramfb" -> "ramfb"
     else -> null
@@ -71,7 +73,7 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
             if(opt.scsi){
                 args+=listOf("-device","virtio-scsi-pci,id=sc$id,$common",
                     "-device","scsi-hd,bus=sc$id.0,drive=$id${boot(id)}")
-            }else args+=listOf("-device","virtio-blk-pci,drive=$id,$common${boot(id)}")
+            }else args+=listOf("-device","virtio-blk-pci,drive=$id,queue-size=1024,$common${boot(id)}")
         }
     }
     if (cdrom) {

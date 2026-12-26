@@ -88,6 +88,16 @@ internal fun Machine(name:String,status:String,c:QemuGzvmConfig?,files:List<Stri
                 Spacer(Modifier.width(6.dp))
                 Icon(painterResource(R.drawable.memory_vm),null,Modifier.size(17.dp),tint=scheme.onSurfaceVariant)
                 Text(if(c.memMiB%1024==0)"${c.memMiB/1024} GiB" else "${c.memMiB} MiB",style=MaterialTheme.typography.labelLarge)
+                val gpuTag=when(c.displayDevice){
+                    "virtio-gpu-kbase-pci"->if(c.kbaseVramMiB<=0)"Mali · 自动" else if(c.kbaseVramMiB%1024==0)"Mali · ${c.kbaseVramMiB/1024}G" else "Mali · ${c.kbaseVramMiB}M"
+                    "virtio-gpu-gl-pci"->"VirGL"
+                    "ramfb"->"ramfb"
+                    else->""
+                }
+                if(gpuTag.isNotEmpty()){
+                    Spacer(Modifier.width(6.dp))
+                    Text(gpuTag,style=MaterialTheme.typography.labelMedium,color=scheme.onSurfaceVariant)
+                }
             }
             Spacer(Modifier.weight(1f))
             launch()

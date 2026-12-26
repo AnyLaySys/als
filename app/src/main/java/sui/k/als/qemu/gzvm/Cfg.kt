@@ -34,9 +34,11 @@ data class QemuGzvmConfig(
     val tcpForwards: Map<Int, Int> = emptyMap(),
     override val tablet: Boolean = true,
     override val keyboard: Boolean = true,
-    override val hideKeyboard: Boolean = false,
+    override val hideKeyboard: Boolean = true,
     override val softKeyboard: Boolean = false,
-    override val displayDevice: String = "virtio-gpu-gl-pci",
+    override val displayDevice: String = "virtio-gpu-kbase-pci",
+    val kbaseHostMemMiB: Int = 256,
+    val kbaseVramMiB: Int = 0,
     override val audioOutput: Boolean = true,
     override val audioInput: Boolean = false,
     val diskOptions: List<DiskOptions> = emptyList(),
@@ -54,7 +56,7 @@ fun QemuGzvmConfig.toQemuGzvmJson(): String =
         .put("bootOrder",bootOrder?.toJsonArray()).put("cdromFirst", cdromFirst).put("cdrom", cdrom).put("disk", disk).put("iothread", iothread).put("tcpForwards", JSONObject(tcpForwards.mapKeys { it.key.toString() })).put("network", network).put("networks", networks.toJsonArray())
         .put("links",JSONObject(links.mapValues{it.value.json()})).put("tablet", tablet)
         .put("keyboard", keyboard).put("hideKeyboard", hideKeyboard).put("softKeyboard", softKeyboard)
-        .put("displayDevice", displayDevice).put("audioOutput", audioOutput).put("audioInput", audioInput)
+        .put("displayDevice", displayDevice).put("kbaseHostMemMiB", kbaseHostMemMiB).put("kbaseVramMiB", kbaseVramMiB).put("audioOutput", audioOutput).put("audioInput", audioInput)
         .put("serial", serial).put("extraArgs", extraArgs.toJsonArray())
         .toString(2)
 
@@ -109,6 +111,10 @@ fun parseQemuGzvmConfigJson(text: String): QemuGzvmConfig {
         softKeyboard = json.optBoolean("softKeyboard", base.softKeyboard),
         displayDevice = json.optString("displayDevice", base.displayDevice)
             .toQemuGzvmDisplayDevice(),
+        kbaseHostMemMiB = json.optInt("kbaseHostMemMiB", base.kbaseHostMemMiB)
+            .let { if (it in listOf(256, 512, 1024)) it else base.kbaseHostMemMiB },
+        kbaseVramMiB = json.optInt("kbaseVramMiB", base.kbaseVramMiB)
+            .let { if (it == 0 || it in 512..16384) it else base.kbaseVramMiB },
         audioOutput = json.optBoolean("audioOutput", json.optBoolean("audio", base.audioOutput)),
         audioInput = json.optBoolean("audioInput", json.optBoolean("audio", base.audioInput)),
         serial = json.optBoolean("serial", base.serial),
@@ -130,6 +136,6 @@ internal fun QemuGzvmConfig.priority():List<String>{
 }
 
 fun String.toQemuGzvmDisplayDevice(): String = when (this) {
-    "virtio-gpu-gl-pci", "ramfb", "off" -> this
-    else -> "virtio-gpu-gl-pci"
+    "virtio-gpu-kbase-pci", "virtio-gpu-gl-pci", "ramfb", "off" -> this
+    else -> "virtio-gpu-kbase-pci"
 }

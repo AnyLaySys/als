@@ -1,0 +1,47 @@
+#!/bin/bash
+# Runs the compiled argument builder on the JVM without loading QEMU or opening devices.
+set -eu
+cd "$(dirname "$0")/../.."
+temp=$(mktemp -d)
+trap 'rm -rf "$temp"' EXIT
+classes=app/build/intermediates/built_in_kotlinc/debug/compileDebugKotlin/classes
+stdlib=$(find "$HOME"/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib -name 'kotlin-stdlib-[0-9]*.jar' | sort -V | tail -1)
+cat > "$temp/Build.java" <<'JAVA'
+package android.os;
+public class Build { public static String DEVICE; }
+JAVA
+cat > "$temp/DisplayCheck.java" <<'JAVA'
+import java.util.*;
+import sui.k.als.qemu.gzvm.*;
+public class DisplayCheck {
+    public static void main(String[] args) {
+        String mali="virtio-gpu-kbase-pci", gl="virtio-gpu-gl-pci";
+        for (String device: List.of("OP60EDL1", "op60edl1", "other"))
+        for (String requested: List.of(mali, gl, "ramfb", "off"))
+        for (int size: List.of(256,512,1024))
+        for (int vram: List.of(0, 4096)) {
+            android.os.Build.DEVICE=device;
+            var cfg = new QemuGzvmConfig("test","","",List.of(),List.of(),4,3072,1200,2600,
+                 false,false,false,false,List.of(),List.of(),Map.of(),Map.of(),
+                 false,true,true,false,requested,size,vram,false,false,List.of(),null,false,false);
+            var cmd = Arrays.asList(CmdKt.toQemuGzvmArgs(cfg,0,"config"));
+            String actual = requested;
+            String expected = actual.startsWith("virtio-") ? actual+",xres=1200,yres=2600" : actual;
+            if (actual.equals(mali)) {
+                expected+=",hostmem="+size+"M";
+                if (vram > 0) expected+=",vram="+vram+"M";
+            }
+            if (!(actual.equals("off") ? cmd.contains("none") : cmd.contains(expected))
+                || (actual.equals(mali) && cmd.toString().contains(gl))
+                || (!actual.equals(mali) && cmd.toString().contains("kbase"))
+                || !cmd.contains("3072M") || !cmd.contains("virtio-keyboard-pci")
+                || cmd.contains("virtio-tablet-pci") || !cfg.getDisplayDevice().equals(requested)
+                || cfg.getKbaseHostMemMiB()!=size || cfg.getKbaseVramMiB()!=vram) throw new AssertionError(cmd);
+        }
+        System.out.println("72 offline GZVM display cases passed");
+    }
+}
+JAVA
+jdk=$(dirname "$(readlink -f "$(command -v javac)")")
+javac -proc:none -d "$temp" -cp "$classes:$stdlib" "$temp"/*.java
+"$jdk/java" -cp "$temp:$classes:$stdlib" DisplayCheck

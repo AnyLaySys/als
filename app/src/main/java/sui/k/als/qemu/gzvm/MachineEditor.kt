@@ -51,6 +51,7 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
     var ram by rememberSaveable {mutableStateOf(base.memMiB.toString())}
     var width by rememberSaveable {mutableStateOf(base.width.toString())}
     var height by rememberSaveable {mutableStateOf(base.height.toString())}
+    var vram by rememberSaveable {mutableStateOf(if(base.kbaseVramMiB>0) base.kbaseVramMiB.toString() else "")}
     val oldPorts=base.tcpForwards.entries.joinToString(","){it.key.toString()+":"+it.value}
     var ports by rememberSaveable {mutableStateOf(oldPorts)}
     val flags=listOf("-usb","-mem-prealloc","-no-reboot","-nodefaults","-no-user-config")
@@ -73,8 +74,9 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
         cfg=cfg.copy(audioInput=ok,audioOutput=ok || cfg.audioOutput)
     }
     fun leave(){
+        val baseVram=if(base.kbaseVramMiB>0) base.kbaseVramMiB.toString() else ""
         if(cfg!=base || original!=args || ports!=oldPorts || cpu!=base.cpuCores.toString() || ram!=base.memMiB.toString() ||
-            width!=base.width.toString() || height!=base.height.toString()) discard=true else back()
+            width!=base.width.toString() || height!=base.height.toString() || vram!=baseVram) discard=true else back()
     }
     fun up(){if(section.isNotEmpty() && !context.intent.hasExtra("section")) section="" else leave()}
     BackHandler {up()}
@@ -93,9 +95,12 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
                     routes[h]=positive(pair[1],"客户机端口")
                 }
             }
+            val vramVal=if(vram.isBlank() || vram.trim()=="0") 0 else positive(vram,"独立显存").also{
+                require(it in 512..16384){"独立显存上限需在 512～16384 MiB 之间（留空为自动）"}
+            }
             val extra=if(args==original) base.extraArgs else args.toSortedMap().flatMap { (k,v)-> if(k in flags) listOf(k) else v.lines().filter(String::isNotBlank).flatMap{listOf(k,it)} }
             val c=cfg.copy(cpuCores=positive(cpu,"CPU"),memMiB=positive(ram,"内存"),width=positive(width,"宽度"),
-                height=positive(height,"高度"),extraArgs=extra,tcpForwards=routes,name=cfg.name.trim())
+                height=positive(height,"高度"),kbaseVramMiB=vramVal,extraArgs=extra,tcpForwards=routes,name=cfg.name.trim())
             require(c.media().distinct().size==c.media().size){"同一文件已挂载，请删除重复设备"}
             require(c.name.isNotEmpty()){"请填写名称"}
             require(c.validPaths()){"请使用绝对文件路径"}
@@ -135,7 +140,7 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
                         "启动"->R.drawable.power
                         "网络"->R.drawable.topology
                         "音频"->R.drawable.sound_vm
-                        "显示与输入"->R.drawable.machines
+                        "显示与图形"->R.drawable.machines
                         else->R.drawable.controls
                     },t,n){section=t}
                 }
@@ -210,6 +215,7 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
                         ALSTextField("内核参数",args["-append"].orEmpty()){set("-append",it)}
                     }
                     ALSTextField("启动选项 · -boot",args["-boot"].orEmpty(),placeholder="menu=on"){set("-boot",it)}
+                    ALSSwitchRow("串口控制台",checked=cfg.serial){cfg=cfg.copy(serial=it)}
                     ALSSwitchRow("重启时关机",checked="-no-reboot" in args){set("-no-reboot",if(it)"1" else "")}
                 }
                 group("网络",if(cfg.network) cfg.networks.joinToString("  /  "){cfg.resolvedNetworks().links[it]?.name ?: networkName(it)} else "未连接"){
@@ -218,24 +224,40 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
                         NetworkFields(cfg,{cfg=it},ports){ports=it}
                     }
                 }
-                group("显示与输入",choiceTitle(cfg.displayDevice)+"   ·   "+if("-usb" in args)"USB" else "VirtIO"){
-                    ALSChoiceField("显示设备",cfg.displayDevice,listOf("virtio-gpu-gl-pci","ramfb","off")){cfg=cfg.copy(displayDevice=it)}
-                    if(cfg.displayDevice=="virtio-gpu-gl-pci") Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                        ALSTextField("宽度",width,Modifier.weight(1f),numeric=true){width=it}
-                        ALSTextField("高度",height,Modifier.weight(1f),numeric=true){height=it}
+                val vramInt=vram.toIntOrNull() ?: 0
+                val vramLabel=if(vramInt<=0)"自动显存" else if(vramInt%1024==0)"${vramInt/1024} GiB 显存" else "$vramInt MiB 显存"
+                val displaySub=if(cfg.displayDevice=="virtio-gpu-kbase-pci") choiceTitle(cfg.displayDevice)+"   ·   "+vramLabel else choiceTitle(cfg.displayDevice)
+                group("显示与图形",displaySub){
+                    ALSChoiceField("显示设备",cfg.displayDevice,listOf("virtio-gpu-kbase-pci","virtio-gpu-gl-pci","ramfb","off")){cfg=cfg.copy(displayDevice=it)}
+                    if(cfg.displayDevice=="virtio-gpu-kbase-pci") {
+                        val vramPreset=when(vramInt){0->"自动";2048->"2 GiB";4096->"4 GiB";6144->"6 GiB";8192->"8 GiB";else->"自定义"}
+                        ALSChoiceField("独立显存上限 · Heap 0",vramPreset,listOf("自动","2 GiB","4 GiB","6 GiB","8 GiB")){sel->
+                            vram=when(sel){"2 GiB"->"2048";"4 GiB"->"4096";"6 GiB"->"6144";"8 GiB"->"8192";else->""}
+                        }
+                        ALSTextField("自定义显存 · MiB（留空自动）",vram,numeric=true,placeholder="自动（动态分配宿主内存）"){vram=it}
+                        ALSChoiceField("共享显存窗口 · Arena","${cfg.kbaseHostMemMiB}M",listOf("256M","512M","1024M")){
+                            cfg=cfg.copy(kbaseHostMemMiB=it.removeSuffix("M").toIntOrNull() ?: 256)
+                        }
+                        Caption("独立显存（Heap 0）与零拷贝画面缓冲（dma_heap）均不占客机内存；共享窗口（64 位高地址 BAR4）用于 CPU↔GPU 传输，支持 256M / 512M / 1 GiB。")
                     }
-                    ALSSwitchRow("USB 输入","xHCI · 关闭后使用 VirtIO","-usb" in args){set("-usb",if(it)"1" else "")}
-                    ALSSwitchRow("键盘",checked=cfg.keyboard){cfg=cfg.copy(keyboard=it)}
-                    ALSSwitchRow("绝对定位指针",checked=cfg.tablet){cfg=cfg.copy(tablet=it)}
-                    ALSSwitchRow("隐藏键盘按钮",checked=cfg.hideKeyboard){cfg=cfg.copy(hideKeyboard=it)}
-                    ALSSwitchRow("使用软键盘",checked=cfg.softKeyboard){cfg=cfg.copy(softKeyboard=it)}
-                    ALSSwitchRow("串口控制台",checked=cfg.serial){cfg=cfg.copy(serial=it)}
+                    if(cfg.displayDevice=="virtio-gpu-kbase-pci" || cfg.displayDevice=="virtio-gpu-gl-pci") {
+                        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                            for((label,wh) in listOf("600×1300" to (600 to 1300),"1200×2600" to (1200 to 2600),"720p" to (1280 to 720),"1080p" to (1920 to 1080))){
+                                OutlinedButton({width=wh.first.toString();height=wh.second.toString()},contentPadding=PaddingValues(horizontal=10.dp,vertical=4.dp)){Text(label,style=MaterialTheme.typography.labelMedium)}
+                            }
+                        }
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            ALSTextField("宽度",width,Modifier.weight(1f),numeric=true){width=it}
+                            ALSTextField("高度",height,Modifier.weight(1f),numeric=true){height=it}
+                        }
+                    }
                 }
                 group("音频",if(cfg.audioOutput)"AAudio · 需要 virtio-snd 驱动" else "已关闭"){
                     ALSSwitchRow("播放",checked=cfg.audioOutput){cfg=cfg.copy(audioOutput=it,audioInput=it && cfg.audioInput)}
                     ALSSwitchRow("麦克风",checked=cfg.audioInput){if(it) mic.launch(android.Manifest.permission.RECORD_AUDIO) else cfg=cfg.copy(audioInput=false)}
                 }
-                group("高级参数","内存、时钟、看门狗与设备属性"){
+                group("高级参数","输入总线、内存、时钟、看门狗与设备属性"){
+                    ALSSwitchRow("USB 输入总线","xHCI · 关闭后使用 VirtIO","-usb" in args){set("-usb",if(it)"1" else "")}
                     for((k,t) in listOf("-mem-prealloc" to "预分配内存","-nodefaults" to "不创建设备默认项","-numa" to "单 NUMA 节点")){
                         ALSSwitchRow(t,null,k in args){set(k,if(!it) "" else if(k=="-numa") "node" else "1")}
                     }
