@@ -8,6 +8,14 @@ const val qemuGzvmDir = "/data/local/tmp/als/qemu-gzvm"
 
 fun QemuGzvmConfig.qemuMemArgument(): String = memMiB.toString() + "M"
 
+/** True when /proc/meminfo MemAvailable covers guest RAM plus a 1 GiB Android safety margin. */
+internal fun preallocFits(memMiB: Int): Boolean = runCatching {
+    val kb = File("/proc/meminfo").useLines { lines ->
+        lines.first { it.startsWith("MemAvailable:") }.split(Regex("\\s+"))[1].toLong()
+    }
+    kb / 1024 >= memMiB.toLong() + 1024
+}.getOrDefault(true)
+
 fun QemuGzvmConfig.qemuDisplayDeviceArgument(): String? = when (displayDevice.toQemuGzvmDisplayDevice()) {
     "virtio-gpu-kbase-pci" -> buildString {
         append("virtio-gpu-kbase-pci,xres=$width,yres=$height,hostmem=${kbaseHostMemMiB}M")
@@ -134,6 +142,12 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
     }
     // The virt board does not instantiate USB or a watchdog from policy flags alone.
     if ("-watchdog-action" in extraArgs) args += listOf("-device", "sbsa-gwdt,id=alswd")
+    // -mem-prealloc touches every guest page up front; when Android lacks headroom LMKD silently
+    // kills the worker mid-boot. Fall back to lazy allocation instead of losing the VM.
+    val extraArgs = if ("-mem-prealloc" in extraArgs && !preallocFits(memMiB)) {
+        System.err.println("ALS: MemAvailable too low for -mem-prealloc of ${memMiB}M, using lazy guest RAM")
+        extraArgs - "-mem-prealloc"
+    } else extraArgs
     val node = extraArgs.indexOf("-numa")
     if (node < 0) args.addAll(extraArgs) else {
         args += listOf("-object", "memory-backend-ram,id=als0,size=" + qemuMemArgument())
