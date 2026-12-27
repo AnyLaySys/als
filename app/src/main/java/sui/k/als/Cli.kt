@@ -45,7 +45,7 @@ object Cli {
             if(op=="media"){
                 req.put("kind",args[2])
                 if(args[1]!="list"){
-                    if(args[1]=="add")require(File(args[3]).isFile){"文件不存在"}
+                    if(args[1]=="add")require(File(args[3]).isFile){"File not found"}
                     req.put("path",args[3])
                 }
             }

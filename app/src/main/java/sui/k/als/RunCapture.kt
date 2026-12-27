@@ -67,7 +67,7 @@ internal class RunCapture(private val run:RunFiles):AutoCloseable {
         kernelStart?.let{prior->
             val added=kernel().filterNot{it in prior}
             val file=run.base.resolve("kernel.log")
-            (added.ifEmpty{listOf("本次未读到新增 GZVM 消息")}).forEach{
+            (added.ifEmpty{listOf("No new GZVM kernel messages captured")}).forEach{
                 file.appendText("${System.currentTimeMillis()} I/kernel: $it\n")
             }
         }

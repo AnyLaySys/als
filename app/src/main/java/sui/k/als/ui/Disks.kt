@@ -16,24 +16,26 @@ import sui.k.als.Panel
 import sui.k.als.SlowProgress
 import sui.k.als.rows
 
-private fun diskOperation(mode:Int,source:String,name:String,size:String,format:String,option:String):String{
-    val output="$images/$name.$format"
-    rootRead("mkdir -p "+quote(images))
-    return when(mode){
-        0->sui.k.als.tool("disk","create",output,format,size+"G",*listOf(option).filter{it!="默认"}.toTypedArray())
-        1->org.json.JSONArray(sui.k.als.tool("disk","info",source)).rows().mapIndexed{i,node->
-            (if(i==0)"当前磁盘" else "上级磁盘 $i")+" · "+node.getString("filename").substringAfterLast('/')+"\n"+diskSummary(node)
+private fun diskOperation(ctx: Context, mode: Int, source: String, name: String, size: String, format: String, option: String): String {
+    val output = "$images/$name.$format"
+    rootRead("mkdir -p " + quote(images))
+    return when (mode) {
+        0 -> sui.k.als.tool("disk", "create", output, format, size + "G", *listOf(option).filter { it != "default" }.toTypedArray())
+        1 -> org.json.JSONArray(sui.k.als.tool("disk", "info", source)).rows().mapIndexed { i, node ->
+            (if (i == 0) ctx.getString(R.string.disk_tools_cur_disk) else ctx.getString(R.string.disk_tools_parent_disk, i)) +
+                " · " + node.getString("filename").substringAfterLast('/') + "\n" + diskSummary(node, ctx)
         }.joinToString("\n\n")
-        2->sui.k.als.tool("disk","convert",source,output,format)
-        else->sui.k.als.tool("disk","branch",source,output)
+        2 -> sui.k.als.tool("disk", "convert", source, output, format)
+        else -> sui.k.als.tool("disk", "branch", source, output)
     }
 }
 
 @Composable
-internal fun DiskTools(initial:String="",back: () -> Unit) {
+internal fun DiskTools(initial: String = "", back: () -> Unit) {
+    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val modes = listOf(R.string.disk_new, R.string.disk_info, R.string.disk_copy, R.string.disk_overlay)
-    var mode by remember { mutableIntStateOf(if(initial.isEmpty())0 else 2) }
+    var mode by remember { mutableIntStateOf(if (initial.isEmpty()) 0 else 2) }
     var name by remember { mutableStateOf("") }
     var source by remember { mutableStateOf(initial) }
     var size by remember { mutableStateOf("32") }
@@ -41,58 +43,79 @@ internal fun DiskTools(initial:String="",back: () -> Unit) {
     var result by remember { mutableStateOf("") }
     var running by remember { mutableStateOf(false) }
     val fmt = if (mode == 3) "qcow2" else format
-    var option by remember(fmt,mode){mutableStateOf("默认")}
+    var option by remember(fmt, mode) { mutableStateOf("default") }
     androidx.activity.compose.BackHandler { if (!running) back() }
     ALSScaffold(stringResource(R.string.tools), onBack = { if (!running) back() }) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(
+            Modifier.padding(padding).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             if (!running) {
-                Strip(listOf("创建","信息","转换","差分"),mode){mode=it;result=""}
+                Strip(
+                    listOf(
+                        stringResource(R.string.disk_tools_tab_create),
+                        stringResource(R.string.disk_tools_tab_info),
+                        stringResource(R.string.disk_tools_tab_convert),
+                        stringResource(R.string.disk_tools_tab_branch)
+                    ),
+                    mode
+                ) { mode = it; result = "" }
                 Panel {
-                if (mode != 0) {
-                    ALSPathField(stringResource(R.string.disk_source), source) { source = it }
-                    ImagePicker(iso=false,path = source) { source = it }
-                }
-                if (mode != 1) {
-                    ALSTextField(stringResource(R.string.disk_target), name) { name = it }
-                    if (mode == 0) ALSTextField(stringResource(R.string.disk_size), size, numeric = true) { size = it }
-                    if (mode != 3) ALSChoiceField("磁盘格式",fmt,listOf("qcow2","raw","vdi","vhdx","vmdk","vpc","qcow","qed","parallels")) { format=it }
-                    if(mode==0){
-                        val choices=when(fmt){
-                            "qcow2"->listOf("cluster_size=16384","cluster_size=65536","cluster_size=262144")
-                            "raw"->listOf("preallocation=falloc")
-                            "vmdk"->listOf("subformat=monolithicSparse")
-                            else->emptyList()
-                        }
-                        if(choices.isNotEmpty()){
-                            val options=listOf("默认")+choices
-                            val labels=options.map{when{
-                                it.startsWith("cluster_size")->"簇大小 "+it.substringAfter("=").toInt()/1024+" KiB"
-                                it.startsWith("preallocation")->"预先分配空间"
-                                it.startsWith("subformat")->"单文件动态扩容"
-                                else->"默认"
-                            }}
-                            ALSChoiceField("格式选项",labels[options.indexOf(option)],labels){option=options[labels.indexOf(it)]}
-                        }
+                    if (mode != 0) {
+                        ALSPathField(stringResource(R.string.disk_source), source) { source = it }
+                        ImagePicker(iso = false, path = source) { source = it }
                     }
-                    Text("$images/$name.$fmt", style = MaterialTheme.typography.bodySmall)
-                    Text(stringResource(R.string.disk_help), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                    if (mode != 1) {
+                        ALSTextField(stringResource(R.string.disk_target), name) { name = it }
+                        if (mode == 0) ALSTextField(stringResource(R.string.disk_size), size, numeric = true) { size = it }
+                        if (mode != 3) ALSChoiceField(
+                            stringResource(R.string.disk_tools_format),
+                            fmt,
+                            listOf("qcow2", "raw", "vdi", "vhdx", "vmdk", "vpc", "qcow", "qed", "parallels")
+                        ) { format = it }
+                        if (mode == 0) {
+                            val choices = when (fmt) {
+                                "qcow2" -> listOf("cluster_size=16384", "cluster_size=65536", "cluster_size=262144")
+                                "raw" -> listOf("preallocation=falloc")
+                                "vmdk" -> listOf("subformat=monolithicSparse")
+                                else -> emptyList()
+                            }
+                            if (choices.isNotEmpty()) {
+                                val options = listOf("default") + choices
+                                val labels = options.map {
+                                    when {
+                                        it.startsWith("cluster_size") -> ctx.getString(R.string.disk_tools_opt_cluster, it.substringAfter("=").toInt() / 1024)
+                                        it.startsWith("preallocation") -> ctx.getString(R.string.disk_tools_opt_prealloc)
+                                        it.startsWith("subformat") -> ctx.getString(R.string.disk_tools_opt_sparse)
+                                        else -> ctx.getString(R.string.disk_tools_opt_default)
+                                    }
+                                }
+                                ALSChoiceField(stringResource(R.string.disk_tools_option), labels[options.indexOf(option).coerceAtLeast(0)], labels) {
+                                    option = options[labels.indexOf(it).coerceAtLeast(0)]
+                                }
+                            }
+                        }
+                        Text("$images/$name.$fmt", style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.disk_help), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
                 val done = stringResource(R.string.disk_done)
-                Button(onClick = {
-                    running = true
-                    result = ""
-                    scope.launch {
-                        result = withContext(Dispatchers.IO) {
-                            runCatching { diskOperation(mode, source, name, size, fmt,option).let{if(mode==1)it else "$images/$name.$fmt"} }
-                                .fold({ "$done\n$it" }, { it.message ?: it.toString() })
+                Button(
+                    onClick = {
+                        running = true
+                        result = ""
+                        scope.launch {
+                            result = withContext(Dispatchers.IO) {
+                                runCatching { diskOperation(ctx, mode, source, name, size, fmt, option).let { if (mode == 1) it else "$images/$name.$fmt" } }
+                                    .fold({ "$done\n$it" }, { it.message ?: it.toString() })
+                            }
+                            running = false
                         }
-                        running = false
-                    }
-                }, enabled = (mode == 1 || (name.isNotBlank() && '/' !in name && '\n' !in name)) &&
-                    (mode == 0 || source.startsWith("/")) && (mode != 0 || (size.toIntOrNull() ?: 0) > 0),
-                    modifier = Modifier.fillMaxWidth()) { Text(stringResource(modes[mode])) }
+                    },
+                    enabled = (mode == 1 || (name.isNotBlank() && '/' !in name && '\n' !in name)) &&
+                        (mode == 0 || source.startsWith("/")) && (mode != 0 || (size.toIntOrNull() ?: 0) > 0),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(stringResource(modes[mode])) }
             } else {
                 SlowProgress()
                 Text(stringResource(R.string.disk_wait))
@@ -102,10 +125,10 @@ internal fun DiskTools(initial:String="",back: () -> Unit) {
     }
 }
 
-internal fun diskSummary(node:org.json.JSONObject)=buildString{
-    appendLine("文件格式　"+choiceTitle(node.getString("format")))
-    appendLine("虚拟容量　"+sui.k.als.bytes(node.getLong("virtual-size")))
-    if(node.has("actual-size"))appendLine("实际占用　"+sui.k.als.bytes(node.getLong("actual-size")))
-    if(node.has("cluster-size"))appendLine("分配单元　"+sui.k.als.bytes(node.getLong("cluster-size")))
-    append("内部快照　"+(node.optJSONArray("snapshots")?.length() ?: 0)+" 个")
+internal fun diskSummary(node: org.json.JSONObject, ctx: Context = sui.k.als.ALSApplication.instance) = buildString {
+    appendLine("${ctx.getString(R.string.disk_sum_format)}  ${choiceTitle(node.getString("format"), ctx)}")
+    appendLine("${ctx.getString(R.string.disk_sum_vsize)}  ${sui.k.als.bytes(node.getLong("virtual-size"))}")
+    if (node.has("actual-size")) appendLine("${ctx.getString(R.string.disk_sum_asize)}  ${sui.k.als.bytes(node.getLong("actual-size"))}")
+    if (node.has("cluster-size")) appendLine("${ctx.getString(R.string.disk_sum_csize)}  ${sui.k.als.bytes(node.getLong("cluster-size"))}")
+    append("${ctx.getString(R.string.disk_sum_snaps)}  ${node.optJSONArray("snapshots")?.length() ?: 0}")
 }

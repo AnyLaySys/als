@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vm_library">虛擬機</string>
+    <string name="profile_new">新增虛擬機</string>
+    <string name="profile_copy">%1$s 複本</string>
+    <string name="profile_error">無法讀寫設定</string>
+    <string name="vm_return">返回執行中的虛擬機</string>
+    <string name="vm_default">預設設定</string>
+    <string name="vm_no_media">請在設定中新增磁碟或 ISO</string>
+    <string name="vm_edit">設定</string>
+    <string name="vm_more">更多</string>
+    <string name="vm_duplicate">複製設定（共用磁碟）</string>
+    <string name="vm_remove">移除設定</string>
+    <string name="vm_keep_disk">僅移除此設定，磁碟與 ISO 檔案會保留。</string>
+    <string name="vm_saved">設定已儲存</string>
+    <string name="vm_unsaved">儲存變更後離開？</string>
+    <string name="vm_discard">捨棄變更</string>
+    <string name="vm_force">強制停止</string>
+    <string name="vm_stop_warning">未儲存的資料可能會遺失，建議優先在虛擬機內關機。</string>
+    <string name="image_pick">選擇</string>
+    <string name="image_empty">找不到符合的映像檔，請檢查目錄或手動輸入路徑。</string>
+    <string name="vm_interrupted">虛擬機意外結束</string>
+</resources>

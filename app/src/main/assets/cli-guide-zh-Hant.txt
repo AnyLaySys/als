@@ -1,0 +1,34 @@
+在電腦上連接手機，進入終端機並取得管理員權限
+
+adb shell
+su
+
+在目前終端機定義快捷指令
+
+als() { sh /data/user/0/sui.k.als/no_backup/staged/gzvm/als "$@"; }
+
+查看虛擬機與執行狀態
+
+als list
+als status
+
+將下方的 ID 替換為清單中的設定編號
+
+als show ID
+als start ID
+als attach ID
+als shutdown ID
+
+匯出設定至手機
+
+als export ID > /data/local/als/tmp/vm.json
+
+以設定建立另一台虛擬機
+
+als create /data/local/als/tmp/vm.json
+
+僅複製設定，不會複製磁碟。請避免讓兩台虛擬機同時寫入同一顆磁碟。
+
+查看所有指令
+
+als help

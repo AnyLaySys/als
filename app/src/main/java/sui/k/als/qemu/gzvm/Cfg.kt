@@ -143,7 +143,7 @@ fun parseQemuGzvmConfigJson(text: String): QemuGzvmConfig {
         serial = json.optBoolean("serial", base.serial),
     ).also { c ->
         c.bootOrder?.let { ids ->
-            require(ids.distinct().size == ids.size && ids.all { it in c.devices() }) { "启动顺序含重复或失效设备" }
+            require(ids.distinct().size == ids.size && ids.all { it in c.devices() }) { "Boot order contains duplicate or invalid devices" }
         }
     }
 }

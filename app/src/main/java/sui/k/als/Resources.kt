@@ -2,6 +2,7 @@ package sui.k.als
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
@@ -17,6 +18,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -28,12 +30,26 @@ import sui.k.als.ui.*
 import java.io.File
 
 private val modes = listOf("nat", "host", "isolated")
-private val modeLabels = listOf("共享上网", "仅主机", "隔离")
 
-private fun networkHint(mode: String) = when (mode) {
-    "nat" -> "插上即用 · DHCP 自动分配 IP 与动态 DNS，跟随手机 Wi-Fi / 5G / VPN"
-    "host" -> "仅与手机通信 · DHCP 自动分配内网 IP，不提供外网路由"
-    else -> "纯二层隔离 · 无 DHCP，不连接宿主或外网"
+private fun modeShortLabel(ctx: Context, mode: String) = when (mode) {
+    "nat" -> ctx.getString(R.string.net_mode_nat_short)
+    "host" -> ctx.getString(R.string.net_mode_host_short)
+    else -> ctx.getString(R.string.net_mode_isolated_short)
+}
+
+private fun networkHint(ctx: Context, mode: String) = when (mode) {
+    "nat" -> ctx.getString(R.string.net_hint_nat)
+    "host" -> ctx.getString(R.string.net_hint_host)
+    else -> ctx.getString(R.string.net_hint_isolated)
+}
+
+private fun transportName(ctx: Context, t: HostTransport) = when (t) {
+    HostTransport.None -> ctx.getString(R.string.net_transport_none)
+    HostTransport.Vpn -> ctx.getString(R.string.net_transport_vpn)
+    HostTransport.Ethernet -> ctx.getString(R.string.net_transport_eth)
+    HostTransport.Wifi -> ctx.getString(R.string.net_transport_wifi)
+    HostTransport.Cellular -> ctx.getString(R.string.net_transport_cell)
+    HostTransport.Other -> ctx.getString(R.string.net_transport_other)
 }
 
 private fun modeIcon(mode: String) = when (mode) {
@@ -42,10 +58,10 @@ private fun modeIcon(mode: String) = when (mode) {
     else -> R.drawable.lock_vm
 }
 
-private fun copyText(ctx: android.content.Context, label: String, text: String) {
+private fun copyText(ctx: Context, label: String, text: String) {
     ctx.getSystemService(ClipboardManager::class.java)
         ?.setPrimaryClip(ClipData.newPlainText(label, text))
-    Toast.makeText(ctx, "已复制：$text", Toast.LENGTH_SHORT).show()
+    Toast.makeText(ctx, ctx.getString(R.string.action_copied, text), Toast.LENGTH_SHORT).show()
 }
 
 @Composable
@@ -57,12 +73,15 @@ internal fun NetworkFields(
     ports: String,
     setPorts: (String) -> Unit,
 ) {
+    val ctx = LocalContext.current
     val primary = cfg.networks.firstOrNull() ?: "nat"
     val extras = cfg.networks.drop(1)
     val scheme = MaterialTheme.colorScheme
+    val appCfg = remember { AppSettings.load(ctx) }
+    val labels = remember(ctx) { modes.map { modeShortLabel(ctx, it) } }
 
-    Caption("主网卡模式")
-    Strip(modeLabels, modes.indexOf(primary).coerceAtLeast(0)) { idx ->
+    Caption(stringResource(R.string.net_editor_primary))
+    Strip(labels, modes.indexOf(primary).coerceAtLeast(0)) { idx ->
         val chosen = modes[idx]
         if (chosen != primary) {
             val next = listOf(chosen) + extras.filterNot { it == chosen }
@@ -71,7 +90,6 @@ internal fun NetworkFields(
         }
     }
 
-    // Plug-and-play summary card (clear IP/Gateway/DNS reference)
     Column(
         Modifier
             .fillMaxWidth()
@@ -81,23 +99,24 @@ internal fun NetworkFields(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text(
-            when (primary) {
-                "nat" -> "自动联网（推荐 · 无需手配 IP）"
-                "host" -> "仅主机内网（自动 DHCP）"
-                else -> "隔离网络（无外网与宿主连接）"
-            },
+            networkName(primary, ctx),
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
             color = scheme.primary
         )
         Text(
-            networkHint(primary),
+            networkHint(ctx, primary),
             style = MaterialTheme.typography.bodySmall,
             color = scheme.onSurfaceVariant
         )
         if (primary == "nat") {
             Text(
-                "默认网段 100.99.99.0/24 · 客户机 100.99.99.10 · 网关 / DNS 100.99.99.1",
+                stringResource(
+                    R.string.net_editor_subnet_ref,
+                    appCfg.netSubnetBase,
+                    appCfg.netDhcpStart,
+                    appCfg.netDhcpEnd
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
                 color = scheme.onSurfaceVariant
@@ -105,10 +124,9 @@ internal fun NetworkFields(
         }
     }
 
-    // Optional secondary NICs
     val availableExtras = modes.filterNot { it in cfg.networks }
     if (extras.isNotEmpty() || availableExtras.isNotEmpty()) {
-        Caption("附加网卡（可选）")
+        Caption(stringResource(R.string.net_editor_extra_nics))
         extras.forEachIndexed { idx, mode ->
             Row(
                 Modifier
@@ -119,24 +137,29 @@ internal fun NetworkFields(
             ) {
                 Glyph(modeIcon(mode))
                 Column(Modifier.weight(1f)) {
-                    Text("网卡 ${idx + 2} · ${networkName(mode)}", fontWeight = FontWeight.SemiBold)
-                    Text(networkHint(mode), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(R.string.net_editor_nic_n, idx + 2, networkName(mode, ctx)), fontWeight = FontWeight.SemiBold)
+                    Text(networkHint(ctx, mode), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                TextButton({ change(cfg.copy(networks = cfg.networks - mode)) }) { Text("移除") }
+                TextButton({ change(cfg.copy(networks = cfg.networks - mode)) }) { Text(stringResource(R.string.action_remove)) }
             }
         }
         if (availableExtras.isNotEmpty()) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 availableExtras.forEach { mode ->
                     TextButton({ change(cfg.copy(networks = cfg.networks + mode)) }) {
-                        Text("＋ 添加${modeLabels[modes.indexOf(mode)]}网卡")
+                        Text(stringResource(R.string.net_editor_add_nic, modeShortLabel(ctx, mode)))
                     }
                 }
             }
         }
     }
 
-    ALSTextField("MTU（字节）", mtu, numeric = true, supporting = "1280–1500，默认 1500") { setMtu(it) }
+    ALSTextField(
+        stringResource(R.string.net_editor_mtu),
+        mtu,
+        numeric = true,
+        supporting = stringResource(R.string.net_editor_mtu_hint)
+    ) { setMtu(it) }
 
     if (primary == "nat") {
         HorizontalDivider(Modifier.padding(vertical = 8.dp), color = scheme.outlineVariant)
@@ -144,9 +167,9 @@ internal fun NetworkFields(
         val usedHostPorts = rows.mapNotNull { it.substringBefore(":").trim().toIntOrNull() }.toSet()
         val has22 = rows.any { it.substringAfter(":", "").trim() == "22" }
         val has80 = rows.any { it.substringAfter(":", "").trim() == "80" }
-        Caption("端口转发 · 手机 127.0.0.1 → 虚拟机（TCP）")
+        Caption(stringResource(R.string.net_editor_fwd_title))
         Text(
-            "本机可直接访问 100.99.99.10；需要从 127.0.0.1 转发时再添加规则。",
+            stringResource(R.string.net_editor_fwd_hint),
             style = MaterialTheme.typography.bodySmall,
             color = scheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 6.dp)
@@ -158,16 +181,16 @@ internal fun NetworkFields(
                 setPorts(rows.toMutableList().apply { set(i, v) }.joinToString(","))
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ALSTextField("本机", h, Modifier.weight(1f), numeric = true) { update("$it:$g") }
+                ALSTextField(stringResource(R.string.net_editor_fwd_host), h, Modifier.weight(1f), numeric = true) { update("$it:$g") }
                 Text("→")
-                ALSTextField("客户机", g, Modifier.weight(1f), numeric = true) { update("$h:$it") }
+                ALSTextField(stringResource(R.string.net_editor_fwd_guest), g, Modifier.weight(1f), numeric = true) { update("$h:$it") }
                 IconButton({ setPorts(rows.filterIndexed { j, _ -> i != j }.joinToString(",")) }) {
-                    Icon(painterResource(R.drawable.delete), "删除转发")
+                    Icon(painterResource(R.drawable.delete), stringResource(R.string.net_editor_fwd_delete))
                 }
             }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            TextButton({ setPorts((rows + ":").joinToString(",")) }) { Text("＋ 添加转发") }
+            TextButton({ setPorts((rows + ":").joinToString(",")) }) { Text(stringResource(R.string.net_editor_fwd_add)) }
             if (!has22) {
                 TextButton({
                     val free = (2222..2299).firstOrNull { it !in usedHostPorts } ?: 2222
@@ -192,24 +215,49 @@ internal fun Networks(
     val ctx = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     var refreshTick by remember { mutableIntStateOf(0) }
-    var followVpn by remember { mutableStateOf(AppSettings.load(ctx).followVpn) }
-    val uplink by produceState<HostUplinkSnapshot?>(null, refreshTick, followVpn) {
-        value = withContext(Dispatchers.IO) {
-            runCatching { HostNetworkInfo.probe(ctx, followVpn) }.getOrNull()
-        }
-    }
+    var settings by remember { mutableStateOf(AppSettings.load(ctx)) }
+    var editNetSettings by rememberSaveable { mutableStateOf(false) }
+    var subnetInput by remember(settings.netSubnetBase) { mutableStateOf(settings.netSubnetBase) }
+    var dhcpStartInput by remember(settings.netDhcpStart) { mutableStateOf(settings.netDhcpStart.toString()) }
+    var dhcpEndInput by remember(settings.netDhcpEnd) { mutableStateOf(settings.netDhcpEnd.toString()) }
+    var dnsInput by remember(settings.netCustomDns) { mutableStateOf(settings.netCustomDns) }
+    var settingsError by remember { mutableStateOf("") }
+
     val runtime = VMRuntime.workers.filter { it.busy }.mapNotNull { w ->
         w.currentLaunch?.takeIf { it.backend == VMBackend.Gzvm }?.let {
             it.profileId to (w.slot to parseQemuGzvmConfigJson(it.configuration))
         }
     }.toMap()
 
-    Head("网络", "自动共享宿主网络（DHCP + 动态 DNS）") {
-        IconButton({ refreshTick++ }) { Icon(painterResource(R.drawable.refresh_vm), "刷新") }
+    // Auto-refresh live VM DHCP leases & traffic counters every 2s while any VM is running.
+    LaunchedEffect(runtime.size) {
+        if (runtime.isEmpty()) return@LaunchedEffect
+        while (true) {
+            delay(2000)
+            refreshTick++
+        }
     }
 
-    // 1. Host Uplink & Sharing Card
-    Caption("宿主上行与共享")
+    val uplink by produceState<HostUplinkSnapshot?>(null, refreshTick, settings.followVpn) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { HostNetworkInfo.probe(ctx, settings.followVpn) }.getOrNull()
+        }
+    }
+
+    val liveStates by produceState<Map<Int, LiveVmNetState>>(emptyMap(), refreshTick, runtime.keys) {
+        value = withContext(Dispatchers.IO) {
+            runtime.values.map { it.first }.distinct().mapNotNull { slot ->
+                HostNetworkInfo.readLiveState(ctx, slot)?.let { slot to it }
+            }.toMap()
+        }
+    }
+
+    Head(stringResource(R.string.net_title), stringResource(R.string.net_subtitle)) {
+        IconButton({ refreshTick++ }) { Icon(painterResource(R.drawable.refresh_vm), stringResource(R.string.action_refresh)) }
+    }
+
+    // 1. Host Uplink & Customizable Network Settings
+    Caption(stringResource(R.string.net_section_host))
     Panel {
         val u = uplink
         Row(
@@ -233,10 +281,10 @@ internal fun Networks(
                     )
                     Text(
                         when {
-                            u == null -> "检测宿主网络…"
-                            !u.connected -> "宿主未联网"
-                            u.usingVpn -> "已连接 · VPN (${u.interfaceName})"
-                            else -> "已连接 · ${u.transportLabel} (${u.interfaceName})"
+                            u == null -> stringResource(R.string.net_detecting)
+                            !u.connected -> stringResource(R.string.net_host_offline)
+                            u.usingVpn -> stringResource(R.string.net_host_connected_vpn, u.interfaceName.orEmpty())
+                            else -> stringResource(R.string.net_host_connected, transportName(ctx, u.transport), u.interfaceName.orEmpty())
                         },
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp
@@ -244,47 +292,132 @@ internal fun Networks(
                 }
                 if (u != null && u.connected) {
                     val info = buildList {
-                        u.hostIpv4?.let { add("本机 $it") }
-                        u.gatewayIpv4?.let { add("网关 $it") }
-                        if (u.dnsServers.isNotEmpty()) add("上游 DNS ${u.dnsServers.take(2).joinToString(", ")}")
+                        u.hostIpv4?.let { add(ctx.getString(R.string.net_host_ip, it)) }
+                        u.gatewayIpv4?.let { add(ctx.getString(R.string.net_host_gw, it)) }
+                        val shownDns = AppConfig.parseDnsList(settings.netCustomDns).ifEmpty { u.dnsServers }.take(2)
+                        if (shownDns.isNotEmpty()) add(ctx.getString(R.string.net_host_dns, shownDns.joinToString(", ")))
                     }.joinToString(" · ")
                     if (info.isNotEmpty()) {
                         Text(info, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                     }
                 } else if (u != null) {
-                    Text("开启 Wi-Fi 或移动数据后虚拟机将自动恢复联网", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                    Text(stringResource(R.string.net_host_offline_hint), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                 }
             }
         }
         HorizontalDivider(color = scheme.outlineVariant)
         ALSSwitchRow(
-            "跟随手机 VPN",
+            stringResource(R.string.net_follow_vpn),
             when {
-                u?.vpnActive == true && followVpn -> "已检测到 VPN（${u.vpnInterface}），虚拟机流量与 DNS 自动走 VPN"
-                u?.vpnActive == true -> "已绕过 VPN（${u.vpnInterface}），虚拟机直连物理网络"
-                followVpn -> "开启 VPN 时虚拟机自动跟随，无需单独配置代理"
-                else -> "始终使用手机物理 Wi-Fi / 移动数据"
+                u?.vpnActive == true && settings.followVpn -> stringResource(R.string.net_follow_vpn_active_on, u.vpnInterface.orEmpty())
+                u?.vpnActive == true -> stringResource(R.string.net_follow_vpn_active_off, u.vpnInterface.orEmpty())
+                settings.followVpn -> stringResource(R.string.net_follow_vpn_idle_on)
+                else -> stringResource(R.string.net_follow_vpn_idle_off)
             },
-            checked = followVpn
+            checked = settings.followVpn
         ) { enabled ->
-            followVpn = enabled
-            AppSettings.update(ctx) { it.copy(followVpn = enabled) }
+            settings = AppSettings.update(ctx) { it.copy(followVpn = enabled) }
             refreshTick++
         }
-        Text(
-            "虚拟机默认通过 DHCP 自动获取 IP 与动态 DNS（100.99.x.1），装系统或切换 Wi-Fi / 5G / VPN 时无需手动填写地址。",
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 10.dp)
-        )
+        HorizontalDivider(color = scheme.outlineVariant)
+        Line(
+            title = stringResource(R.string.net_settings_toggle),
+            note = stringResource(
+                R.string.net_settings_summary,
+                settings.netSubnetBase,
+                settings.netDhcpStart,
+                settings.netDhcpEnd,
+                settings.netCustomDns.ifBlank { stringResource(R.string.net_dns_auto) }
+            ),
+            click = {
+                editNetSettings = !editNetSettings
+                settingsError = ""
+            }
+        ) {
+            Icon(painterResource(R.drawable.expand_more), null)
+        }
+        if (editNetSettings) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("192.168.100", "192.168.122", "10.0.2", "172.16.10").forEach { preset ->
+                        val active = subnetInput.trim() == preset
+                        FilterChip(
+                            selected = active,
+                            onClick = { subnetInput = preset; settingsError = "" },
+                            label = { Text("$preset.0/24", fontFamily = FontFamily.Monospace) }
+                        )
+                    }
+                }
+                ALSTextField(
+                    stringResource(R.string.net_subnet_label),
+                    subnetInput,
+                    supporting = stringResource(R.string.net_subnet_hint)
+                ) { subnetInput = it; settingsError = "" }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ALSTextField(stringResource(R.string.net_dhcp_start), dhcpStartInput, Modifier.weight(1f), numeric = true) {
+                        dhcpStartInput = it; settingsError = ""
+                    }
+                    ALSTextField(stringResource(R.string.net_dhcp_end), dhcpEndInput, Modifier.weight(1f), numeric = true) {
+                        dhcpEndInput = it; settingsError = ""
+                    }
+                }
+                ALSTextField(
+                    stringResource(R.string.net_custom_dns),
+                    dnsInput,
+                    supporting = stringResource(R.string.net_custom_dns_hint),
+                    placeholder = "223.5.5.5, 1.1.1.1"
+                ) { dnsInput = it; settingsError = "" }
+                if (settingsError.isNotEmpty()) {
+                    Text(settingsError, style = MaterialTheme.typography.bodySmall, color = scheme.error)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button({
+                        val start = dhcpStartInput.trim().toIntOrNull()
+                        val end = dhcpEndInput.trim().toIntOrNull()
+                        when {
+                            !AppConfig.isValidSubnetBase(subnetInput) -> settingsError = ctx.getString(R.string.net_subnet_invalid)
+                            start == null || end == null || start !in 2..250 || end !in start..254 ->
+                                settingsError = ctx.getString(R.string.net_dhcp_invalid)
+                            else -> {
+                                settings = AppSettings.update(ctx) {
+                                    it.copy(
+                                        netSubnetBase = AppConfig.normalizeSubnetBase(subnetInput),
+                                        netDhcpStart = start,
+                                        netDhcpEnd = end,
+                                        netCustomDns = dnsInput.trim(),
+                                    )
+                                }
+                                editNetSettings = false
+                                settingsError = ""
+                                refreshTick++
+                                Toast.makeText(ctx, ctx.getString(R.string.net_settings_saved), Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }) { Text(stringResource(R.string.action_save)) }
+                    TextButton({
+                        subnetInput = AppConfig.DEFAULT_NET_SUBNET_BASE
+                        dhcpStartInput = AppConfig.DEFAULT_NET_DHCP_START.toString()
+                        dhcpEndInput = AppConfig.DEFAULT_NET_DHCP_END.toString()
+                        dnsInput = ""
+                        settingsError = ""
+                    }) { Text(stringResource(R.string.action_reset)) }
+                }
+            }
+        }
     }
 
-    // 2. Active VM Connections (live details + one-tap copy)
+    // 2. Active VM Connections (live DHCP leases, MAC, traffic counters)
     if (runtime.isNotEmpty()) {
-        Caption("在线虚拟机连接")
+        Caption(stringResource(R.string.net_section_live))
         runtime.forEach { (_, pair) ->
             val (slot, conf) = pair
             if (!conf.network) return@forEach
+            val liveState = liveStates[slot]
             var showManual by remember(slot, conf.name) { mutableStateOf(false) }
             Panel {
                 Row(
@@ -298,19 +431,22 @@ internal fun Networks(
                     Column(Modifier.weight(1f)) {
                         Text(conf.name, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                         Text(
-                            "实例 ${slot + 1} · MTU ${conf.networkMtu} · ${conf.networks.size} 张网卡",
+                            stringResource(R.string.net_slot_meta, slot + 1, conf.networkMtu, conf.networks.size),
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant
                         )
                     }
-                    Text("在线", style = MaterialTheme.typography.labelMedium, color = scheme.primary, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.net_online_badge), style = MaterialTheme.typography.labelMedium, color = scheme.primary, fontWeight = FontWeight.SemiBold)
                 }
                 HorizontalDivider(color = scheme.outlineVariant)
+                val now = System.currentTimeMillis()
                 conf.networks.forEach { mode ->
                     val idx = VMNetwork.index(slot, mode)
                     val tap = "tap$idx"
-                    val ip = VMNetwork.guestIpFor(idx)
-                    val gw = VMNetwork.gatewayFor(idx)
+                    val nic = liveState?.nics?.firstOrNull { it.device == tap }
+                    val gw = nic?.gateway ?: VMNetwork.gatewayFor(idx, settings)
+                    val lease = nic?.leases?.firstOrNull()
+                    val leasedIp = lease?.ip
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -318,31 +454,70 @@ internal fun Networks(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(Modifier.weight(1f)) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                "${networkName(mode)}  ·  $tap",
+                                "${networkName(mode, ctx)}  ·  $tap",
                                 fontWeight = FontWeight.SemiBold,
                                 style = MaterialTheme.typography.bodyMedium
                             )
-                            Text(
-                                if (mode == "isolated") "无子网 / 隔离二层网卡"
-                                else "客户机 $ip/24 · 网关 $gw" + if (mode == "nat") " · DNS $gw" else "",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = scheme.onSurfaceVariant
-                            )
+                            if (mode == "isolated") {
+                                Text(
+                                    stringResource(R.string.net_isolated_line),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant
+                                )
+                            } else {
+                                if (lease != null) {
+                                    Text(
+                                        stringResource(R.string.net_lease_line, lease.ip, lease.mac),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = scheme.onSurface
+                                    )
+                                    val ttlMin = ((lease.expiresAtMs - now) / 60000L).coerceAtLeast(1L).toInt()
+                                    Text(
+                                        if (lease.hostname.isNotBlank()) stringResource(R.string.net_lease_host_ttl, lease.hostname, ttlMin)
+                                        else stringResource(R.string.net_lease_ttl, ttlMin),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = scheme.onSurfaceVariant
+                                    )
+                                } else {
+                                    Text(
+                                        stringResource(R.string.net_waiting_dhcp),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = scheme.onSurfaceVariant
+                                    )
+                                }
+                                Text(
+                                    if (mode == "nat") stringResource(R.string.net_gw_dns_line, gw, gw)
+                                    else stringResource(R.string.net_gw_only_line, gw),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = scheme.onSurfaceVariant
+                                )
+                                if (nic != null) {
+                                    Text(
+                                        stringResource(R.string.net_traffic_line, bytes(nic.rxBytes), bytes(nic.txBytes)),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = scheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
-                        if (mode != "isolated") {
-                            TextButton({ copyText(ctx, "VM IP", ip) }) { Text("复制 IP") }
+                        if (leasedIp != null) {
+                            TextButton({ copyText(ctx, "VM IP", leasedIp) }) { Text(stringResource(R.string.net_copy_ip)) }
                         }
                     }
                 }
                 if (conf.networks.firstOrNull() == "nat" && conf.tcpForwards.isNotEmpty()) {
                     HorizontalDivider(color = scheme.outlineVariant)
+                    val targetIp = liveState?.nics?.firstOrNull { it.mode == "nat" }?.leases?.firstOrNull()?.ip
+                        ?: VMNetwork.defaultGuestIpFor(slot, settings)
                     Column(Modifier.padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         conf.tcpForwards.forEach { (h, g) ->
                             Text(
-                                "TCP 转发：127.0.0.1:$h → ${VMNetwork.guestIpFor(slot)}:$g",
+                                stringResource(R.string.net_tcp_fwd_line, h, targetIp, g),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontFamily = FontFamily.Monospace,
                                 color = scheme.onSurfaceVariant
@@ -352,15 +527,16 @@ internal fun Networks(
                 }
                 if (conf.networks.any { it != "isolated" }) {
                     val primaryIdx = VMNetwork.index(slot, conf.networks.first())
+                    val primaryNic = liveState?.nics?.firstOrNull { it.index == primaryIdx }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton({ showManual = !showManual }) {
-                            Text(if (showManual) "收起静态参数" else "查看静态备查参数")
+                            Text(stringResource(if (showManual) R.string.net_manual_hide else R.string.net_manual_show))
                         }
                     }
                     if (showManual) {
-                        val ip = VMNetwork.guestIpFor(primaryIdx)
-                        val gw = VMNetwork.gatewayFor(primaryIdx)
-                        val summary = "IP: $ip/24\n子网掩码: 255.255.255.0\n网关: $gw\nDNS: $gw"
+                        val ip = primaryNic?.leases?.firstOrNull()?.ip ?: VMNetwork.defaultGuestIpFor(primaryIdx, settings)
+                        val gw = primaryNic?.gateway ?: VMNetwork.gatewayFor(primaryIdx, settings)
+                        val summary = stringResource(R.string.net_manual_template, ip, gw)
                         Column(
                             Modifier
                                 .fillMaxWidth()
@@ -372,7 +548,7 @@ internal fun Networks(
                             SelectionContainer {
                                 Text(summary, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
                             }
-                            TextButton({ copyText(ctx, "静态网络参数", summary) }) { Text("复制全部参数") }
+                            TextButton({ copyText(ctx, "IP", summary) }) { Text(stringResource(R.string.net_manual_copy)) }
                         }
                     }
                 }
@@ -381,54 +557,38 @@ internal fun Networks(
     }
 
     // 3. All VMs Network Overview
-    Caption("虚拟机网络配置")
+    Caption(stringResource(R.string.net_section_vms))
     Panel {
         if (profiles.isEmpty()) {
-            Caption("暂无虚拟机配置")
+            Caption(stringResource(R.string.net_no_vms))
         }
         profiles.forEach { (p, c) ->
             val live = runtime[p.id]
             val conf = live?.second ?: c ?: return@forEach
             val modeText = if (!conf.network) {
-                "已关闭网络"
+                stringResource(R.string.net_vm_disabled)
             } else {
-                conf.networks.joinToString(" + ") { modeLabels[modes.indexOf(it).coerceAtLeast(0)] } +
+                conf.networks.joinToString(" + ") { modeShortLabel(ctx, it) } +
                     " · MTU ${conf.networkMtu}" +
-                    if (conf.tcpForwards.isNotEmpty()) " · ${conf.tcpForwards.size} 条转发" else ""
+                    if (conf.tcpForwards.isNotEmpty()) " · " + stringResource(R.string.net_vm_forwards_count, conf.tcpForwards.size) else ""
             }
-            val liveIp = live?.takeIf { conf.network && conf.networks.firstOrNull() != "isolated" }
-                ?.let { VMNetwork.guestIpFor(VMNetwork.index(it.first, conf.networks.first())) }
+            val liveIp = live?.let { (slot, _) ->
+                liveStates[slot]?.nics?.firstOrNull { it.mode != "isolated" }?.leases?.firstOrNull()?.ip
+            }
             Line(
                 title = conf.name,
-                note = if (liveIp != null) "在线 · $liveIp · $modeText" else modeText,
+                note = when {
+                    liveIp != null -> "${stringResource(R.string.net_online_badge)} · $liveIp · $modeText"
+                    live != null -> "${stringResource(R.string.net_online_badge)} · $modeText"
+                    else -> modeText
+                },
                 click = { edit(p.id) }
             ) {
                 if (liveIp != null) {
-                    TextButton({ copyText(ctx, "VM IP", liveIp) }) { Text("复制 IP") }
+                    TextButton({ copyText(ctx, "VM IP", liveIp) }) { Text(stringResource(R.string.net_copy_ip)) }
                 }
                 Icon(painterResource(R.drawable.next_vm), null)
             }
-        }
-    }
-
-    // 4. Mode Guide
-    Caption("连接模式说明")
-    Panel {
-        modes.forEach { mode ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Glyph(modeIcon(mode))
-                Column(Modifier.weight(1f)) {
-                    Text(networkName(mode), fontWeight = FontWeight.SemiBold)
-                    Text(networkHint(mode), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                }
-            }
-            if (mode != modes.last()) HorizontalDivider(color = scheme.outlineVariant)
         }
     }
 }
@@ -454,6 +614,7 @@ internal fun catalog(iso: Boolean, revision: Int = 0): List<String> {
 
 @Composable
 internal fun DiskShelf(profiles: List<Pair<GzvmProfile, QemuGzvmConfig?>>, active: Boolean, tools: (String) -> Unit) {
+    val ctx = LocalContext.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var selected by rememberSaveable { mutableStateOf("") }
     val iso = tab == 1
@@ -471,7 +632,7 @@ internal fun DiskShelf(profiles: List<Pair<GzvmProfile, QemuGzvmConfig?>>, activ
         scope.launch {
             runCatching { withContext(Dispatchers.IO) { tool("media", op, kind, path) } }.onSuccess {
                 revision++; adding = false; selected = ""; pathInput = ""
-                feedback = if (op == "add") "已加入资源库" else "已移除引用，原文件和虚拟机配置保持不变"
+                feedback = ctx.getString(if (op == "add") R.string.disk_ref_added_msg else R.string.disk_ref_removed_msg)
             }.onFailure { feedback = it.message.orEmpty() }
         }
     }
@@ -490,20 +651,27 @@ internal fun DiskShelf(profiles: List<Pair<GzvmProfile, QemuGzvmConfig?>>, activ
     if (!active && !iso && selected.isEmpty()) PendingDisks(owners) { revision++ }
     if (selected.isNotEmpty()) {
         BackHandler { selected = "" }
-        Head("介质详情", File(selected).name) { Action("返回") { selected = "" } }
+        Head(stringResource(R.string.disk_detail_title), File(selected).name) { Action(stringResource(R.string.action_back)) { selected = "" } }
         Panel {
             SelectionContainer { Caption(selected) }
-            Caption("引用   ·   " + (owners[selected]?.joinToString() ?: "无"))
-            Caption("实际占用   ·   " + (sizes[selected]?.let(::bytes) ?: "未采集"))
-            if (selected in refs) TextButton({ register("remove", selected) }) { Text("移除资源库引用") }
-            if (selected !in local) TextButton({ register("add", selected) }) { Text("加入资源库") }
+            Caption(stringResource(R.string.disk_detail_refs, owners[selected]?.joinToString() ?: stringResource(R.string.disk_detail_none)))
+            Caption(stringResource(R.string.disk_detail_actual, sizes[selected]?.let(::bytes) ?: stringResource(R.string.disk_size_unknown)))
+            if (selected in refs) TextButton({ register("remove", selected) }) { Text(stringResource(R.string.disk_ref_remove_btn)) }
+            if (selected !in local) TextButton({ register("add", selected) }) { Text(stringResource(R.string.disk_ref_add_btn)) }
             if (feedback.isNotBlank()) Caption(feedback)
-            if (!active && !iso) Action("转换或创建差分盘") { tools(selected) }
+            if (!active && !iso) Action(stringResource(R.string.disk_convert_branch_btn)) { tools(selected) }
         }
-        if (active) { Caption("所有实例关机后可检查磁盘链"); return }
+        if (active) { Caption(stringResource(R.string.disk_stop_vms_inspect)); return }
         var page by remember(selected) { mutableIntStateOf(0) }
         var version by remember(selected) { mutableIntStateOf(0) }
-        if (!iso) Strip(listOf("详情", "快照", "依赖树"), page) { page = it }
+        if (!iso) Strip(
+            listOf(
+                stringResource(R.string.disk_subtab_info),
+                stringResource(R.string.disk_subtab_snapshots),
+                stringResource(R.string.disk_subtab_tree)
+            ),
+            page
+        ) { page = it }
         if (page == 2) { DependencyTree(selected, paths, owners) { selected = it }; return }
         val chain by produceState("", selected, version) {
             value = withContext(Dispatchers.IO) { runCatching { tool("disk", "info", selected) }.getOrElse { it.toString() } }
@@ -512,33 +680,43 @@ internal fun DiskShelf(profiles: List<Pair<GzvmProfile, QemuGzvmConfig?>>, activ
         else if (page == 1 && chain.startsWith("[")) Snapshots(selected, JSONArray(chain).getJSONObject(0)) { version++; revision++ }
         else if (chain.startsWith("[")) JSONArray(chain).rows().forEachIndexed { i, node ->
             Panel {
-                Caption(if (i == 0) "当前文件" else "↳  上级 $i")
+                Caption(if (i == 0) stringResource(R.string.disk_chain_current) else stringResource(R.string.disk_chain_parent, i))
                 Text(File(node.getString("filename")).name, fontWeight = FontWeight.Bold)
-                Text(diskSummary(node), style = MaterialTheme.typography.bodyMedium)
+                Text(diskSummary(node, ctx), style = MaterialTheme.typography.bodyMedium)
             }
         } else Text(chain)
         if (!iso && page == 0 && chain.startsWith("[")) OfflineDisk(selected, JSONArray(chain))
         return
     }
-    Head("磁盘", "资源库与外部引用") { if (!active) Action("＋ 新建") { tools("") } }
-    Strip(listOf("虚拟磁盘", "ISO 介质"), tab) { tab = it }
-    TextButton({ adding = !adding }) { Text(if (adding) "取消" else "＋ 引用已有文件") }
+    Head(stringResource(R.string.disk_shelf_title), stringResource(R.string.disk_shelf_sub)) {
+        if (!active) Action("＋ " + stringResource(R.string.action_new)) { tools("") }
+    }
+    Strip(listOf(stringResource(R.string.disk_tab_virtual), stringResource(R.string.disk_tab_iso)), tab) { tab = it }
+    TextButton({ adding = !adding }) { Text(if (adding) stringResource(R.string.action_cancel) else stringResource(R.string.disk_ref_add_toggle)) }
     if (adding) Panel {
-        ALSTextField("外部路径", pathInput, path = true, trailing = { ImagePicker(iso, pathInput) { pathInput = it } }) { pathInput = it }
-        Caption("保留原位置。移除引用不会删除文件。")
-        TextButton({ register("add", pathInput) }, enabled = pathInput.startsWith("/")) { Text("加入资源库") }
+        ALSTextField(stringResource(R.string.disk_ref_path), pathInput, path = true, trailing = { ImagePicker(iso, pathInput) { pathInput = it } }) { pathInput = it }
+        Caption(stringResource(R.string.disk_ref_keep_hint))
+        TextButton({ register("add", pathInput) }, enabled = pathInput.startsWith("/")) { Text(stringResource(R.string.disk_ref_add_btn)) }
     }
     if (feedback.isNotBlank()) Caption(feedback)
-    Caption(paths.size.toString() + " 个文件    /    实际占用 " + bytes(sizes.values.sum()) + if (sizes.size < paths.size) "  ·  部分未采集" else "")
-    if (paths.isEmpty()) Blank(R.drawable.disc_vm, "暂无介质", if (iso) "将 ISO 放入 $alsDir/iso" else "创建磁盘后可在硬件设置中引用")
+    Caption(
+        stringResource(R.string.disk_count_summary, paths.size, bytes(sizes.values.sum())) +
+            if (sizes.size < paths.size) stringResource(R.string.disk_count_partial) else ""
+    )
+    if (paths.isEmpty()) Blank(
+        R.drawable.disc_vm,
+        stringResource(R.string.disk_empty_title),
+        if (iso) stringResource(R.string.disk_empty_iso, "$alsDir/iso") else stringResource(R.string.disk_empty_disk)
+    )
     paths.forEach { path ->
         Panel {
             Entry(
                 if (iso) R.drawable.disc_vm else R.drawable.storage, File(path).name,
-                (if (path in local && path !in refs) "资源库" else "外部引用") + "    ·    " + (sizes[path]?.let(::bytes) ?: "未采集")
+                (if (path in local && path !in refs) stringResource(R.string.disk_source_local) else stringResource(R.string.disk_source_ext)) +
+                    "    ·    " + (sizes[path]?.let(::bytes) ?: stringResource(R.string.disk_size_unknown))
             ) { selected = path }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Caption(owners[path]?.joinToString("   /   ") ?: "未引用")
+            Caption(owners[path]?.joinToString("   /   ") ?: stringResource(R.string.disk_unused))
         }
     }
 }
@@ -548,7 +726,7 @@ private fun DependencyTree(selected: String, paths: List<String>, owners: Map<St
     val graph by produceState("", paths, selected) {
         value = withContext(Dispatchers.IO) { runCatching { tool("disk", "graph", *(paths + selected).distinct().toTypedArray()) }.getOrElse { it.toString() } }
     }
-    Caption("资源库与已挂载路径   ·   从底盘到差分盘")
+    Caption(stringResource(R.string.disk_tree_caption))
     if (graph.isEmpty()) { SlowProgress(); return }
     if (!graph.startsWith("{")) { Text(graph); return }
     val data = JSONObject(graph)
@@ -564,8 +742,12 @@ private fun DependencyTree(selected: String, paths: List<String>, owners: Map<St
     ordered.forEach { (path, depth) ->
         Box(Modifier.padding(start = (depth.coerceAtMost(5) * 12).dp)) {
             Panel {
-                Line((if (depth > 0) "↳ " else "") + File(path).name, nodes.getValue(path).getString("format") + " · " + (owners[path]?.joinToString() ?: "未直接引用"), { open(path) })
-                Caption((if (path == selected) "当前   " else "") + path)
+                Line(
+                    (if (depth > 0) "↳ " else "") + File(path).name,
+                    nodes.getValue(path).getString("format") + " · " + (owners[path]?.joinToString() ?: stringResource(R.string.disk_tree_unreferenced)),
+                    { open(path) }
+                )
+                Caption((if (path == selected) stringResource(R.string.disk_tree_current) else "") + path)
             }
         }
     }
@@ -575,7 +757,8 @@ private fun DependencyTree(selected: String, paths: List<String>, owners: Map<St
 
 @Composable
 private fun Snapshots(path: String, head: JSONObject, refresh: () -> Unit) {
-    if (head.getString("format") != "qcow2") { Caption("内部快照需要 QCOW2，可先转换或创建差分盘"); return }
+    val ctx = LocalContext.current
+    if (head.getString("format") != "qcow2") { Caption(stringResource(R.string.disk_snap_need_qcow2)); return }
     var name by remember { mutableStateOf("") }
     var remove by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
@@ -586,8 +769,9 @@ private fun Snapshots(path: String, head: JSONObject, refresh: () -> Unit) {
         scope.launch {
             message = withContext(Dispatchers.IO) {
                 runCatching {
-                    if (op == "extract") tool("tasks", "submit", "disk", op, path, key, "$images/recovered-${System.currentTimeMillis()}.qcow2").let { "已提交恢复任务" }
-                    else { tool("disk", op, path, key); "已完成" }
+                    if (op == "extract") tool("tasks", "submit", "disk", op, path, key, "$images/recovered-${System.currentTimeMillis()}.qcow2")
+                        .let { ctx.getString(R.string.disk_snap_extract_submitted) }
+                    else { tool("disk", op, path, key); ctx.getString(R.string.action_done) }
                 }.getOrElse { it.message.orEmpty() }
             }
             busy = false
@@ -595,36 +779,37 @@ private fun Snapshots(path: String, head: JSONObject, refresh: () -> Unit) {
         }
     }
     Panel {
-        Caption("关机磁盘快照   ·   不保存内存和 CPU 状态")
-        ALSTextField("快照名称", name) { name = it }
-        TextButton({ runOp("snapshot", name) }, enabled = !busy && name.isNotBlank()) { Text("创建快照") }
+        Caption(stringResource(R.string.disk_snap_caption))
+        ALSTextField(stringResource(R.string.disk_snap_name), name) { name = it }
+        TextButton({ runOp("snapshot", name) }, enabled = !busy && name.isNotBlank()) { Text(stringResource(R.string.disk_snap_create)) }
         if (busy) SlowProgress()
         if (message.isNotEmpty()) Caption(message)
     }
     val entries = head.optJSONArray("snapshots")?.rows().orEmpty()
-    if (entries.isEmpty()) Caption("尚无快照")
+    if (entries.isEmpty()) Caption(stringResource(R.string.disk_snap_none))
     entries.reversed().forEach { entry ->
         val key = entry.getString("name")
         Panel {
             Text(key, fontWeight = FontWeight.Bold)
             Caption(java.util.Date(entry.optLong("date-sec") * 1000).toString())
             Row {
-                TextButton({ runOp("extract", key) }, enabled = !busy) { Text("恢复到新盘") }
-                TextButton({ remove = key }, enabled = !busy) { Text("删除") }
+                TextButton({ runOp("extract", key) }, enabled = !busy) { Text(stringResource(R.string.disk_snap_extract)) }
+                TextButton({ remove = key }, enabled = !busy) { Text(stringResource(R.string.action_delete)) }
             }
         }
     }
     if (remove.isNotEmpty()) AlertDialog(
         { remove = "" },
-        title = { Text("删除快照 $remove？") },
-        text = { Text("无法撤销。当前磁盘内容保持不变。") },
-        confirmButton = { TextButton({ runOp("drop-snapshot", remove); remove = "" }) { Text("删除") } },
-        dismissButton = { TextButton({ remove = "" }) { Text("取消") } }
+        title = { Text(stringResource(R.string.disk_snap_delete_title, remove)) },
+        text = { Text(stringResource(R.string.disk_snap_delete_msg)) },
+        confirmButton = { TextButton({ runOp("drop-snapshot", remove); remove = "" }) { Text(stringResource(R.string.action_delete)) } },
+        dismissButton = { TextButton({ remove = "" }) { Text(stringResource(R.string.action_cancel)) } }
     )
 }
 
 @Composable
 internal fun RestoreDialog(close: () -> Unit, restore: (String) -> Unit) {
+    val ctx = LocalContext.current
     var path by rememberSaveable { mutableStateOf("") }
     val backups by produceState(emptyList<Pair<String, String>>()) {
         value = withContext(Dispatchers.IO) {
@@ -632,48 +817,52 @@ internal fun RestoreDialog(close: () -> Unit, restore: (String) -> Unit) {
                 runCatching {
                     val data = JSONObject(rootRead("cat " + quote(it)))
                     val config = data.getJSONObject("config")
-                    File(it).parent.orEmpty() to (config.getString("name") + " · " + data.getJSONArray("media").length() + " 个介质")
+                    File(it).parent.orEmpty() to ctx.getString(R.string.restore_media_count, config.getString("name"), data.getJSONArray("media").length())
                 }.getOrNull()
             }
         }
     }
-    AlertDialog(close, title = { Text("从备份恢复副本") }, text = {
+    AlertDialog(close, title = { Text(stringResource(R.string.restore_title)) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            Caption("仅恢复可信备份。校验文件后新建虚拟机，磁盘副本放入 images，不覆盖原机。进度见监控 › 任务。")
+            Caption(stringResource(R.string.restore_hint))
             backups.forEach { (dir, title) -> Line(title, File(dir).name, { path = dir }) }
-            ALSTextField("包含 manifest.json 的目录", path, path = true) { path = it }
+            ALSTextField(stringResource(R.string.restore_dir_label), path, path = true) { path = it }
         }
-    }, confirmButton = { TextButton({ restore(path.trim()) }, enabled = path.startsWith("/")) { Text("恢复副本") } }, dismissButton = { TextButton(close) { Text("取消") } })
+    }, confirmButton = { TextButton({ restore(path.trim()) }, enabled = path.startsWith("/")) { Text(stringResource(R.string.restore_btn)) } },
+        dismissButton = { TextButton(close) { Text(stringResource(R.string.action_cancel)) } })
 }
 
 @Composable
 private fun OfflineDisk(path: String, chain: JSONArray) {
+    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val fmt = chain.getJSONObject(0).getString("format")
-    val actions = buildList {
-        add("空间分布" to "map")
-        if (fmt in listOf("qcow2", "qcow", "vdi", "vmdk", "vhdx", "qed")) add("一致性检查" to "check")
-        if (fmt in listOf("raw", "qcow2", "qcow", "vdi", "vmdk", "vhdx", "qed", "vpc", "parallels")) add("完整克隆" to "clone")
-        add("合并为独立盘" to "flatten")
-        add("扩容副本" to "grow")
-        if (chain.length() > 1) add("从父盘重置为新分支" to "branch")
+    val actions = remember(fmt, chain.length(), ctx) {
+        buildList {
+            add(ctx.getString(R.string.offline_op_map) to "map")
+            if (fmt in listOf("qcow2", "qcow", "vdi", "vmdk", "vhdx", "qed")) add(ctx.getString(R.string.offline_op_check) to "check")
+            if (fmt in listOf("raw", "qcow2", "qcow", "vdi", "vmdk", "vhdx", "qed", "vpc", "parallels")) add(ctx.getString(R.string.offline_op_clone) to "clone")
+            add(ctx.getString(R.string.offline_op_flatten) to "flatten")
+            add(ctx.getString(R.string.offline_op_grow) to "grow")
+            if (chain.length() > 1) add(ctx.getString(R.string.offline_op_branch) to "branch")
+        }
     }
-    var op by remember(path) { mutableStateOf(actions.first().first) }
+    var op by remember(path, actions) { mutableStateOf(actions.first().first) }
     var name by remember(path) { mutableStateOf("") }
     var size by remember { mutableStateOf("") }
     var result by remember(path, op) { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    val code = actions.first { it.first == op }.second
+    val code = actions.firstOrNull { it.first == op }?.second ?: actions.first().second
     val source = if (code == "branch") chain.getJSONObject(1).getString("filename") else path
     val target = "$images/$name." + (if (code == "clone") fmt else "qcow2")
     val copy = code != "map" && code != "check"
     Panel {
-        ALSChoiceField("离线操作", op, actions.map { it.first }) { op = it }
+        ALSChoiceField(stringResource(R.string.offline_op_label), op, actions.map { it.first }) { op = it }
         if (copy) {
-            ALSTextField("新文件名", name) { name = it }
-            if (code == "grow") ALSTextField("目标容量 MiB", size, numeric = true) { size = it }
+            ALSTextField(stringResource(R.string.offline_new_name), name) { name = it }
+            if (code == "grow") ALSTextField(stringResource(R.string.offline_target_mib), size, numeric = true) { size = it }
             Caption("$source → $target")
-            Caption("保留源盘与其他分支。进度见监控 › 任务。")
+            Caption(stringResource(R.string.offline_keep_hint))
         }
         TextButton({
             busy = true
@@ -683,17 +872,21 @@ private fun OfflineDisk(path: String, chain: JSONArray) {
                         if (copy) {
                             val more = if (code == "grow") arrayOf(Math.multiplyExact(size.toLong(), 1048576L).toString()) else emptyArray()
                             tool("tasks", "submit", "disk", code, source, target, *more)
-                            "已提交任务，可在监控中查看进度"
+                            ctx.getString(R.string.offline_task_submitted)
                         } else if (code == "map") {
                             val rows = JSONArray(tool("disk", "map", source)).rows()
-                            "共 ${rows.size} 个区段，数据 " + bytes(rows.filter { it.optBoolean("data") }.sumOf { it.getLong("length") }) +
-                                rows.take(32).joinToString("") { "\n" + bytes(it.getLong("start")) + "  + " + bytes(it.getLong("length")) + " · " + if (it.optBoolean("data")) "数据" else "空白" }
-                        } else "检查通过 · " + JSONObject(tool("disk", "check", source)).optInt("check-errors") + " 个错误"
+                            val dataLabel = ctx.getString(R.string.offline_map_data)
+                            val zeroLabel = ctx.getString(R.string.offline_map_zero)
+                            ctx.getString(R.string.offline_map_summary, rows.size, bytes(rows.filter { it.optBoolean("data") }.sumOf { it.getLong("length") })) +
+                                rows.take(32).joinToString("") { "\n" + bytes(it.getLong("start")) + "  + " + bytes(it.getLong("length")) + " · " + if (it.optBoolean("data")) dataLabel else zeroLabel }
+                        } else ctx.getString(R.string.offline_check_ok, JSONObject(tool("disk", "check", source)).optInt("check-errors"))
                     }.getOrElse { it.message.orEmpty() }
                 }
                 busy = false
             }
-        }, enabled = !busy && (!copy || name.isNotBlank() && '/' !in name && '\n' !in name)) { Text(if (copy) "创建副本" else "开始分析") }
+        }, enabled = !busy && (!copy || name.isNotBlank() && '/' !in name && '\n' !in name)) {
+            Text(stringResource(if (copy) R.string.offline_btn_copy else R.string.offline_btn_analyze))
+        }
         if (result.isNotBlank()) SelectionContainer { Caption(result) }
     }
 }

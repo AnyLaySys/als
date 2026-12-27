@@ -9,22 +9,45 @@ import java.io.FileDescriptor
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.nio.ByteBuffer
+import java.util.concurrent.ConcurrentHashMap
+
+internal data class DhcpLease(
+    val mac: String,
+    val ip: String,
+    val hostname: String,
+    val leasedAtMs: Long,
+    val expiresAtMs: Long,
+)
 
 /**
  * Pure-Kotlin RFC 2131 DHCPv4 server bound directly to a single TAP interface via SO_BINDTODEVICE.
- * Uses blocking socket I/O (0% idle CPU) and avoids Android's legacy /system/bin/dnsmasq binary.
+ * Supports a configurable IPv4 address pool, MAC-pinned leases, hostname capture (option 12),
+ * DHCPRELEASE, and live lease-change notifications for the UI.
  */
 internal class VMDhcpServer(
     private val iface: String,
+    private val prefix: String,
     private val serverIp: String,
-    private val clientIp: String,
+    private val poolStart: Int,
+    private val poolEnd: Int,
     private val mtu: Int,
     private val withRouterAndDns: Boolean,
+    private val onLeasesChanged: (List<DhcpLease>) -> Unit = {},
 ) {
+    private val leaseSeconds = 3600
+    private val leases = ConcurrentHashMap<String, DhcpLease>()
+
     @Volatile
     private var running = false
     private var fd: FileDescriptor? = null
     private var worker: Thread? = null
+
+    fun activeLeases(): List<DhcpLease> {
+        val now = System.currentTimeMillis()
+        return leases.values.filter { it.expiresAtMs > now }.sortedBy { it.leasedAtMs }
+    }
+
+    fun primaryLeaseIp(): String? = activeLeases().firstOrNull()?.ip
 
     fun start() {
         if (running) return
@@ -49,14 +72,33 @@ internal class VMDhcpServer(
         }
         Log.info(
             "DHCP",
-            "DHCPv4 server active on $iface (lease=$clientIp/24 mtu=$mtu gw=${if (withRouterAndDns) serverIp else "none"})"
+            "DHCPv4 server active on $iface (pool=$prefix.$poolStart-$poolEnd/24 mtu=$mtu gw=${if (withRouterAndDns) serverIp else "none"})"
         )
+    }
+
+    private fun allocateIp(mac: String, requestedIp: String?): String {
+        val now = System.currentTimeMillis()
+        leases[mac]?.let { existing ->
+            if (existing.expiresAtMs > now) return existing.ip
+        }
+        val used = leases.values.filter { it.expiresAtMs > now && it.mac != mac }.map { it.ip }.toSet()
+        if (requestedIp != null && requestedIp.startsWith("$prefix.")) {
+            val host = requestedIp.substringAfterLast('.').toIntOrNull()
+            if (host != null && host in poolStart..poolEnd && requestedIp !in used) {
+                return requestedIp
+            }
+        }
+        for (host in poolStart..poolEnd) {
+            val cand = "$prefix.$host"
+            if (cand !in used) return cand
+        }
+        // Fallback: reuse oldest expired or first pool address
+        return "$prefix.$poolStart"
     }
 
     private fun loop(sock: FileDescriptor) {
         val buf = ByteArray(1500)
         val serverBytes = InetAddress.getByName(serverIp).address
-        val clientBytes = InetAddress.getByName(clientIp).address
         val broadcastBytes = serverBytes.copyOf().also { it[3] = 255.toByte() }
         val broadcastAddr = InetAddress.getByAddress(byteArrayOf(-1, -1, -1, -1))
         while (running) {
@@ -69,18 +111,37 @@ internal class VMDhcpServer(
             // BOOTREQUEST (1), Ethernet (1), hlen=6, magic cookie 99.130.83.99
             if (buf[0].toInt() != 1 || buf[1].toInt() != 1 || buf[2].toInt() != 6) continue
             if (buf[236] != 99.toByte() || buf[237] != 130.toByte() || buf[238] != 83.toByte() || buf[239] != 99.toByte()) continue
-            val msgType = parseMessageType(buf, n) ?: continue
+            val parsed = parseOptions(buf, n)
+            val msgType = parsed.msgType ?: continue
+            val mac = (0 until 6).joinToString(":") { "%02x".format(buf[28 + it].toInt() and 0xFF) }
+
+            if (msgType == 7) { // DHCPRELEASE
+                if (leases.remove(mac) != null) {
+                    Log.info("DHCP", "$iface RELEASE from $mac")
+                    runCatching { onLeasesChanged(activeLeases()) }
+                }
+                continue
+            }
+
             val replyType = when (msgType) {
                 1 -> 2 // DISCOVER -> OFFER
                 3 -> 5 // REQUEST -> ACK
                 8 -> 5 // INFORM -> ACK
                 else -> continue
             }
+
+            val assignedIp = if (msgType == 8) {
+                "0.0.0.0"
+            } else {
+                allocateIp(mac, parsed.requestedIp)
+            }
+            val clientBytes = if (msgType == 8) ByteArray(4) else InetAddress.getByName(assignedIp).address
+
             val reply = buildReply(
                 req = buf,
                 type = replyType,
                 server = serverBytes,
-                client = if (msgType == 8) ByteArray(4) else clientBytes,
+                client = clientBytes,
                 subnetBroadcast = broadcastBytes,
             )
             val ciaddr = ByteArray(4) { buf[12 + it] }
@@ -97,12 +158,35 @@ internal class VMDhcpServer(
                 runCatching { Os.sendto(sock, reply, 0, reply.size, 0, broadcastAddr, 68) }
             }
             if (msgType == 3) {
-                Log.info("DHCP", "$iface ACK -> $clientIp/24 (gw/dns=${if (withRouterAndDns) serverIp else "none"})")
+                val now = System.currentTimeMillis()
+                leases[mac] = DhcpLease(
+                    mac = mac,
+                    ip = assignedIp,
+                    hostname = parsed.hostname.orEmpty(),
+                    leasedAtMs = now,
+                    expiresAtMs = now + leaseSeconds * 1000L,
+                )
+                Log.info(
+                    "DHCP",
+                    "$iface ACK $mac -> $assignedIp/24" +
+                        (parsed.hostname?.takeIf { it.isNotBlank() }?.let { " host=$it" } ?: "") +
+                        " (gw/dns=${if (withRouterAndDns) serverIp else "none"})"
+                )
+                runCatching { onLeasesChanged(activeLeases()) }
             }
         }
     }
 
-    private fun parseMessageType(pkt: ByteArray, len: Int): Int? {
+    private data class ParsedOptions(
+        val msgType: Int? = null,
+        val requestedIp: String? = null,
+        val hostname: String? = null,
+    )
+
+    private fun parseOptions(pkt: ByteArray, len: Int): ParsedOptions {
+        var msgType: Int? = null
+        var requestedIp: String? = null
+        var hostname: String? = null
         var i = 240
         while (i < len) {
             val opt = pkt[i].toInt() and 0xFF
@@ -114,10 +198,20 @@ internal class VMDhcpServer(
             if (i + 1 >= len) break
             val olen = pkt[i + 1].toInt() and 0xFF
             if (i + 2 + olen > len) break
-            if (opt == 53 && olen == 1) return pkt[i + 2].toInt() and 0xFF
+            when (opt) {
+                53 -> if (olen == 1) msgType = pkt[i + 2].toInt() and 0xFF
+                50 -> if (olen == 4) {
+                    requestedIp = (0 until 4).joinToString(".") { (pkt[i + 2 + it].toInt() and 0xFF).toString() }
+                }
+                12 -> if (olen in 1..64) {
+                    hostname = String(pkt, i + 2, olen, Charsets.UTF_8)
+                        .filter { it.code in 32..126 }
+                        .trim()
+                }
+            }
             i += 2 + olen
         }
-        return null
+        return ParsedOptions(msgType, requestedIp, hostname)
     }
 
     private fun buildReply(
@@ -150,9 +244,9 @@ internal class VMDhcpServer(
 
         opt(53, byteArrayOf(type.toByte())) // DHCP Message Type
         opt(54, server) // Server Identifier
-        opt(51, intBytes(3600)) // Lease time: 1h
-        opt(58, intBytes(1800)) // Renewal T1
-        opt(59, intBytes(3150)) // Rebinding T2
+        opt(51, intBytes(leaseSeconds)) // Lease time: 1h
+        opt(58, intBytes(leaseSeconds / 2)) // Renewal T1
+        opt(59, intBytes((leaseSeconds * 7) / 8)) // Rebinding T2
         opt(1, byteArrayOf(255.toByte(), 255.toByte(), 255.toByte(), 0)) // Subnet mask /24
         opt(28, subnetBroadcast) // Broadcast address
         opt(26, shortBytes(mtu)) // Interface MTU
@@ -170,5 +264,6 @@ internal class VMDhcpServer(
         fd = null
         worker?.interrupt()
         worker = null
+        leases.clear()
     }
 }

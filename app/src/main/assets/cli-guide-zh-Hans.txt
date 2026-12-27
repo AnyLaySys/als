@@ -5,7 +5,7 @@ su
 
 在当前终端定义快捷命令
 
-als() { sh /data/user/0/sui.k.als/no_backup/gzvm/als "$@"; }
+als() { sh /data/user/0/sui.k.als/no_backup/staged/gzvm/als "$@"; }
 
 查看虚拟机和运行状态
 

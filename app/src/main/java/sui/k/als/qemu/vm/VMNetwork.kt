@@ -6,18 +6,32 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.system.Os
+import org.json.JSONArray
+import org.json.JSONObject
 import sui.k.als.ALSApplication
+import sui.k.als.AppConfig
 import sui.k.als.AppPaths
 import sui.k.als.AppSettings
 import sui.k.als.Log
+import java.io.File
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
+internal enum class HostTransport {
+    None,
+    Vpn,
+    Ethernet,
+    Wifi,
+    Cellular,
+    Other,
+}
+
 internal data class HostUplinkSnapshot(
     val connected: Boolean,
-    val transportLabel: String,
+    val transport: HostTransport,
     val interfaceName: String?,
     val hostIpv4: String?,
     val gatewayIpv4: String?,
@@ -25,6 +39,30 @@ internal data class HostUplinkSnapshot(
     val vpnActive: Boolean,
     val vpnInterface: String?,
     val usingVpn: Boolean,
+)
+
+internal data class LiveNicState(
+    val index: Int,
+    val mode: String,
+    val device: String,
+    val prefix: String,
+    val gateway: String,
+    val mtu: Int,
+    val dhcpStart: Int,
+    val dhcpEnd: Int,
+    val leases: List<DhcpLease>,
+    val rxBytes: Long,
+    val txBytes: Long,
+)
+
+internal data class LiveVmNetState(
+    val slot: Int,
+    val updatedAtMs: Long,
+    val egressInterface: String?,
+    val egressGateway: String?,
+    val egressIsVpn: Boolean,
+    val activeDns: List<String>,
+    val nics: List<LiveNicState>,
 )
 
 internal object HostNetworkInfo {
@@ -36,7 +74,7 @@ internal object HostNetworkInfo {
         val hostIpv4: String?,
         val dnsServers: List<InetAddress>,
         val isVpn: Boolean,
-        val transportLabel: String,
+        val transport: HostTransport,
     )
 
     private fun extractEgress(
@@ -60,12 +98,12 @@ internal object HostNetworkInfo {
         } else {
             (v4Default?.gateway as? Inet4Address)?.takeUnless { it.isAnyLocalAddress }?.hostAddress
         }
-        val label = when {
-            isVpn -> "VPN"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "以太网"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "移动数据"
-            else -> "其他网络"
+        val transport = when {
+            isVpn -> HostTransport.Vpn
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> HostTransport.Ethernet
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> HostTransport.Wifi
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> HostTransport.Cellular
+            else -> HostTransport.Other
         }
         return ResolvedEgress(
             network = network,
@@ -75,7 +113,7 @@ internal object HostNetworkInfo {
             hostIpv4 = ipv4Addr,
             dnsServers = lp.dnsServers,
             isVpn = isVpn,
-            transportLabel = label,
+            transport = transport,
         )
     }
 
@@ -122,7 +160,7 @@ internal object HostNetworkInfo {
         return if (chosen == null) {
             HostUplinkSnapshot(
                 connected = false,
-                transportLabel = "未连接",
+                transport = HostTransport.None,
                 interfaceName = null,
                 hostIpv4 = null,
                 gatewayIpv4 = null,
@@ -134,7 +172,7 @@ internal object HostNetworkInfo {
         } else {
             HostUplinkSnapshot(
                 connected = true,
-                transportLabel = chosen.transportLabel,
+                transport = chosen.transport,
                 interfaceName = chosen.device,
                 hostIpv4 = chosen.hostIpv4,
                 gatewayIpv4 = chosen.gateway,
@@ -145,9 +183,78 @@ internal object HostNetworkInfo {
             )
         }
     }
+
+    private fun readSysfsLong(path: String): Long =
+        runCatching { File(path).readText().trim().toLong() }.getOrDefault(0L)
+
+    fun readLiveState(context: Context, slot: Int): LiveVmNetState? {
+        val file = AppPaths.netStateFile(slot, context)
+        if (!file.isFile) return null
+        return runCatching {
+            val obj = JSONObject(file.readText())
+            val dns = buildList {
+                val arr = obj.optJSONArray("activeDns") ?: JSONArray()
+                for (i in 0 until arr.length()) arr.optString(i).takeIf { it.isNotBlank() }?.let(::add)
+            }
+            val nics = buildList {
+                val arr = obj.optJSONArray("nics") ?: JSONArray()
+                for (i in 0 until arr.length()) {
+                    val n = arr.getJSONObject(i)
+                    val dev = n.getString("device")
+                    val leases = buildList {
+                        val la = n.optJSONArray("leases") ?: JSONArray()
+                        for (j in 0 until la.length()) {
+                            val l = la.getJSONObject(j)
+                            add(
+                                DhcpLease(
+                                    mac = l.optString("mac"),
+                                    ip = l.optString("ip"),
+                                    hostname = l.optString("hostname"),
+                                    leasedAtMs = l.optLong("leasedAtMs"),
+                                    expiresAtMs = l.optLong("expiresAtMs"),
+                                )
+                            )
+                        }
+                    }
+                    add(
+                        LiveNicState(
+                            index = n.optInt("index"),
+                            mode = n.optString("mode"),
+                            device = dev,
+                            prefix = n.optString("prefix"),
+                            gateway = n.optString("gateway"),
+                            mtu = n.optInt("mtu", 1500),
+                            dhcpStart = n.optInt("dhcpStart", AppConfig.DEFAULT_NET_DHCP_START),
+                            dhcpEnd = n.optInt("dhcpEnd", AppConfig.DEFAULT_NET_DHCP_END),
+                            leases = leases,
+                            // From guest's perspective, host tap TX is guest RX and host tap RX is guest TX.
+                            rxBytes = readSysfsLong("/sys/class/net/$dev/statistics/tx_bytes"),
+                            txBytes = readSysfsLong("/sys/class/net/$dev/statistics/rx_bytes"),
+                        )
+                    )
+                }
+            }
+            LiveVmNetState(
+                slot = obj.optInt("slot", slot),
+                updatedAtMs = obj.optLong("updatedAtMs"),
+                egressInterface = obj.optString("egressInterface").ifBlank { null },
+                egressGateway = obj.optString("egressGateway").ifBlank { null },
+                egressIsVpn = obj.optBoolean("egressIsVpn", false),
+                activeDns = dns,
+                nics = nics,
+            )
+        }.getOrNull()
+    }
 }
 
-internal class VMNetwork(val slot: Int) {
+internal class VMNetwork(
+    val slot: Int,
+    private val subnetBase: String = AppSettings.load().netSubnetBase,
+    private val dhcpStart: Int = AppSettings.load().netDhcpStart,
+    private val dhcpEnd: Int = AppSettings.load().netDhcpEnd,
+    private val modeName: String = if (slot < 2) "nat" else if (slot < 4) "host" else "isolated",
+    private val onStateChange: (() -> Unit)? = null,
+) {
     companion object {
         fun index(slot: Int, mode: String) = slot + when (mode) {
             "host" -> 2
@@ -155,9 +262,20 @@ internal class VMNetwork(val slot: Int) {
             else -> 0
         }
 
-        fun prefixFor(index: Int) = "100.99.${99 + index}"
-        fun gatewayFor(index: Int) = "${prefixFor(index)}.1"
-        fun guestIpFor(index: Int) = "${prefixFor(index)}.10"
+        fun prefixFor(index: Int, settings: AppConfig = AppSettings.load()): String {
+            val base = AppConfig.normalizeSubnetBase(settings.netSubnetBase)
+            val parts = base.split('.')
+            val a = parts[0].toInt()
+            val b = parts[1].toInt()
+            val c = (parts[2].toInt() + index).coerceAtMost(254)
+            return "$a.$b.$c"
+        }
+
+        fun gatewayFor(index: Int, settings: AppConfig = AppSettings.load()) =
+            "${prefixFor(index, settings)}.1"
+
+        fun defaultGuestIpFor(index: Int, settings: AppConfig = AppSettings.load()) =
+            "${prefixFor(index, settings)}.${settings.netDhcpStart.coerceIn(2, 250)}"
 
         val current by lazy {
             VMNetwork(if (android.app.Application.getProcessName().endsWith(":qemu2")) 1 else 0)
@@ -166,27 +284,54 @@ internal class VMNetwork(val slot: Int) {
 
     private val secondary = mutableListOf<VMNetwork>()
     private var mtu = 1500
+    private var activeSubnetBase = subnetBase
+    private var activeDhcpStart = dhcpStart
+    private var activeDhcpEnd = dhcpEnd
+    private var hasPrimaryNat = false
+    private var lastEgress: Egress? = null
+
+    private fun currentPrefix(): String {
+        val base = AppConfig.normalizeSubnetBase(activeSubnetBase)
+        val parts = base.split('.')
+        val a = parts[0].toInt()
+        val b = parts[1].toInt()
+        val c = (parts[2].toInt() + slot).coerceAtMost(254)
+        return "$a.$b.$c"
+    }
+
+    private fun currentGatewayIp() = "${currentPrefix()}.1"
+    private fun currentGatewayCidr() = "${currentGatewayIp()}/24"
+    private fun currentSubnetCidr() = "${currentPrefix()}.0/24"
 
     fun configureNetworks(names: List<String>, forwards: Map<Int, Int>, sizes: Map<String, Int>) {
+        val cfg = AppSettings.load()
+        activeSubnetBase = cfg.netSubnetBase
+        activeDhcpStart = cfg.netDhcpStart
+        activeDhcpEnd = cfg.netDhcpEnd
+        hasPrimaryNat = "nat" in names
         for (name in names) {
             if (name == "nat") {
                 mtu = sizes[name] ?: 1500
                 configure(VMBackend.Gzvm, forwards)
             } else {
-                VMNetwork(index(slot, name)).also {
+                VMNetwork(
+                    slot = index(slot, name),
+                    subnetBase = cfg.netSubnetBase,
+                    dhcpStart = cfg.netDhcpStart,
+                    dhcpEnd = cfg.netDhcpEnd,
+                    modeName = name,
+                    onStateChange = { publishLiveState() },
+                ).also {
                     it.mtu = sizes[name] ?: 1500
                     secondary.add(it)
                     it.acquire()
                 }
             }
         }
+        publishLiveState()
     }
 
     val device = "tap$slot"
-    private val prefix = prefixFor(slot)
-    private val gatewayIp = "$prefix.1"
-    private val gateway = "$gatewayIp/24"
-    private val subnet = "$prefix.0/24"
     private val egressTable = 1000 + slot
     private val interfaceName = Regex("[A-Za-z0-9_.:-]+")
     private val triggers = LinkedBlockingQueue<Boolean>()
@@ -199,6 +344,60 @@ internal class VMNetwork(val slot: Int) {
     @Volatile
     private var following = false
 
+    private fun toNicJson(): JSONObject {
+        val leasesArr = JSONArray()
+        dhcpServer?.activeLeases().orEmpty().forEach { lease ->
+            leasesArr.put(
+                JSONObject()
+                    .put("mac", lease.mac)
+                    .put("ip", lease.ip)
+                    .put("hostname", lease.hostname)
+                    .put("leasedAtMs", lease.leasedAtMs)
+                    .put("expiresAtMs", lease.expiresAtMs)
+            )
+        }
+        return JSONObject()
+            .put("index", slot)
+            .put("mode", modeName)
+            .put("device", device)
+            .put("prefix", currentPrefix())
+            .put("gateway", currentGatewayIp())
+            .put("mtu", mtu)
+            .put("dhcpStart", activeDhcpStart)
+            .put("dhcpEnd", activeDhcpEnd)
+            .put("leases", leasesArr)
+    }
+
+    @Synchronized
+    private fun publishLiveState() {
+        if (slot >= 2) return
+        val nics = JSONArray()
+        if (hasPrimaryNat && guard != null) nics.put(toNicJson())
+        secondary.forEach { if (it.guard != null) nics.put(it.toNicJson()) }
+        val egress = lastEgress
+        val json = JSONObject()
+            .put("slot", slot)
+            .put("updatedAtMs", System.currentTimeMillis())
+            .put("egressInterface", egress?.device.orEmpty())
+            .put("egressGateway", egress?.gateway.orEmpty())
+            .put("egressIsVpn", egress?.isVpn == true)
+            .put("activeDns", JSONArray(dnsProxy?.activeServers().orEmpty()))
+            .put("nics", nics)
+        runCatching {
+            val file = AppPaths.netStateFile(slot)
+            file.parentFile?.mkdirs()
+            val tmp = File(file.parentFile, "${file.name}.tmp")
+            tmp.writeText(json.toString())
+            runCatching { Os.chmod(tmp.path, 0b110100100) } // 0644 so non-root UI process can read
+            tmp.renameTo(file)
+        }
+    }
+
+    private fun removeLiveState() {
+        if (slot >= 2) return
+        runCatching { AppPaths.netStateFile(slot).delete() }
+    }
+
     // The shell owns the TAP until EOF, including native crashes that skip finally.
     private fun acquire() {
         val proc = ProcessBuilder("/system/bin/sh", "-c", setupCommand)
@@ -206,7 +405,7 @@ internal class VMNetwork(val slot: Int) {
         guard = proc
         val reader = proc.inputStream.bufferedReader()
         val status = reader.readLine()
-        Log.info("Network", "$device gateway=$gateway mtu=$mtu status=$status")
+        Log.info("Network", "$device gateway=${currentGatewayCidr()} mtu=$mtu status=$status")
         check(status == "READY") {
             val more = runCatching { reader.readLine() }.getOrNull().orEmpty()
             "Network setup failed: ${status ?: "shell exited"}${if (more.isBlank()) "" else " ($more)"}"
@@ -215,10 +414,15 @@ internal class VMNetwork(val slot: Int) {
             runCatching {
                 dhcpServer = VMDhcpServer(
                     iface = device,
-                    serverIp = gatewayIp,
-                    clientIp = "$prefix.10",
+                    prefix = currentPrefix(),
+                    serverIp = currentGatewayIp(),
+                    poolStart = activeDhcpStart,
+                    poolEnd = activeDhcpEnd,
                     mtu = mtu,
                     withRouterAndDns = slot < 2,
+                    onLeasesChanged = {
+                        onStateChange?.invoke() ?: publishLiveState()
+                    },
                 ).also { it.start() }
             }.onFailure {
                 Log.error("DHCP", "DHCPv4 server failed on $device", it)
@@ -237,6 +441,9 @@ internal class VMNetwork(val slot: Int) {
         runCatching { dhcpServer?.close() }
         dhcpServer = null
         following = false
+        hasPrimaryNat = false
+        lastEgress = null
+        removeLiveState()
         val app = ALSApplication.instance
         val cm = app.getSystemService(ConnectivityManager::class.java)
         defaultCallback?.let { runCatching { cm.unregisterNetworkCallback(it) } }
@@ -271,9 +478,10 @@ internal class VMNetwork(val slot: Int) {
                 }
                 kotlin.concurrent.thread(isDaemon = true, name = "to-$guest") {
                     runCatching {
+                        val targetIp = dhcpServer?.primaryLeaseIp() ?: "${currentPrefix()}.$activeDhcpStart"
                         client.use {
                             java.net.Socket().use { target ->
-                                target.connect(java.net.InetSocketAddress("$prefix.10", guest), 5000)
+                                target.connect(java.net.InetSocketAddress(targetIp, guest), 5000)
                                 kotlin.concurrent.thread(isDaemon = true) {
                                     runCatching {
                                         client.getInputStream().copyTo(target.getOutputStream())
@@ -290,13 +498,18 @@ internal class VMNetwork(val slot: Int) {
     }
 
     fun configure(backend: VMBackend, forwards: Map<Int, Int> = emptyMap()) {
+        val cfg = AppSettings.load()
+        activeSubnetBase = cfg.netSubnetBase
+        activeDhcpStart = cfg.netDhcpStart
+        activeDhcpEnd = cfg.netDhcpEnd
+        hasPrimaryNat = true
         forwards.forEach { (host, guest) -> forward(host, guest) }
         acquire()
         if (slot < 2) {
             runCatching {
-                dnsProxy = VMDnsProxy(gatewayIp).also { it.start() }
+                dnsProxy = VMDnsProxy(currentGatewayIp()).also { it.start() }
             }.onFailure {
-                Log.error("DNS", "Failed to start local DNS proxy on $gatewayIp:53", it)
+                Log.error("DNS", "Failed to start local DNS proxy on ${currentGatewayIp()}:53", it)
             }
         }
         val app = ALSApplication.instance
@@ -337,9 +550,15 @@ internal class VMNetwork(val slot: Int) {
         }.onFailure { Log.error("Network", "Internet/VPN callback failed", it) }
     }
 
+    private fun parseCustomDns(raw: String): List<InetAddress> =
+        AppConfig.parseDnsList(raw).mapNotNull { host ->
+            runCatching { InetAddress.getByName(host) }.getOrNull()
+        }
+
     private fun resolveCurrent(cm: ConnectivityManager): Egress? {
-        val followVpn = AppSettings.load().followVpn
-        val (chosen, _) = HostNetworkInfo.resolve(cm, followVpn)
+        val settings = AppSettings.load()
+        val (chosen, _) = HostNetworkInfo.resolve(cm, settings.followVpn)
+        val customDns = parseCustomDns(settings.netCustomDns)
         return chosen?.let {
             Egress(
                 network = it.network,
@@ -347,6 +566,7 @@ internal class VMNetwork(val slot: Int) {
                 device = it.device,
                 gateway = it.gateway,
                 dnsServers = it.dnsServers,
+                customDns = customDns,
                 isVpn = it.isVpn,
             )
         }
@@ -373,7 +593,7 @@ internal class VMNetwork(val slot: Int) {
                             "Network",
                             "Egress via ${next.device}${if (next.isVpn) " (VPN)" else ""}" +
                                 (next.gateway?.let { " gw=$it" } ?: " (direct)") +
-                                " dns=${next.dnsServers.joinToString(",") { it.hostAddress.orEmpty() }}"
+                                " dns=${(next.customDns + next.dnsServers).joinToString(",") { it.hostAddress.orEmpty() }}"
                         )
                     }
                 }
@@ -384,20 +604,23 @@ internal class VMNetwork(val slot: Int) {
     @Synchronized
     private fun update(value: Egress?, backend: VMBackend) {
         if (guard == null) return
+        lastEgress = value
         if (value == null) {
-            dnsProxy?.setUpstream(null, emptyList())
+            dnsProxy?.setUpstream(null, emptyList(), parseCustomDns(AppSettings.load().netCustomDns))
             run(clearEgressCommand)
             if (backend == VMBackend.Gunyah) {
                 VMNative.setNetworkHandle(0)
             }
+            publishLiveState()
             return
         }
         check(interfaceName.matches(value.device)) { "Invalid egress interface ${value.device}" }
-        dnsProxy?.setUpstream(value.network, value.dnsServers)
+        dnsProxy?.setUpstream(value.network, value.dnsServers, value.customDns)
         run(egressCommand(value.device, value.gateway))
         if (backend == VMBackend.Gunyah) {
             VMNative.setNetworkHandle(value.handle)
         }
+        publishLiveState()
     }
 
     private fun run(command: String) {
@@ -410,30 +633,33 @@ internal class VMNetwork(val slot: Int) {
         }
     }
 
-    private val clearEgressCommand =
-        "while ip rule del pref 100 from $subnet lookup $egressTable 2>/dev/null; do :; done; while ip route del table $egressTable default 2>/dev/null; do :; done"
+    private val clearEgressCommand get() =
+        "while ip rule del pref 100 from ${currentSubnetCidr()} lookup $egressTable 2>/dev/null; do :; done; while ip route del table $egressTable default 2>/dev/null; do :; done"
 
-    private val cleanupFunction = """
+    private val cleanupFunction get() = """
         mkdir -p /data/local/als/tmp
         exec 9</data/local/als/tmp
         flock 9 9>&9 || exit 1
         cleanup() {
             flock 9 9>&9 || exit 1
             set +e
-            if [ $slot -lt 2 ]; then $clearEgressCommand; fi
+            if [ $slot -lt 2 ]; then
+                while ip rule del pref 100 lookup $egressTable 2>/dev/null; do :; done
+                while ip route del table $egressTable default 2>/dev/null; do :; done
+            fi
             ip rule del pref 98 oif $device lookup main 2>/dev/null
-            ip rule del pref 99 to $subnet lookup main 2>/dev/null
-            iptables -w 5 -D INPUT -i $device -j ACCEPT
-            iptables -w 5 -D INPUT -i $device -j DROP
+            ip rule del pref 99 to ${currentSubnetCidr()} lookup main 2>/dev/null
+            iptables -w 5 -D INPUT -i $device -j ACCEPT 2>/dev/null
+            iptables -w 5 -D INPUT -i $device -j DROP 2>/dev/null
             iptables -w 5 -D FORWARD -i $device -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null
-            iptables -w 5 -D FORWARD -i $device ! -s $subnet -j DROP
-            iptables -w 5 -D FORWARD -i $device -d 100.99.0.0/16 -j DROP
-            iptables -w 5 -D FORWARD -i $device -j ACCEPT
-            iptables -w 5 -D FORWARD -o $device -m state --state ESTABLISHED,RELATED -j ACCEPT
-            iptables -w 5 -t nat -D POSTROUTING -s $subnet ! -o $device -j MASQUERADE
-            iptables -w 5 -D FORWARD -i $device -j DROP
-            iptables -w 5 -D FORWARD -o $device -j DROP
-            ip tuntap del dev $device mode tap
+            iptables -w 5 -D FORWARD -i $device ! -s ${currentSubnetCidr()} -j DROP 2>/dev/null
+            iptables -w 5 -D FORWARD -i $device -o tap+ -j DROP 2>/dev/null
+            iptables -w 5 -D FORWARD -i $device -j ACCEPT 2>/dev/null
+            iptables -w 5 -D FORWARD -o $device -m state --state ESTABLISHED,RELATED -j ACCEPT 2>/dev/null
+            iptables -w 5 -t nat -D POSTROUTING -s ${currentSubnetCidr()} ! -o $device -j MASQUERADE 2>/dev/null
+            iptables -w 5 -D FORWARD -i $device -j DROP 2>/dev/null
+            iptables -w 5 -D FORWARD -o $device -j DROP 2>/dev/null
+            ip tuntap del dev $device mode tap 2>/dev/null
             if [ "${'$'}forward" = 0 ] && ! ip link show up | grep -qE ': (rndis|usb|ap[0-9]|swlan|bt-pan|tap[0-9])'; then
                 echo 0 >/proc/sys/net/ipv4/ip_forward
             fi
@@ -442,7 +668,7 @@ internal class VMNetwork(val slot: Int) {
 
     // Android can kill child shells together with the service. Only reclaim
     // a tagged TAP if its owning QEMU process has actually disappeared.
-    private val recoverCommand = """
+    private val recoverCommand get() = """
         $cleanupFunction
         alias=$(cat /sys/class/net/$device/ifalias 2>/dev/null || :)
         if echo "${'$'}alias" | grep -Eq '^als-qemu-[0-9]+-[01]$'; then
@@ -473,9 +699,9 @@ internal class VMNetwork(val slot: Int) {
         $recoverCommand
         set -e
         if ip link show $device >/dev/null 2>&1 ||
-           ip rule | grep -q "to $subnet lookup main" ||
+           ip rule | grep -q "to ${currentSubnetCidr()} lookup main" ||
            ( [ $slot -lt 2 ] && (ip rule | grep -qE "lookup $egressTable *$" || ip route show table $egressTable 2>/dev/null | grep -q .) ) ||
-           iptables-save | grep -qE ' ($device|$subnet) '; then
+           iptables-save | grep -qE ' ($device|${currentSubnetCidr()}) '; then
             echo 'ALS network resources are already in use'
             exit 1
         fi
@@ -495,18 +721,18 @@ internal class VMNetwork(val slot: Int) {
         fi
         ip link set $device up
         if [ $slot -lt 4 ]; then
-            ip addr add $gateway dev $device
+            ip addr add ${currentGatewayCidr()} dev $device
             ip rule add pref 98 oif $device lookup main
-            ip rule add pref 99 to $subnet lookup main
+            ip rule add pref 99 to ${currentSubnetCidr()} lookup main
             iptables -w 5 -I INPUT 1 -i $device -j ACCEPT
             if [ $slot -lt 2 ]; then
                 echo 1 >/proc/sys/net/ipv4/ip_forward
                 iptables -w 5 -I FORWARD 1 -i $device -j ACCEPT
-                iptables -w 5 -I FORWARD 1 -i $device -d 100.99.0.0/16 -j DROP
-                iptables -w 5 -I FORWARD 1 -i $device ! -s $subnet -j DROP
+                iptables -w 5 -I FORWARD 1 -i $device -o tap+ -j DROP
+                iptables -w 5 -I FORWARD 1 -i $device ! -s ${currentSubnetCidr()} -j DROP
                 iptables -w 5 -I FORWARD 1 -o $device -m state --state ESTABLISHED,RELATED -j ACCEPT
                 iptables -w 5 -I FORWARD 1 -i $device -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null || true
-                iptables -w 5 -t nat -I POSTROUTING 1 -s $subnet ! -o $device -j MASQUERADE
+                iptables -w 5 -t nat -I POSTROUTING 1 -s ${currentSubnetCidr()} ! -o $device -j MASQUERADE
             fi
         fi
         flock -u 9 9>&9
@@ -515,7 +741,7 @@ internal class VMNetwork(val slot: Int) {
     """.trimIndent()
 
     private fun egressCommand(value: String, gateway: String?): String =
-        "$clearEgressCommand; ip route replace table $egressTable default ${gateway?.let { "via $it " }.orEmpty()}dev $value; ip rule add pref 100 from $subnet lookup $egressTable"
+        "$clearEgressCommand; ip route replace table $egressTable default ${gateway?.let { "via $it " }.orEmpty()}dev $value; ip rule add pref 100 from ${currentSubnetCidr()} lookup $egressTable"
 
     private data class Egress(
         val network: Network,
@@ -523,6 +749,7 @@ internal class VMNetwork(val slot: Int) {
         val device: String,
         val gateway: String?,
         val dnsServers: List<InetAddress>,
+        val customDns: List<InetAddress>,
         val isVpn: Boolean,
     )
 }

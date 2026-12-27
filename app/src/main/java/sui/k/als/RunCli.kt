@@ -55,13 +55,13 @@ internal class RunCli(private val rpc: (JSONObject) -> Any) {
                 JSONObject().put("file",it.name).put("bytes",it.length()).put("time",it.lastModified())
             })
             check(saved.single{it.name==args[2]}.delete())
-            return "已删除导出文件"
+            return "Export deleted"
         }
         if (args[1] == "capture") {
             val id = args[2]
             require(id == "config" || java.util.UUID.fromString(id).toString() == id)
             val next = vmLogs.resolve("$id/next")
-            check(next.parentFile!!.isDirectory) { "请先启动一次虚拟机" }
+            check(next.parentFile!!.isDirectory) { "Start this VM at least once first" }
             if(args.size==3)return if(next.isFile)next.readText() else "off"
             val mode=args[3]
             require(mode in RunFiles.modes)
@@ -71,7 +71,7 @@ internal class RunCli(private val rpc: (JSONObject) -> Any) {
                 tmp.setReadable(true,false)
                 android.system.Os.rename(tmp.path,next.path)
             }
-            return "下次启动 · "+RunFiles.modes[mode]
+            return "Next boot · " + RunFiles.modes[mode]
         }
         val logs = RunFiles.all(vmLogs).sortedByDescending { it.started }
         fun delete(log: RunFiles) {
@@ -84,7 +84,7 @@ internal class RunCli(private val rpc: (JSONObject) -> Any) {
             val day=java.time.LocalDate.parse(args[2]).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
             val targets=logs.filter{it.started<day && it.run !in busy && !it.pin.exists() && (args.size==3 || it.owner==args[3])}
             targets.forEach(::delete)
-            return "已清理 ${targets.size} 条记录"
+            return "Removed ${targets.size} records"
         }
         if (args[1] == "prune") {
             var bytes = 0L

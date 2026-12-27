@@ -242,14 +242,14 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
             android.widget.Toast.makeText(context,message,android.widget.Toast.LENGTH_LONG).show()
             return false
         }
-        if(text.length>4096)return reject("请分段发送，每次最多 4096 个字符")
+        if(text.length>4096)return reject(context.getString(sui.k.als.R.string.clip_err_too_long))
         val chars=text.replace("\r\n","\n").replace('\r','\n')
         val events=KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).getEvents(chars.toCharArray())
         if(desktop || events==null || events.any{linuxScanCode(it.keyCode)<=0}) {
             val channel = worker.clipboard?.takeIf { it.ready }
-                ?: return reject("桌面剪贴板未连接，请登录桌面并启动 spice-vdagent")
+                ?: return reject(context.getString(sui.k.als.R.string.clip_err_disconnected))
             channel.offer(chars) { sent ->
-                if(!sent) reject("文本发送失败")
+                if(!sent) reject(context.getString(sui.k.als.R.string.clip_err_send_failed))
                 else postDelayed({
                     if(isAttachedToWindow && hasWindowFocus() && worker === VMRuntime.selected && worker.clipboard === channel) {
                         val ctrl = KeyEvent.KEYCODE_CTRL_LEFT

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library">虛擬機庫</string>
+    <string name="tools">磁碟工具</string>
+    <string name="import_vm">匯入 JSON</string>
+    <string name="unsupported">未偵測到 GZVM 或 Gunyah 裝置，請檢查核心模組後重試。</string>
+    <string name="browse">瀏覽檔案</string>
+    <string name="parent_dir">上一層</string>
+    <string name="images_dir">映像庫</string>
+    <string name="phone_dir">手機儲存空間</string>
+    <string name="disk_new">建立磁碟</string>
+    <string name="disk_info">檢視資訊</string>
+    <string name="disk_copy">轉換或複製</string>
+    <string name="disk_overlay">建立差異磁碟</string>
+    <string name="disk_target">新檔案名稱（儲存在映像庫）</string>
+    <string name="disk_size">容量（GiB）</string>
+    <string name="disk_run">執行</string>
+    <string name="disk_help">只會產生新檔案並保留原磁碟。差異磁碟依賴原磁碟，請勿移動或寫入原磁碟。</string>
+    <string name="general_tab">一般</string>
+    <string name="storage_tab">儲存空間</string>
+    <string name="display_tab">互動</string>
+    <string name="advanced_tab">進階</string>
+    <string name="library_empty">無法讀取目錄或目錄為空</string>
+    <string name="backend_retry">重新偵測</string>
+    <string name="disk_source">來源檔案絕對路徑</string>
+    <string name="disk_done">操作完成</string>
+    <string name="disk_wait">正在處理，請保持應用程式開啟</string>
+    <string name="disk_import">從檔案建立設定</string>
+</resources>

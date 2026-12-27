@@ -1,5 +1,6 @@
 package sui.k.als
 
+import android.content.Context
 import java.io.File
 import org.json.JSONObject
 import sui.k.als.qemu.vm.VMLaunch
@@ -69,33 +70,67 @@ internal class RunFiles(val base: File) {
 
     companion object {
         val systemLabels = mapOf(
-            "app" to "应用",
-            "service" to "常驻服务",
-            "native" to "原生库",
-            "crash" to "应用崩溃"
+            "app" to "App",
+            "service" to "Service",
+            "native" to "Native",
+            "crash" to "Crash"
         )
         val modes = linkedMapOf(
-            "off" to "关闭",
-            "boot" to "启动",
-            "network" to "网络",
-            "io" to "磁盘 I/O",
-            "display" to "显示",
-            "cpu" to "多核",
-            "serial" to "串口输出",
-            "kernel" to "内核 GZVM"
+            "off" to "Off",
+            "boot" to "Boot",
+            "network" to "Network",
+            "io" to "Disk I/O",
+            "display" to "Display",
+            "cpu" to "CPU",
+            "serial" to "Serial output",
+            "kernel" to "Kernel GZVM"
         )
         val labels = linkedMapOf(
-            "startup" to "启动与退出",
-            "qemu" to "虚拟机运行",
-            "network" to "网络",
-            "storage" to "磁盘与介质",
-            "display" to "显示",
-            "audio" to "音频",
-            "crash" to "崩溃",
-            "serial" to "串口",
-            "trace" to "跟踪",
-            "kernel" to "内核 GZVM"
+            "startup" to "Startup & exit",
+            "qemu" to "VM runtime",
+            "network" to "Network",
+            "storage" to "Disk & media",
+            "display" to "Display",
+            "audio" to "Audio",
+            "crash" to "Crash",
+            "serial" to "Serial",
+            "trace" to "Trace",
+            "kernel" to "Kernel GZVM"
         )
+
+        fun systemLabel(ctx: Context, key: String): String = when (key) {
+            "app" -> ctx.getString(R.string.log_sys_app)
+            "service" -> ctx.getString(R.string.log_sys_service)
+            "native" -> ctx.getString(R.string.log_sys_native)
+            "crash" -> ctx.getString(R.string.log_sys_crash)
+            else -> ctx.getString(R.string.log_legacy)
+        }
+
+        fun modeLabel(ctx: Context, key: String): String = when (key) {
+            "off" -> ctx.getString(R.string.log_cap_off)
+            "boot" -> ctx.getString(R.string.log_cap_boot)
+            "network" -> ctx.getString(R.string.log_cap_network)
+            "io" -> ctx.getString(R.string.log_cap_io)
+            "display" -> ctx.getString(R.string.log_cap_display)
+            "cpu" -> ctx.getString(R.string.log_cap_cpu)
+            "serial" -> ctx.getString(R.string.log_cap_serial)
+            "kernel" -> ctx.getString(R.string.log_cap_kernel)
+            else -> key
+        }
+
+        fun channelLabel(ctx: Context, key: String): String = when (key) {
+            "startup" -> ctx.getString(R.string.log_ch_startup)
+            "qemu" -> ctx.getString(R.string.log_ch_qemu)
+            "network" -> ctx.getString(R.string.log_ch_network)
+            "storage" -> ctx.getString(R.string.log_ch_storage)
+            "display" -> ctx.getString(R.string.log_ch_display)
+            "audio" -> ctx.getString(R.string.log_ch_audio)
+            "crash" -> ctx.getString(R.string.log_ch_crash)
+            "serial" -> ctx.getString(R.string.log_ch_serial)
+            "trace" -> ctx.getString(R.string.log_ch_trace)
+            "kernel" -> ctx.getString(R.string.log_ch_kernel)
+            else -> ctx.getString(R.string.log_legacy)
+        }
 
         fun forSystem(): RunFiles = RunFiles(AppPaths.systemLogsDir())
 

@@ -88,6 +88,9 @@ internal object AppPaths {
     fun tasksDir(context: Context? = appContext()): File =
         File(runtimeDir(context), "tasks")
 
+    fun netStateFile(slot: Int, context: Context? = appContext()): File =
+        File(runtimeDir(context), "net-state-$slot.json")
+
     fun stagedDir(context: Context? = appContext()): File =
         File(noBackupRoot(context), "staged")
 
@@ -169,11 +172,14 @@ internal object AppPaths {
         ).forEach { it.mkdirs() }
     }
 
-    /** Remove leftover UNIX domain sockets when no VM worker is running. */
+    /** Remove leftover UNIX domain sockets and net state files when no VM worker is running. */
     fun pruneStaleSockets(context: Context? = appContext()) {
         if (runCatching { sui.k.als.qemu.vm.VMRuntime.busy }.getOrDefault(false)) return
         socketsDir(context).listFiles().orEmpty()
             .filter { it.extension in listOf("qmp", "clip") }
+            .forEach { it.delete() }
+        runtimeDir(context).listFiles().orEmpty()
+            .filter { it.name.startsWith("net-state-") && it.extension == "json" }
             .forEach { it.delete() }
     }
 

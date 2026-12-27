@@ -1,0 +1,34 @@
+Connect your phone to a computer, open a shell, and gain root:
+
+adb shell
+su
+
+Define a shortcut in the current shell:
+
+als() { sh /data/user/0/sui.k.als/no_backup/staged/gzvm/als "$@"; }
+
+List VMs and check status:
+
+als list
+als status
+
+Replace ID with the profile ID from the list:
+
+als show ID
+als start ID
+als attach ID
+als shutdown ID
+
+Export a VM config:
+
+als export ID > /data/local/als/tmp/vm.json
+
+Create another VM from a config:
+
+als create /data/local/als/tmp/vm.json
+
+Only the configuration is copied, not disk images. Avoid writing to the same disk from two VMs at once.
+
+View all commands:
+
+als help

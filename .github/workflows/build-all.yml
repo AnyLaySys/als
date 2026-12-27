@@ -146,8 +146,9 @@ jobs:
             libllvmspirvlib-19-dev libdrm-dev libelf-dev libexpat1-dev zlib1g-dev libzstd-dev \
             libwayland-dev wayland-protocols libwayland-egl-backend-dev \
             libx11-dev libx11-xcb-dev libxcb-dri3-dev libxcb-present-dev libxcb-shm0-dev \
+            libxcb-glx0-dev libxcb-sync-dev libxcb-xfixes0-dev libxcb-keysyms1-dev \
             libxcb-randr0-dev libxrandr-dev libxshmfence-dev libxxf86vm-dev libxext-dev \
-            libxfixes-dev x11proto-dev libglvnd-dev dpkg-dev zstd
+            libxfixes-dev libxdamage-dev x11proto-dev libglvnd-dev dpkg-dev zstd
           python3 -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install "meson>=1.5,<2" mako pyyaml packaging
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"

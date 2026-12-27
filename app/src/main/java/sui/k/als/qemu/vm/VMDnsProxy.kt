@@ -15,7 +15,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Lightweight UDP + TCP DNS forwarder bound to the tap gateway IP (e.g. 100.99.99.1:53).
+ * Lightweight UDP + TCP DNS forwarder bound to the tap gateway IP (e.g. 192.168.100.1:53).
  *
  * The guest DHCP lease always points to the tap gateway as its DNS server so
  * Wi-Fi <-> Cellular <-> VPN switches on Android work transparently without
@@ -40,15 +40,18 @@ internal class VMDnsProxy(private val bindAddress: String) {
     private var udpServer: DatagramSocket? = null
     private var tcpServer: ServerSocket? = null
 
-    fun setUpstream(network: Network?, servers: List<InetAddress>) {
-        // Prefer upstream network's own DNS servers (IPv4 first, then IPv6), followed by public fallbacks.
+    fun setUpstream(network: Network?, servers: List<InetAddress>, customServers: List<InetAddress> = emptyList()) {
+        // Prefer user-configured DNS servers (if set), then upstream network DNS (IPv4 first, then IPv6), then public fallbacks.
         val ordered = buildList {
-            servers.filterIsInstance<Inet4Address>().filterNot { it.isLoopbackAddress }.forEach { add(it) }
-            servers.filterNot { it is Inet4Address || it.isLoopbackAddress }.forEach { add(it) }
+            customServers.filterNot { it.isLoopbackAddress }.forEach { if (it !in this) add(it) }
+            servers.filterIsInstance<Inet4Address>().filterNot { it.isLoopbackAddress }.forEach { if (it !in this) add(it) }
+            servers.filterNot { it is Inet4Address || it.isLoopbackAddress }.forEach { if (it !in this) add(it) }
             fallbackServers.forEach { if (it !in this) add(it) }
         }
         upstream.set(Upstream(network, ordered))
     }
+
+    fun activeServers(): List<String> = upstream.get().servers.take(3).mapNotNull { it.hostAddress }
 
     fun start() {
         if (running) return

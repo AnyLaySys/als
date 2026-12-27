@@ -255,17 +255,17 @@ internal class DiskCli(private val rpc: (JSONObject) -> Any, private val progres
                     "snapshot", "drop-snapshot", "extract" -> {
                         val file = path(2)
                         val name = args[3]
-                        require(name.matches(Regex("[\\p{L}0-9._-]{1,64}"))) { "快照名仅支持文字、数字、点、横线和下划线" }
+                        require(name.matches(Regex("[\\p{L}0-9._-]{1,64}"))) { "Snapshot name may only contain letters, digits, '.', '-' or '_'" }
                         readLock(file, false)
                         val head = chain(file).getJSONObject(0)
                         require(head.getString("format") == "qcow2")
                         val snapshots = head.optJSONArray("snapshots") ?: JSONArray()
                         val exists = (0 until snapshots.length()).any { snapshots.getJSONObject(it).optString("name") == name }
                         if (args[1] == "snapshot") {
-                            require(!exists) { "已有同名快照" }
+                            require(!exists) { "Snapshot already exists" }
                             img("snapshot", "-c", name, file.path)
                         } else {
-                            require(exists) { "快照不存在" }
+                            require(exists) { "Snapshot not found" }
                             if (args[1] == "extract") output(path(4), "qcow2") {
                                 img("convert", "-l", "snapshot.name=$name", "-O", "qcow2", file.path, it.path)
                             } else img("snapshot", "-d", name, file.path)
