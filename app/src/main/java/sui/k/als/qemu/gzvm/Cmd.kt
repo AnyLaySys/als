@@ -57,36 +57,55 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
     val priority=priority()
     fun boot(id:String)=priority.indexOf(id).let{if(it<0)"" else ",bootindex="+(it+1)}
     if (disk) {
-        if (iothread) {
-            args += listOf("-object", "iothread,id=io0")
-        }
+        var allocatedThreads = 0
         var index = 0
         diskPaths.forEachIndexed { i,path ->
             if(path.isBlank())return@forEachIndexed
             val opt=options(i)
             val id="dr${index++}"
             val format=path.gzvmDiskFormat()
-            val aio=if(opt.aio!="auto")opt.aio else if(format=="raw")"io_uring" else "threads"
-            val discard=if(opt.discard!="auto")opt.discard else if(format=="raw")"unmap" else "ignore"
-            val queues=if(opt.queues>0)opt.queues else if(format=="raw")queueCount else 1
+            val aio=if(opt.aio!="auto")opt.aio else if(format=="raw" || format=="qcow2")"io_uring" else "threads"
+            val discard=if(opt.discard!="auto")opt.discard else if(format=="raw" || format=="qcow2")"unmap" else "ignore"
+            val queues=if(opt.queues>0)opt.queues else if(format=="raw")queueCount else if(format=="qcow2")minOf(4, queueCount) else 1
+            val mapCount = when {
+                !iothread -> 0
+                opt.scsi -> 1
+                else -> minOf(opt.ioThreads, queues, queueCount, cpuCores.coerceAtLeast(1))
+            }
+            while (allocatedThreads < mapCount) {
+                args += listOf("-object", "iothread,id=io${allocatedThreads++}")
+            }
             val drive=buildString{
                 append("file=${path.qemuDrivePath()},format=$format,if=none,id=$id,media=disk,cache=${opt.cache},aio=$aio,discard=$discard")
+                if(format=="qcow2")append(",l2-cache-size=33554432")
                 if(opt.readOnly || path.gzvmReadOnlyDisk())append(",readonly=on")
                 if(opt.limitMiB>0)append(",bps=${opt.limitMiB*1048576L}")
             }
-            val thread=if(iothread)",iothread=io0" else ""
-            val queueKey=if(opt.scsi)"num_queues" else "num-queues"
-            val common="$queueKey=$queues$thread,disable-legacy=on,disable-modern=off"
             args+=listOf("-drive",drive)
+            val bootIdx = priority.indexOf(id).let { if (it < 0) -1 else it + 1 }
             if(opt.scsi){
+                val thread=if(iothread)",iothread=io0" else ""
+                val common="num_queues=$queues$thread,disable-legacy=on,disable-modern=off"
                 args+=listOf("-device","virtio-scsi-pci,id=sc$id,$common",
                     "-device","scsi-hd,bus=sc$id.0,drive=$id${boot(id)}")
-            }else args+=listOf("-device","virtio-blk-pci,drive=$id,queue-size=1024,$common${boot(id)}")
+            } else if (mapCount >= 2) {
+                val mapping = (0 until mapCount).joinToString(",") { """{"iothread":"io$it"}""" }
+                val bootField = if (bootIdx > 0) ""","bootindex":$bootIdx""" else ""
+                args += listOf(
+                    "-device",
+                    """{"driver":"virtio-blk-pci","drive":"$id","queue-size":1024,"num-queues":$queues,"disable-legacy":"on","disable-modern":false$bootField,"iothread-vq-mapping":[$mapping]}"""
+                )
+            } else {
+                val thread=if(iothread)",iothread=io0" else ""
+                val common="num-queues=$queues$thread,disable-legacy=on,disable-modern=off"
+                args+=listOf("-device","virtio-blk-pci,drive=$id,queue-size=1024,$common${boot(id)}")
+            }
         }
     }
-    if (cdrom) {
+    if (cdrom && isoPaths.any(String::isNotBlank)) {
+        val cdThread = "io-cdrom"
         if (iothread) {
-            args += listOf("-object", "iothread,id=io1")
+            args += listOf("-object", "iothread,id=$cdThread")
         }
         isoPaths.filter(String::isNotBlank).forEachIndexed { index, path ->
             val id = "cd$index"
@@ -96,7 +115,7 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
             )
             args += listOf(
                 "-device",
-                "virtio-blk-pci,drive=$id,num-queues=1${if (iothread) ",iothread=io1" else ""},disable-legacy=on,disable-modern=off${boot(id)}"
+                "virtio-blk-pci,drive=$id,num-queues=1${if (iothread) ",iothread=$cdThread" else ""},disable-legacy=on,disable-modern=off${boot(id)}"
             )
         }
     }
@@ -120,7 +139,7 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
             } + ":" + suffix
             args += listOf("-netdev", "tap,id=net$index,ifname=tap$index,script=no,downscript=no")
             val mtu = links[mode]?.let { ",host_mtu="+it.mtu }.orEmpty()
-            args += listOf("-device", "virtio-net-pci,netdev=net$index,mac=$mac$mtu")
+            args += listOf("-device", "virtio-net-pci,netdev=net$index,mac=$mac$mtu,disable-legacy=on,disable-modern=off,romfile=")
         }
     } else args += listOf("-nic", "none")
     // Select one input transport. Some guests enumerate virtio-input without initializing its queues.

@@ -291,6 +291,11 @@ internal class VMNetwork(val slot: Int) {
         if [ -x /system/bin/dnsmasq ]; then
             /system/bin/dnsmasq -d -C /dev/null -p 0 -z -i $device -I lo -9 -K -F $prefix.10,$prefix.10,1h -O 26,$mtu $dnsOption </dev/null >/dev/null 2>&1 9>&- &
             dhcp=$!
+            for _ in 1 2 3 4 5 6 7 8 9 10; do
+                if ! kill -0 "${'$'}dhcp" 2>/dev/null; then break; fi
+                if grep -q ':0043 ' /proc/net/udp 2>/dev/null; then break; fi
+                sleep 0.05
+            done
         fi
         fi
         flock -u 9 9>&9

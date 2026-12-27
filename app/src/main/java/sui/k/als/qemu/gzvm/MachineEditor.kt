@@ -218,7 +218,7 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
                                         replace(files.filterIndexed{j,_->i!=j})
                                     }){Text("卸载")}
                                 }
-                                if(!cd && v.isNotBlank())DiskSettings(v,cfg.options(i)){o->
+                                if(!cd && v.isNotBlank())DiskSettings(v,cfg.options(i),cfg.iothread){o->
                                     cfg=cfg.copy(diskOptions=files.indices.map{if(it==i)o else cfg.options(it)})
                                 }
                             }
