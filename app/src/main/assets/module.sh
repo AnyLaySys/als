@@ -9,9 +9,10 @@ sys=/sys/module/gzvm
 stock=/system_dlkm/lib/modules/gzvm.ko
 release=6.6.89-android15-8-g7e1f3c083cc6-abogki467167594-4k
 stock_sha=0afb560c88e8434e1534d0632c803a41067f28ac3f7df89a5420b48df832a157
-sha=7a20b3ceff3df596a347ea0f593353861b8172ebf34978483f57c3f19ec40f51
+sha=add5c9ae0810de230eb1d48cab11bdc475877ea407c624d373878b90771c8b93
 stock_id=f263191362c70bd77be3ddaafc4e73dc8ae2fba4
-id=d85e3454fc493b663dbbbf7ae4e9bc33477251cc
+prev_id=d85e3454fc493b663dbbbf7ae4e9bc33477251cc
+id=44351684b7c0eb013036c65cce5e62a419e09f1c
 digest() { sha256sum < "$1" | cut -d ' ' -f1; }
 build() { od -An -tx1 "$sys/notes/.note.gnu.build-id" 2>/dev/null | tr -d ' \n' | tail -c 40; }
 save() { echo "$2" > "$1.tmp" && mv -f "$1.tmp" "$1"; }
@@ -29,6 +30,7 @@ current=$(build)
 source=unknown
 case "$current" in
     "$stock_id") source=system;;
+    "$prev_id") source=builtin_prev;;
     "$id") source=$(readval origin unknown);;
 esac
 status() { echo "policy=$mode source=$source build=$current refs=$(readval "$sys/refcnt" missing) blocked=$(readval blocked no)"; }
@@ -43,7 +45,7 @@ if [ "$(uname -r)" != "$release" ] || [ "$(digest "$stock")" != "$stock_sha" ]; 
     fail "unsupported kernel or system module"
 fi
 if [ "$cmd" = import ]; then
-    [ -f "$2" ] && [ "$(stat -c %s "$2")" = 1264288 ] || fail "invalid module"
+    [ -f "$2" ] && [ "$(stat -c %s "$2")" = 1272048 ] || fail "invalid module"
     trap 'rm -f import.tmp' EXIT
     cp -- "$2" import.tmp
     [ "$(digest import.tmp)" = "$sha" ] || fail "unapproved module digest"

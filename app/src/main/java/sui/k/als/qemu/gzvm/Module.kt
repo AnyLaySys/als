@@ -25,8 +25,8 @@ internal object GzvmModule {
     }
 
     fun prepare() {
+        stage()
         val script = File(dir, "module.sh")
-        if (!script.exists()) stage()
         val process = ProcessBuilder(su, "-c", "sh $script apply")
             .redirectErrorStream(true).start()
         val result = process.inputStream.bufferedReader().use { it.readText().trim() }
