@@ -68,7 +68,7 @@ android {
     }
     signingConfigs {
         create("local") {
-            storeFile = file("als-local.jks")
+            storeFile = file(System.getenv("ALS_KEYSTORE_FILE") ?: "als-local.jks")
             storePassword = System.getenv("ALS_STORE_PASS") ?: "als-local-dev-key"
             keyAlias = System.getenv("ALS_KEY_ALIAS") ?: "als-local"
             keyPassword = System.getenv("ALS_KEY_PASS") ?: "als-local-dev-key"

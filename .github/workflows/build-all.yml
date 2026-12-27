@@ -1,0 +1,245 @@
+name: ALS Full Build (QEMU + EDK2 + gzvm.ko + Guest Mesa + APKs)
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      build_guest_mesa:
+        description: "Build ARM64 Guest Mesa packages (.deb / Arch / tarball / Alpine)"
+        type: boolean
+        default: true
+      build_gzvm_ko:
+        description: "Build gzvm.ko (MT6991 6.6.89 perf)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  qemu-gzvm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: AnyLaySys/qemu-gzvm
+          path: qemu-gzvm
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Alhkxsj/virtio-kbase
+          path: virtio-kbase
+          persist-credentials: false
+      - name: Prepare Android NDK & build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y patchelf ninja-build gettext autoconf automake libtool \
+            libglib2.0-dev libpixman-1-dev python3-venv
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install meson==1.12.1 packaging mako pyyaml \
+            "setuptools>=63.1.0" "wheel>=0.41.2" "pip>=23.2.1" "qemu.qmp==0.0.6"
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          ndk="$ANDROID_HOME/ndk/30.0.15729638"
+          if [ ! -f "$ndk/source.properties" ]; then
+            curl -fL --retry 3 https://dl.google.com/android/repository/android-ndk-r30-beta2-linux.zip -o "$RUNNER_TEMP/ndk.zip"
+            echo "069427047d18cc6e44369cd7b8e711bfc2c7a3b5  $RUNNER_TEMP/ndk.zip" | sha1sum -c -
+            unzip -q "$RUNNER_TEMP/ndk.zip" -d "$RUNNER_TEMP"
+            mkdir -p "$ANDROID_HOME/ndk"
+            mv "$RUNNER_TEMP"/android-ndk-r30* "$ndk"
+          fi
+          echo "ANDROID_NDK_ROOT=$ndk" >> "$GITHUB_ENV"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;4.1.2"
+          echo "$ANDROID_HOME/cmake/4.1.2/bin" >> "$GITHUB_PATH"
+      - name: Build virtio-kbase + qemu-gzvm
+        run: |
+          cd qemu-gzvm
+          VKBASE_SRC="$GITHUB_WORKSPACE/virtio-kbase" bash build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-gzvm
+          path: qemu-gzvm/build/android-gzvm.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  edk2:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Install EDK2 dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install --no-install-recommends -y acpica-tools build-essential \
+            gcc-aarch64-linux-gnu uuid-dev python3
+      - uses: actions/checkout@v4
+        with:
+          repository: AnyLaySys/edk2-aarch64-gzvm
+          fetch-depth: 1
+          submodules: recursive
+          persist-credentials: false
+      - name: Build ArmVirtGzvm UEFI firmware
+        run: bash ./make.sh RELEASE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: edk2-aarch64-gzvm
+          path: Build/ArmVirtGzvm-AArch64/RELEASE_GCC5/FV/edk2-aarch64-gzvm.fd
+          if-no-files-found: error
+          retention-days: 7
+
+  gzvm-ko:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_gzvm_ko }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: AnyLaySys/qemu-gzvm
+          path: qemu-gzvm
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Alhkxsj/android_kernel_oneplus_mt6991
+          path: kernel
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Install kernel module build toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install --no-install-recommends -y \
+            bc bison flex libssl-dev libelf-dev llvm lld clang python3 patch kmod cpio
+      - name: Build gzvm.ko (perf)
+        run: |
+          cd qemu-gzvm/scripts/gzvm-module
+          LLVM=1 bash prepare.sh "$GITHUB_WORKSPACE/kernel" "$RUNNER_TEMP/kobj" mt6991-6.6.89.config.gz
+          LLVM=1 bash build.sh "$GITHUB_WORKSPACE/kernel" "$RUNNER_TEMP/kobj" "$RUNNER_TEMP/kout" perf reference
+          cp "$RUNNER_TEMP/kout/gzvm.ko.reference" "$GITHUB_WORKSPACE/gzvm.ko"
+          sha256sum "$GITHUB_WORKSPACE/gzvm.ko"
+          readelf -n "$GITHUB_WORKSPACE/gzvm.ko" | grep -A1 "Build ID" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gzvm-ko
+          path: gzvm.ko
+          if-no-files-found: error
+          retention-days: 7
+
+  guest-mesa:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_guest_mesa }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Alhkxsj/mesa-virtio
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Install Mesa ARM64 build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y \
+            build-essential meson ninja-build pkg-config bison flex \
+            python3-mako python3-yaml python3-packaging \
+            glslang-tools spirv-tools libclc-19-dev llvm-19-dev libclang-19-dev \
+            libllvmspirvlib-19-dev libdrm-dev libelf-dev libexpat1-dev zlib1g-dev libzstd-dev \
+            libwayland-dev wayland-protocols libwayland-egl-backend-dev \
+            libx11-dev libx11-xcb-dev libxcb-dri3-dev libxcb-present-dev libxcb-shm0-dev \
+            libxcb-randr0-dev libxrandr-dev libxshmfence-dev libxxf86vm-dev libxext-dev \
+            libxfixes-dev x11proto-dev libglvnd-dev dpkg-dev zstd
+      - name: Build & package multi-distro Guest Additions
+        run: bash ./build-guest.sh --all --out "$GITHUB_WORKSPACE/guest-dist"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: virtio-kbase-guest-drivers
+          path: guest-dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  apk:
+    needs: [qemu-gzvm, edk2, gzvm-ko]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-gzvm
+          path: _artifacts
+      - uses: actions/download-artifact@v4
+        with:
+          name: edk2-aarch64-gzvm
+          path: _artifacts
+      - uses: actions/download-artifact@v4
+        with:
+          name: gzvm-ko
+          path: _artifacts
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - name: Install Android SDK 37, Build-Tools 37.0.0, NDK r30 & CMake 4.1.2
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-37" "build-tools;37.0.0" "cmake;4.1.2" >/dev/null
+          ndk="$ANDROID_HOME/ndk/30.0.15729638"
+          if [ ! -f "$ndk/source.properties" ]; then
+            curl -fL --retry 3 https://dl.google.com/android/repository/android-ndk-r30-beta2-linux.zip -o "$RUNNER_TEMP/ndk.zip"
+            echo "069427047d18cc6e44369cd7b8e711bfc2c7a3b5  $RUNNER_TEMP/ndk.zip" | sha1sum -c -
+            unzip -q "$RUNNER_TEMP/ndk.zip" -d "$RUNNER_TEMP"
+            mkdir -p "$ANDROID_HOME/ndk"
+            mv "$RUNNER_TEMP"/android-ndk-r30* "$ndk"
+          fi
+      - name: Stage QEMU, EDK2, and gzvm.ko
+        run: |
+          install -m 644 _artifacts/edk2-aarch64-gzvm.fd app/src/main/assets/edk2-aarch64-gzvm.fd
+          install -m 644 _artifacts/gzvm.ko app/src/main/assets/gzvm.ko
+          sha="$(sha256sum app/src/main/assets/gzvm.ko | awk '{print $1}')"
+          bid="$(readelf -n app/src/main/assets/gzvm.ko | awk '/Build ID:/ {print $3; exit}')"
+          sz="$(stat -c %s app/src/main/assets/gzvm.ko)"
+          python3 - app/src/main/assets/module.sh "$sha" "$bid" "$sz" <<'PY'
+          import pathlib, re, sys
+          p = pathlib.Path(sys.argv[1])
+          sha, bid, sz = sys.argv[2], sys.argv[3], sys.argv[4]
+          t = p.read_text()
+          t = re.sub(r'^sha=[0-9a-f]+$', f'sha={sha}', t, flags=re.M)
+          t = re.sub(r'^id=[0-9a-f]+$', f'id={bid}', t, flags=re.M)
+          t = re.sub(r'stat -c %s "\$2"\)" = [0-9]+', f'stat -c %s "$2")" = {sz}', t)
+          p.write_text(t)
+          PY
+          python3 scripts/stage-gzvm.py _artifacts/android-gzvm.tar.gz
+          tar xOf _artifacts/android-gzvm.tar.gz qemu-gzvm/fw/efi-virtio.rom > app/src/main/assets/efi-virtio.rom
+          python3 scripts/gzvm-capabilities.py _artifacts/android-gzvm.tar.gz
+          install -m 644 docs/als-mapping.tsv app/src/main/assets/als-mapping.tsv
+          rm -f app/src/main/assets/module.lock
+      - name: Build Debug & Release APKs
+        env:
+          ALS_STORE_PASS: ${{ secrets.ALS_STORE_PASS }}
+          ALS_KEY_ALIAS: ${{ secrets.ALS_KEY_ALIAS }}
+          ALS_KEY_PASS: ${{ secrets.ALS_KEY_PASS }}
+        run: |
+          chmod +x gradlew build-all.sh
+          ./build-all.sh --apk-only --out "$GITHUB_WORKSPACE/dist"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: als-apks
+          path: |
+            dist/als-debug.apk
+            dist/als-release.apk
+            dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [apk, guest-mesa]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-files
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release-files/*

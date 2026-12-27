@@ -113,7 +113,8 @@ internal data class DaemonSnapshot(
     val socketReady: Boolean = false,
     val powerdPid: Int = 0,
     val gpuFreqMhz: Int = 0,
-    val gpuOpp: Int = -1
+    val gpuOpp: Int = -1,
+    val haltPollNs: Int = -1
 )
 
 internal fun probeDaemonSnapshot(): DaemonSnapshot {
@@ -126,6 +127,9 @@ internal fun probeDaemonSnapshot(): DaemonSnapshot {
             PPID_VAL=$(ps -ef 2>/dev/null | awk '/panvk-kbase-powerd/ && !/awk/ {print $2; exit}')
         fi
         echo "POWERD=${'$'}{PPID_VAL:-0}"
+        if [ -r /sys/kernel/gzvm/halt_poll_ns ]; then
+            echo "HALT_POLL=$(cat /sys/kernel/gzvm/halt_poll_ns 2>/dev/null || echo -1)"
+        fi
         if [ -r /proc/gpufreqv2/gpufreq_status ]; then
             grep -m1 '\[GPU   OPP\]' /proc/gpufreqv2/gpufreq_status 2>/dev/null || true
         fi
@@ -134,12 +138,14 @@ internal fun probeDaemonSnapshot(): DaemonSnapshot {
     var powerdPid = 0
     var freqMhz = 0
     var opp = -1
+    var haltPollNs = -1
     runCatching {
         val out = rootRead(script)
         for (line in out.lines()) {
             when {
                 line.startsWith("SOCK=") -> sockReady = line.removePrefix("SOCK=").trim() == "1"
                 line.startsWith("POWERD=") -> powerdPid = line.removePrefix("POWERD=").trim().toIntOrNull() ?: 0
+                line.startsWith("HALT_POLL=") -> haltPollNs = line.removePrefix("HALT_POLL=").trim().toIntOrNull() ?: -1
                 line.contains("Freq:") -> {
                     Regex("""Index:\s*(\d+)""").find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { opp = it }
                     Regex("""Freq:\s*(\d+)""").find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { freqMhz = it / 1000 }
@@ -147,7 +153,7 @@ internal fun probeDaemonSnapshot(): DaemonSnapshot {
             }
         }
     }
-    return DaemonSnapshot(managerUp, managerPid, sockReady || managerUp, powerdPid, freqMhz, opp)
+    return DaemonSnapshot(managerUp, managerPid, sockReady || managerUp, powerdPid, freqMhz, opp, haltPollNs)
 }
 
 @Composable
@@ -203,6 +209,19 @@ internal fun DaemonStatusCard(
                 fontWeight = FontWeight.SemiBold
             )
         }
+        if (snapshot.haltPollNs >= 0) {
+            Line(
+                title = "GZVM 内核自适应轮询",
+                note = if (snapshot.haltPollNs > 0) "已启用 · 上限 ${snapshot.haltPollNs / 1000} µs（空闲自动回落 0）" else "已关闭（halt_poll_ns = 0）"
+            ) {
+                Text(
+                    if (snapshot.haltPollNs > 0) "${snapshot.haltPollNs / 1000} µs" else "关闭",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (snapshot.haltPollNs > 0) scheme.primary else scheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             TextButton(onRefresh) { Text("刷新状态") }
         }
@@ -242,6 +261,7 @@ internal fun moduleSummary(status:String):String {
     fun label(key:String)=when(fields[key]){
         "auto"->"自动匹配"
         "builtin"->"应用内置"
+        "builtin_prev"->"旧版内置"
         "system"->"系统自带"
         "imported"->"手动导入"
         else->"未知来源"
