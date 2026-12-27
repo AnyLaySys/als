@@ -65,42 +65,10 @@ internal fun NetworkFields(cfg:QemuGzvmConfig,change:(QemuGzvmConfig)->Unit,port
         }}}
     }
     if(cfg.networks.first()=="nat"){
-        val context = LocalContext.current
         val rows = if(ports.isBlank()) emptyList() else ports.split(",").filter { it.isNotBlank() }
-        val sshEntry = rows.firstOrNull { it.substringAfter(":", "").trim() == "22" }
-        val sshHostPort = sshEntry?.substringBefore(":")?.trim()?.takeIf { it.isNotEmpty() }
-        Caption("SSH 远程访问")
-        ALSSwitchRow(
-            "快捷 SSH 端口转发",
-            if (sshHostPort != null) "已映射 127.0.0.1:$sshHostPort → 客户机 :22" else "自动转发本机 2222 → 客户机 22（需客户机启用 sshd）",
-            checked = sshEntry != null
-        ) { enable ->
-            if (enable) {
-                val used = rows.mapNotNull { it.substringBefore(":").trim().toIntOrNull() }.toSet()
-                val freePort = (2222..2299).firstOrNull { it !in used } ?: 2222
-                setPorts((rows + "$freePort:22").joinToString(","))
-            } else {
-                setPorts(rows.filterNot { it.substringAfter(":", "").trim() == "22" }.joinToString(","))
-            }
-        }
-        val sshDirect = "ssh ubuntu@100.99.99.10"
-        val sshFwd = sshHostPort?.let { "ssh -p $it ubuntu@127.0.0.1" }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text("本机直连：$sshDirect", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (sshFwd != null) {
-                    Text("转发地址：$sshFwd", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                }
-            }
-            TextButton({
-                val cmd = sshFwd ?: sshDirect
-                context.getSystemService(android.content.ClipboardManager::class.java)
-                    ?.setPrimaryClip(android.content.ClipData.newPlainText("SSH", cmd))
-                android.widget.Toast.makeText(context, "已复制：$cmd", android.widget.Toast.LENGTH_SHORT).show()
-            }) { Text("复制") }
-        }
-        HorizontalDivider(Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
-        Caption("端口转发 · 本机 → 虚拟机（TCP）")
+        val has22 = rows.any { it.substringAfter(":", "").trim() == "22" }
+        Caption("端口转发 · 本机 127.0.0.1 → 虚拟机（TCP）")
+        Caption("本机可直接访问虚拟机 IP（100.99.99.10），需要经 127.0.0.1 转发时再添加规则。")
         rows.forEachIndexed{i,pair->
             val h=pair.substringBefore(":")
             val g=pair.substringAfter(":","")
@@ -112,8 +80,17 @@ internal fun NetworkFields(cfg:QemuGzvmConfig,change:(QemuGzvmConfig)->Unit,port
                 IconButton({setPorts(rows.filterIndexed{j,_->i!=j}.joinToString(","))}){Icon(painterResource(R.drawable.delete),"删除转发")}
             }
         }
-        TextButton({setPorts((rows+":").joinToString(","))}){Text("＋ 添加端口转发")}
-    }else Caption("首卡选择 NAT 可启用 SSH 与 TCP 端口转发")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton({setPorts((rows+":").joinToString(","))}){Text("＋ 添加端口转发")}
+            if (!has22) {
+                TextButton({
+                    val used = rows.mapNotNull { it.substringBefore(":").trim().toIntOrNull() }.toSet()
+                    val freePort = (2222..2299).firstOrNull { it !in used } ?: 2222
+                    setPorts((rows + "$freePort:22").joinToString(","))
+                }) { Text("＋ 2222→22") }
+            }
+        }
+    }else Caption("首卡选择 NAT 可启用 TCP 端口转发")
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -200,19 +177,17 @@ internal fun Networks(profiles:List<Pair<GzvmProfile,QemuGzvmConfig?>>,edit:(Str
                     }
                     Box(Modifier.weight(1f).padding(start=8.dp)){Line(conf.name,detail,{edit(p.id)}){
                         if (i != null && k != "isolated") {
-                            val sshCmd = conf.tcpForwards.entries.firstOrNull { it.value == 22 }
-                                ?.let { "ssh -p ${it.key} ubuntu@127.0.0.1" }
-                                ?: "ssh ubuntu@100.99.${99 + i}.10"
+                            val ip = "100.99.${99 + i}.10"
                             TextButton({
                                 ctx.getSystemService(android.content.ClipboardManager::class.java)
-                                    ?.setPrimaryClip(android.content.ClipData.newPlainText("SSH", sshCmd))
-                                android.widget.Toast.makeText(ctx, "已复制：$sshCmd", android.widget.Toast.LENGTH_SHORT).show()
-                            }) { Text("SSH") }
+                                    ?.setPrimaryClip(android.content.ClipData.newPlainText("IP", ip))
+                                android.widget.Toast.makeText(ctx, "已复制：$ip", android.widget.Toast.LENGTH_SHORT).show()
+                            }) { Text("复制 IP") }
                         }
                         Icon(painterResource(R.drawable.next_vm),null)
                     }}
                 }
-                if(k=="nat" && conf.networks.first()==k)conf.tcpForwards.forEach{(h,g)->Caption("端口转发   手机 $h   →   虚拟机 $g" + if(g==22)"（SSH）" else "")}
+                if(k=="nat" && conf.networks.first()==k)conf.tcpForwards.forEach{(h,g)->Caption("端口转发   手机 $h   →   虚拟机 $g")}
             }
         }
     }

@@ -89,7 +89,7 @@ internal fun Machine(name:String,status:String,c:QemuGzvmConfig?,files:List<Stri
                 Icon(painterResource(R.drawable.memory_vm),null,Modifier.size(17.dp),tint=scheme.onSurfaceVariant)
                 Text(if(c.memMiB%1024==0)"${c.memMiB/1024} GiB" else "${c.memMiB} MiB",style=MaterialTheme.typography.labelLarge)
                 val gpuTag=when(c.displayDevice){
-                    "virtio-gpu-kbase-pci"->if(c.kbaseVramMiB<=0)"Mali · 自动" else if(c.kbaseVramMiB%1024==0)"Mali · ${c.kbaseVramMiB/1024}G" else "Mali · ${c.kbaseVramMiB}M"
+                    "virtio-gpu-kbase-pci"->if(c.kbaseVramMiB<=0)"Mali" else if(c.kbaseVramMiB%1024==0)"Mali ${c.kbaseVramMiB/1024}G" else "Mali ${c.kbaseVramMiB}M"
                     "virtio-gpu-gl-pci"->"VirGL"
                     "ramfb"->"ramfb"
                     else->""
@@ -160,59 +160,41 @@ internal fun probeDaemonSnapshot(): DaemonSnapshot {
 internal fun DaemonStatusCard(
     snapshot: DaemonSnapshot?,
     liveWorkers: List<Pair<Int, Int>>,
-    onRefresh: () -> Unit,
+    showGzvm: Boolean,
     onStartManager: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
-    Caption("守护进程与服务状态")
+    Caption("服务状态")
     Panel {
         if (snapshot == null) {
             Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("正在检测守护进程状态…", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                Text("正在检测服务状态…", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             }
             return@Panel
         }
         val workerDetail = if (liveWorkers.isEmpty()) {
-            "空闲（0 / 2 槽位）"
+            "空闲（0 / 2 实例）"
         } else {
-            "活跃 ${liveWorkers.size} / 2 槽位 · " + liveWorkers.joinToString("，") { (slot, pid) ->
-                "槽位 ${slot + 1} (PID $pid)"
+            "运行 ${liveWorkers.size} / 2 · " + liveWorkers.joinToString("，") { (slot, pid) ->
+                "实例 ${slot + 1} (PID $pid)"
             }
         }
         Line(
-            title = "ALS 管理守护服务",
-            note = (if (snapshot.managerRunning) "● 运行中 · PID ${snapshot.managerPid}" else "● 未运行") +
-                (if (snapshot.socketReady) " · RPC 就绪" else " · RPC 未监听") +
-                "\nQEMU 工作进程：$workerDetail"
+            title = "管理服务",
+            note = (if (snapshot.managerRunning) "运行中 · PID ${snapshot.managerPid}" else "未运行") +
+                (if (snapshot.socketReady) " · RPC 就绪" else "") +
+                "\n$workerDetail"
         ) {
             if (!snapshot.managerRunning) {
                 TextButton(onStartManager) { Text("启动") }
             } else {
-                Text("正常", style = MaterialTheme.typography.labelMedium, color = scheme.primary, fontWeight = FontWeight.SemiBold)
+                Text("运行中", style = MaterialTheme.typography.labelMedium, color = scheme.primary, fontWeight = FontWeight.SemiBold)
             }
         }
-        val powerdNote = buildString {
-            append(if (snapshot.powerdPid > 0) "● 运行中 · PID ${snapshot.powerdPid}" else "● 未检测到（仅使用系统默认调频）")
-            if (snapshot.gpuFreqMhz > 0) {
-                append("\n宿主机 Mali GPU：${snapshot.gpuFreqMhz} MHz")
-                if (snapshot.gpuOpp >= 0) append("（OPP ${snapshot.gpuOpp}）")
-            }
-        }
-        Line(
-            title = "Mali 调频守护进程（panvk-kbase-powerd）",
-            note = powerdNote
-        ) {
-            Text(
-                if (snapshot.powerdPid > 0) "运行中" else "未运行",
-                style = MaterialTheme.typography.labelMedium,
-                color = if (snapshot.powerdPid > 0) scheme.primary else scheme.onSurfaceVariant,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-        if (snapshot.haltPollNs >= 0) {
+        if (showGzvm && snapshot.haltPollNs >= 0) {
             Line(
-                title = "GZVM 内核自适应轮询",
-                note = if (snapshot.haltPollNs > 0) "已启用 · 上限 ${snapshot.haltPollNs / 1000} µs（空闲自动回落 0）" else "已关闭（halt_poll_ns = 0）"
+                title = "GZVM 轮询",
+                note = if (snapshot.haltPollNs > 0) "上限 ${snapshot.haltPollNs / 1000} µs（空闲自动回落）" else "已关闭"
             ) {
                 Text(
                     if (snapshot.haltPollNs > 0) "${snapshot.haltPollNs / 1000} µs" else "关闭",
@@ -222,8 +204,20 @@ internal fun DaemonStatusCard(
                 )
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            TextButton(onRefresh) { Text("刷新状态") }
+        if (snapshot.powerdPid > 0) {
+            val powerdNote = buildString {
+                append("PID ${snapshot.powerdPid}")
+                if (snapshot.gpuFreqMhz > 0) {
+                    append(" · ${snapshot.gpuFreqMhz} MHz")
+                    if (snapshot.gpuOpp >= 0) append("（OPP ${snapshot.gpuOpp}）")
+                }
+            }
+            Line(
+                title = "GPU 调频守护",
+                note = powerdNote
+            ) {
+                Text("运行中", style = MaterialTheme.typography.labelMedium, color = scheme.primary, fontWeight = FontWeight.SemiBold)
+            }
         }
     }
 }

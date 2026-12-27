@@ -52,6 +52,7 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
     var width by rememberSaveable {mutableStateOf(base.width.toString())}
     var height by rememberSaveable {mutableStateOf(base.height.toString())}
     var vram by rememberSaveable {mutableStateOf(if(base.kbaseVramMiB>0) base.kbaseVramMiB.toString() else "")}
+    var customVram by rememberSaveable {mutableStateOf(base.kbaseVramMiB !in listOf(0, 2048, 4096, 6144, 8192))}
     val oldPorts=base.tcpForwards.entries.joinToString(","){it.key.toString()+":"+it.value}
     var ports by rememberSaveable {mutableStateOf(oldPorts)}
     val flags=listOf("-usb","-mem-prealloc","-no-reboot","-nodefaults","-no-user-config")
@@ -150,22 +151,6 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
                         ALSTextField("vCPU",cpu,Modifier.weight(1f),numeric=true){cpu=it}
                         ALSTextField("内存 · MiB",ram,Modifier.weight(1f),numeric=true){ram=it}
                     }
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        val ramPresets = listOf(2048 to "2 GiB", 4096 to "4 GiB", 6144 to "6 GiB", 8192 to "8 GiB", 12288 to "12 GiB")
-                            .filter { hostMemMiB <= 0 || it.first <= hostMemMiB - 2048 }
-                        val curRam = ram.toIntOrNull() ?: 0
-                        for ((mib, label) in ramPresets) {
-                            if (curRam == mib) {
-                                Button({ ram = mib.toString() }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
-                                    Text(label, style = MaterialTheme.typography.labelMedium)
-                                }
-                            } else {
-                                OutlinedButton({ ram = mib.toString() }, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
-                                    Text(label, style = MaterialTheme.typography.labelMedium)
-                                }
-                            }
-                        }
-                    }
                     Caption("设备与启动")
                 }
                 @Composable fun group(t:String,n:String,body:@Composable ()->Unit){
@@ -253,10 +238,10 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
                     ALSSwitchRow("串口控制台",checked=cfg.serial){cfg=cfg.copy(serial=it)}
                     ALSSwitchRow("重启时关机",checked="-no-reboot" in args){set("-no-reboot",if(it)"1" else "")}
                 }
-                val sshPort = ports.split(",").firstOrNull { it.substringAfter(":", "").trim() == "22" }?.substringBefore(":")?.trim()?.takeIf { it.isNotEmpty() }
+                val fwdCount = if (ports.isBlank()) 0 else ports.split(",").count { it.isNotBlank() }
                 val netSub = if(!cfg.network) "未连接" else buildString {
                     append(cfg.networks.joinToString("  /  "){cfg.resolvedNetworks().links[it]?.name ?: networkName(it)})
-                    if (sshPort != null) append("  ·  SSH :$sshPort")
+                    if (fwdCount > 0) append("  ·  $fwdCount 条转发")
                 }
                 group("网络", netSub){
                     ALSSwitchRow("启用网络",checked=cfg.network){cfg=cfg.copy(network=it)}
@@ -270,32 +255,35 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
                 group("显示与图形",displaySub){
                     ALSChoiceField("显示设备",cfg.displayDevice,listOf("virtio-gpu-kbase-pci","virtio-gpu-gl-pci","ramfb","off")){cfg=cfg.copy(displayDevice=it)}
                     if(cfg.displayDevice=="virtio-gpu-kbase-pci") {
-                        val vramPreset=when(vramInt){0->"自动";2048->"2 GiB";4096->"4 GiB";6144->"6 GiB";8192->"8 GiB";else->"自定义"}
-                        ALSChoiceField("独立显存上限 · Heap 0",vramPreset,listOf("自动","2 GiB","4 GiB","6 GiB","8 GiB")){sel->
-                            vram=when(sel){"2 GiB"->"2048";"4 GiB"->"4096";"6 GiB"->"6144";"8 GiB"->"8192";else->""}
-                        }
-                        ALSTextField("自定义显存 · MiB（留空自动）",vram,numeric=true,placeholder="自动（动态分配宿主内存）"){vram=it}
-                        ALSChoiceField("共享显存窗口 · Arena","${cfg.kbaseHostMemMiB}M",listOf("256M","512M","1024M")){
-                            cfg=cfg.copy(kbaseHostMemMiB=it.removeSuffix("M").toIntOrNull() ?: 256)
-                        }
-                        Caption("独立显存（Heap 0）与零拷贝画面缓冲（dma_heap）均不占客机内存；共享窗口（64 位高地址 BAR4）用于 CPU↔GPU 传输，支持 256M / 512M / 1 GiB。")
-                    }
-                    if(cfg.displayDevice=="virtio-gpu-kbase-pci" || cfg.displayDevice=="virtio-gpu-gl-pci") {
-                        val curW = width.toIntOrNull() ?: 0
-                        val curH = height.toIntOrNull() ?: 0
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement=Arrangement.spacedBy(6.dp)){
-                            for((label,wh) in listOf("600×1300" to (600 to 1300),"1200×2600" to (1200 to 2600),"720p" to (1280 to 720),"1080p" to (1920 to 1080))){
-                                val selected = curW == wh.first && curH == wh.second
-                                if (selected) {
-                                    Button({width=wh.first.toString();height=wh.second.toString()},contentPadding=PaddingValues(horizontal=12.dp,vertical=4.dp)){Text(label,style=MaterialTheme.typography.labelMedium)}
-                                } else {
-                                    OutlinedButton({width=wh.first.toString();height=wh.second.toString()},contentPadding=PaddingValues(horizontal=12.dp,vertical=4.dp)){Text(label,style=MaterialTheme.typography.labelMedium)}
-                                }
+                        val vramPreset=if(customVram) "自定义" else when(vramInt){0->"自动";2048->"2 GiB";4096->"4 GiB";6144->"6 GiB";8192->"8 GiB";else->"自定义"}
+                        ALSChoiceField("显存上限",vramPreset,listOf("自动","2 GiB","4 GiB","6 GiB","8 GiB","自定义")){sel->
+                            if (sel == "自定义") {
+                                customVram = true
+                                if (vram.isBlank()) vram = "4096"
+                            } else {
+                                customVram = false
+                                vram = when(sel){"2 GiB"->"2048";"4 GiB"->"4096";"6 GiB"->"6144";"8 GiB"->"8192";else->""}
                             }
                         }
+                        if (customVram) {
+                            ALSTextField("自定义显存 · MiB",vram,numeric=true,placeholder="512–16384"){vram=it}
+                        }
+                        ALSChoiceField("共享窗口","${cfg.kbaseHostMemMiB}M",listOf("256M","512M","1024M")){
+                            cfg=cfg.copy(kbaseHostMemMiB=it.removeSuffix("M").toIntOrNull() ?: 256)
+                        }
+                        Caption("显存按需从宿主分配，不占虚拟机内存；共享窗口用于 CPU 与 GPU 数据传输。")
+                    }
+                    if(cfg.displayDevice=="virtio-gpu-kbase-pci" || cfg.displayDevice=="virtio-gpu-gl-pci") {
                         Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                             ALSTextField("宽度",width,Modifier.weight(1f),numeric=true){width=it}
                             ALSTextField("高度",height,Modifier.weight(1f),numeric=true){height=it}
+                        }
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                            TextButton({width=QemuResolution.width.toString();height=QemuResolution.height.toString()}){
+                                Text("默认 (${QemuResolution.width}×${QemuResolution.height})")
+                            }
+                            TextButton({width="1280";height="720"}){Text("720p")}
+                            TextButton({width="1920";height="1080"}){Text("1080p")}
                         }
                     }
                 }
