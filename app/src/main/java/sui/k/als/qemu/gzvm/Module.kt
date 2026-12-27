@@ -3,14 +3,17 @@ package sui.k.als.qemu.gzvm
 import android.util.AtomicFile
 import java.io.File
 import sui.k.als.ALSApplication
+import sui.k.als.AppPaths
 import sui.k.als.Log
 import sui.k.als.ui.su
 
 internal object GzvmModule {
     private val app get() = ALSApplication.instance
-    private val dir get() = File(app.noBackupFilesDir, "gzvm")
+    private val dir get() = AppPaths.stagedGzvmDir(app)
 
+    @Synchronized
     fun stage() {
+        dir.mkdirs()
         for (name in listOf("gzvm.ko", "module.sh", "als")) {
             val target = AtomicFile(File(dir, name))
             val stream = target.startWrite()
@@ -21,6 +24,12 @@ internal object GzvmModule {
                 target.failWrite(stream)
                 throw e
             }
+        }
+    }
+
+    fun ensureStaged() {
+        if (listOf("gzvm.ko", "module.sh", "als").any { !File(dir, it).isFile }) {
+            stage()
         }
     }
 

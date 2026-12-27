@@ -7,7 +7,7 @@ import java.util.UUID
 import org.json.JSONObject
 
 internal class Diagnostics(private val rpc: (JSONObject) -> Any) {
-    private val files = File("/data/user/0/sui.k.als/files")
+    private val vmLogs = AppPaths.vmLogsDir()
     private val presets = mapOf(
         "boot" to listOf("status", "version", "name", "uuid", "memory-size-summary"),
         "cpu" to listOf("cpus-fast"),
@@ -17,7 +17,7 @@ internal class Diagnostics(private val rpc: (JSONObject) -> Any) {
     )
 
     private fun evidence(run: String): JSONObject {
-        val log = RunFiles.all(files).singleOrNull { it.run==run } ?: error("Unknown run")
+        val log = RunFiles.all(vmLogs).singleOrNull { it.run == run } ?: error("Unknown run")
         val result = JSONObject().put("run", run)
         for (file in log.parts()) {
             if (!file.isFile) continue
@@ -47,7 +47,7 @@ internal class Diagnostics(private val rpc: (JSONObject) -> Any) {
         report.put("qmp", values)
         try {
             LocalSocket().use { socket ->
-                socket.connect(LocalSocketAddress(files.resolve("$run.qmp").path, LocalSocketAddress.Namespace.FILESYSTEM))
+                socket.connect(LocalSocketAddress(AppPaths.qmpSocket(run).path, LocalSocketAddress.Namespace.FILESYSTEM))
                 socket.soTimeout = 3000
                 val reader = socket.inputStream.bufferedReader()
                 check(JSONObject(reader.readLine()).has("QMP"))

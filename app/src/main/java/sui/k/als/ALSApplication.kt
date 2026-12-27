@@ -6,7 +6,12 @@ class ALSApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
-        if (getProcessName() == packageName) Log.install(this)
+        if (getProcessName() == packageName) {
+            AppPaths.ensureLayout(this)
+            Log.install(this)
+        } else {
+            AppPaths.createDirectories(this)
+        }
     }
 
     companion object {

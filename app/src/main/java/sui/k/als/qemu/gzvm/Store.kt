@@ -14,14 +14,14 @@ internal class GzvmProfile(val id: String) : QemuConfigStore<QemuGzvmConfig> {
         require(id == "config" || id.matches(Regex("[0-9a-f-]{36}")))
     }
 
-    private fun file(context: Context) = AtomicFile(File(context.filesDir, "qemu/gzvm/$id.json"))
+    private fun file(context: Context) = AtomicFile(File(sui.k.als.AppPaths.gzvmConfigDir(context), "$id.json"))
     fun exists(context: Context) = id == "config" || file(context).baseFile.isFile
 
     override fun load(context: Context): QemuGzvmConfig = synchronized(profileRevision) {
         val source = file(context)
         if (!source.baseFile.exists() && !File(source.baseFile.path + ".bak").exists()) {
             QemuGzvmConfig()
-        } else parseQemuGzvmConfigJson(source.readFully().decodeToString()).resolvedNetworks()
+        } else parseQemuGzvmConfigJson(source.readFully().decodeToString())
     }
 
     override fun save(context: Context, config: QemuGzvmConfig) = synchronized(profileRevision) {
@@ -47,7 +47,7 @@ internal class GzvmProfile(val id: String) : QemuConfigStore<QemuGzvmConfig> {
 }
 
 internal fun profiles(context: Context): List<Pair<GzvmProfile, QemuGzvmConfig?>> {
-    val saved = File(context.filesDir, "qemu/gzvm").listFiles().orEmpty()
+    val saved = sui.k.als.AppPaths.gzvmConfigDir(context).listFiles().orEmpty()
         .filter { it.name.matches(Regex("[0-9a-f-]{36}[.]json")) }
         .sortedByDescending { it.lastModified() }
         .map { GzvmProfile(it.nameWithoutExtension) }

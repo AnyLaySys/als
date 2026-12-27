@@ -6,7 +6,7 @@ import java.io.File
 
 object QemuGunyahConfigStore : QemuConfigStore<QemuGunyahConfig> {
     private var cached: QemuGunyahConfig? = null
-    private fun file(context: Context): File = File(context.filesDir, "qemu/gunyah/config.json")
+    private fun file(context: Context): File = sui.k.als.AppPaths.gunyahConfigFile(context)
     override fun load(context: Context): QemuGunyahConfig {
         cached?.let { return it }
         val file: File = file(context)

@@ -70,8 +70,8 @@ class ManagerService : Service() {
         if(op=="media")return withContext(Dispatchers.Main){
             val kind=request.getString("kind")
             require(kind=="disk" || kind=="iso")
-            val library=context.getSharedPreferences("media",0)
-            val paths=library.getStringSet(kind,emptySet()).orEmpty().toMutableSet()
+            val current=AppSettings.load(context)
+            val paths=(if(kind=="disk") current.mediaDisk else current.mediaIso).toMutableSet()
             if(id=="list")return@withContext JSONArray(paths.sorted())
             val path=request.getString("path")
             require(path.startsWith("/") && '\n' !in path)
@@ -80,7 +80,9 @@ class ManagerService : Service() {
                 "remove"->paths.remove(path)
                 else->error("Unknown media operation")
             }
-            library.edit().putStringSet(kind,paths).apply()
+            AppSettings.update(context){
+                if(kind=="disk") it.copy(mediaDisk=paths) else it.copy(mediaIso=paths)
+            }
             path
         }
         if (op == "networks") return withContext(Dispatchers.Main) {

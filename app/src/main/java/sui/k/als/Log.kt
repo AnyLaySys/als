@@ -1,7 +1,6 @@
 package sui.k.als
 
 import android.content.*
-import android.os.*
 import java.io.*
 
 internal object Log {
@@ -16,7 +15,8 @@ internal object Log {
                 return
             }
             folder = run?.base
-            path = (folder?.resolve("qemu.log") ?: context.filesDir.resolve("native.log")).path
+            val base = folder ?: AppPaths.systemLogsDir(context).also { it.mkdirs() }
+            path = (if (folder != null) base.resolve("qemu.log") else base.resolve("native.log")).path
             android.system.Os.setenv("ALS_PRIVATE_LOG", path, true)
             installed = true
             val previous = Thread.getDefaultUncaughtExceptionHandler()
@@ -44,13 +44,13 @@ internal object Log {
 
     private fun write(level: String, tag: String, message: String) {
         synchronized(lock) {
-            if (installed) writeLocked(record(level, tag, message),tag)
+            if (installed) writeLocked(record(level, tag, message), tag)
         }
     }
 
-    private fun writeLocked(line: String, tag:String="ALS") {
-        val channel=when(tag){
-            "TCP","Network" -> "network"
+    private fun writeLocked(line: String, tag: String = "ALS") {
+        val channel = when (tag) {
+            "TCP", "Network", "DNS", "DHCP" -> "network"
             "Storage" -> "storage"
             "Display" -> "display"
             "Audio" -> "audio"
@@ -59,10 +59,12 @@ internal object Log {
             "QEMU" -> "qemu"
             else -> "startup"
         }
-        val file=folder?.resolve("$channel.log") ?: File(path).resolveSibling(
-            if(channel=="service" || channel=="crash") "$channel.log" else "app.log")
+        val file = folder?.resolve("$channel.log") ?: File(path).resolveSibling(
+            if (channel == "service" || channel == "crash") "$channel.log" else "app.log"
+        )
         runCatching {
-            if(file.length()+line.length*4 > 16L*1024*1024) file.renameTo(File(file.path+".1"))
+            file.parentFile?.mkdirs()
+            if (file.length() + line.length * 4 > 16L * 1024 * 1024) file.renameTo(File(file.path + ".1"))
             file.appendText(line)
         }.onFailure { System.err.println(it.message) }
     }

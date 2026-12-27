@@ -262,10 +262,10 @@ internal class VMInstance(val slot: Int) {
             return
         }
         launch?.let { vm ->
-            val files = ALSApplication.instance.filesDir
             clipboard?.close()
             clipboard = null
-            files.resolve("${vm.runId}.qmp").delete()
+            AppPaths.qmpSocket(vm.runId).delete()
+            AppPaths.clipSocket(vm.runId).delete()
             val result = failureMessage ?: when {
                 restarting -> "Restarting"
                 cleanExit || state == VMRunState.Stopping -> "Stopped"
@@ -273,7 +273,7 @@ internal class VMInstance(val slot: Int) {
             }
             runCatching {
                 RunFiles.forVM(vm).finish(result)
-                if(ALSApplication.instance.getSharedPreferences("journal",0).getBoolean("auto",false))
+                if (AppSettings.load().autoPruneLogs)
                     kotlin.concurrent.thread { runCatching { sui.k.als.tool("logs","prune") }.onFailure { Log.error("Manager","Log cleanup failed",it) } }
             }.onFailure { Log.error("VM", "Cannot record run result", it) }
         }

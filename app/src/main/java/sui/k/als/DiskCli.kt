@@ -49,7 +49,7 @@ internal class DiskCli(private val rpc: (JSONObject) -> Any, private val progres
         val st = Os.stat(file.path)
         val key = "${st.st_dev}-${st.st_ino}"
         locks.getOrPut(key) {
-            val dir = File("/data/user/0/sui.k.als/no_backup/media-locks")
+            val dir = AppPaths.mediaLocksDir()
             dir.mkdirs()
             val channel = RandomAccessFile(File(dir, key), "rw").channel
             checkNotNull(channel.tryLock(0L, Long.MAX_VALUE, shared)) { "Disk in use: $file" }

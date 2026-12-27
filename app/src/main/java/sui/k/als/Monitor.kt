@@ -266,7 +266,7 @@ private fun EventLine(e:Event,wrap:Boolean){
 @Composable
 internal fun Reader(id:String,title:String,close:()->Unit){
     val log by produceState<RunFiles?>(null,id){
-        value=withContext(Dispatchers.IO){if(id=="system")RunFiles(ALSApplication.instance.filesDir) else RunFiles.all(ALSApplication.instance.filesDir).find{it.run==id}}
+        value=withContext(Dispatchers.IO){if(id=="system")RunFiles.forSystem() else RunFiles.all().find{it.run==id}}
     }
     val run=log
     var file by rememberSaveable(id){mutableStateOf("")}
@@ -395,7 +395,7 @@ private fun Feed(section:Int,names:Map<String,String?>,reload:Int,exec:(Array<St
             if(activity.lifecycle.currentState==androidx.lifecycle.Lifecycle.State.RESUMED){
                 val result=withContext(Dispatchers.IO){runCatching{
                     val data=if(tasks) JSONArray(tool("tasks","list"))
-                        else RunCli{error("无需远程调用")}.summaries(RunFiles.all(ALSApplication.instance.filesDir),busy)
+                        else RunCli{error("无需远程调用")}.summaries(RunFiles.all(),busy)
                     data.rows()
                         .sortedWith(compareByDescending<JSONObject>{it.optBoolean("pinned")}.thenByDescending{it.optLong(if(tasks)"updated" else "modifiedMs")})
                 }}
@@ -582,15 +582,14 @@ private fun LogTools(list:List<JSONObject>,reload:Int,exec:(Array<String>)->Unit
     var open by rememberSaveable{mutableStateOf(false)}
     val pinned=list.filter{it.optBoolean("pinned")}.sumOf{it.optLong("bytes")}
     val ordinary=list.sumOf{it.optLong("bytes")}-pinned
-    val prefs=remember{ALSApplication.instance.getSharedPreferences("journal",0)}
-    var auto by remember{mutableStateOf(prefs.getBoolean("auto",false))}
+    var auto by remember{mutableStateOf(AppSettings.load().autoPruneLogs)}
     Panel{
         Entry(R.drawable.storage,"日志管理","普通 "+bytes(ordinary)+" / 256 MiB    ·    收藏 "+bytes(pinned)){open=!open}
         if(ordinary>268435456L || ALSApplication.instance.filesDir.usableSpace<268435456L)Caption("空间紧张，请清理历史记录或导出文件")
         if(open){
             var date by rememberSaveable{mutableStateOf("")}
             var confirm by remember{mutableStateOf<Array<String>?>(null)}
-            ALSSwitchRow("退出后自动清理",checked=auto){auto=it;prefs.edit().putBoolean("auto",it).apply()}
+            ALSSwitchRow("退出后自动清理",checked=auto){auto=it;AppSettings.update{cfg->cfg.copy(autoPruneLogs=it)}}
             Caption("保留 7 天，每台最多 20 次，合计 256 MiB。跳过收藏与运行中记录。")
             TextButton({confirm=arrayOf("prune")}){Text("按保留规则清理")}
             ALSTextField("清理此日期之前 · YYYY-MM-DD",date){date=it}

@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/uio.h>
 #include <time.h>
@@ -275,6 +276,22 @@ Java_sui_k_als_qemu_vm_VMNative_restoreStdio(JNIEnv *env, jobject object) {
     pthread_mutex_lock(&stdio_mutex);
     restore_stdio_locked();
     pthread_mutex_unlock(&stdio_mutex);
+}
+
+JNIEXPORT jint JNICALL
+Java_sui_k_als_qemu_vm_VMNative_bindSocketToDevice(JNIEnv *env, jobject object, jint fd, jstring iface) {
+    if (fd < 0 || !iface) return EINVAL;
+    const char *name = (*env)->GetStringUTFChars(env, iface, NULL);
+    if (!name) return ENOMEM;
+    size_t len = strlen(name);
+    int err = 0;
+    if (len == 0 || len >= 16) {
+        err = EINVAL;
+    } else if (setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, name, (socklen_t)(len + 1)) < 0) {
+        err = errno;
+    }
+    (*env)->ReleaseStringUTFChars(env, iface, name);
+    return err;
 }
 
 JNIEXPORT jint JNI_OnLoad(JavaVM *vm, void *reserved) {

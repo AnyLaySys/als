@@ -8,7 +8,7 @@ import java.io.File
 import kotlin.system.exitProcess
 
 object Cli {
-    private const val home = "/data/user/0/sui.k.als"
+    private const val home = AppPaths.DEFAULT_HOME
     @JvmStatic fun main(args: Array<String>) {
         try {
             val op = args.firstOrNull() ?: "help"
@@ -109,7 +109,7 @@ object Cli {
     }
 
     private fun powerDown(run: String, keyboard: Boolean) = LocalSocket().use { socket ->
-        socket.connect(LocalSocketAddress("$home/files/$run.qmp", LocalSocketAddress.Namespace.FILESYSTEM))
+        socket.connect(LocalSocketAddress(AppPaths.qmpSocket(run).path, LocalSocketAddress.Namespace.FILESYSTEM))
         socket.soTimeout = 5000
         val reader = socket.inputStream.bufferedReader()
         check(JSONObject(reader.readLine()).has("QMP"))

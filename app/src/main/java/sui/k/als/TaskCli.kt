@@ -6,7 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal class TaskCli(private val rpc: (JSONObject) -> Any) {
-    private val dir = File("/data/user/0/sui.k.als/files/tasks").apply { mkdirs() }
+    private val dir = AppPaths.tasksDir().apply { mkdirs() }
     private fun file(id: String) = File(dir, "${UUID.fromString(id)}.json")
     private fun read(file: File): JSONObject {
         val task = JSONObject(file.readText())

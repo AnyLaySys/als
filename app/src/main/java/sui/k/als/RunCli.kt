@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal class RunCli(private val rpc: (JSONObject) -> Any) {
-    private val dir = File("/data/user/0/sui.k.als/files/runs")
+    private val vmLogs = AppPaths.vmLogsDir()
 
     private fun status(id: String? = null) =
         rpc(JSONObject().put("op", "status").put("id", id)) as JSONObject
@@ -48,8 +48,7 @@ internal class RunCli(private val rpc: (JSONObject) -> Any) {
         if (args[0] == "stats") return stats(args[1])
         val active = status().getJSONArray("instances")
         val busy = (0 until active.length()).map { active.getJSONObject(it).getString("run") }.toSet()
-        val files=dir.parentFile!!
-        val exports=File("/data/local/als/backups/diagnostics")
+        val exports = File("/data/local/als/backups/diagnostics")
         if(args[1]=="exports" || args[1]=="remove-export"){
             val saved=exports.listFiles().orEmpty().filter{it.isFile && it.name.matches(Regex("[a-fA-F0-9-]+-(filter|save|export)-[0-9]+[.]log"))}
             if(args[1]=="exports")return JSONArray(saved.sortedByDescending{it.lastModified()}.map{
@@ -58,11 +57,11 @@ internal class RunCli(private val rpc: (JSONObject) -> Any) {
             check(saved.single{it.name==args[2]}.delete())
             return "已删除导出文件"
         }
-        if(args[1]=="capture"){
-            val id=args[2]
-            require(id=="config" || java.util.UUID.fromString(id).toString()==id)
-            val next=files.resolve("logs/$id/next")
-            check(next.parentFile!!.isDirectory){"请先启动一次虚拟机"}
+        if (args[1] == "capture") {
+            val id = args[2]
+            require(id == "config" || java.util.UUID.fromString(id).toString() == id)
+            val next = vmLogs.resolve("$id/next")
+            check(next.parentFile!!.isDirectory) { "请先启动一次虚拟机" }
             if(args.size==3)return if(next.isFile)next.readText() else "off"
             val mode=args[3]
             require(mode in RunFiles.modes)
@@ -74,15 +73,11 @@ internal class RunCli(private val rpc: (JSONObject) -> Any) {
             }
             return "下次启动 · "+RunFiles.modes[mode]
         }
-        val logs = RunFiles.all(dir.parentFile!!).sortedByDescending { it.started }
+        val logs = RunFiles.all(vmLogs).sortedByDescending { it.started }
         fun delete(log: RunFiles) {
             check(log.run !in busy) { "Run active" }
             check(!log.pin.exists()) { "Unpin first" }
-            if (log.legacy) {
-                log.parts().forEach { check(it.delete()) }
-                dir.resolve("${log.run}.owner").delete()
-                log.note.delete()
-            } else check(log.base.deleteRecursively())
+            check(log.base.deleteRecursively())
         }
         if (args[1] == "list") return summaries(logs,busy,args.getOrNull(2))
         if(args[1]=="before"){

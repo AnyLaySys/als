@@ -11,7 +11,7 @@ import sui.k.als.ALSApplication
 internal class DesktopClipboard(run: String) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var relay: Process? = null
-    private val path = ALSApplication.instance.filesDir.resolve("$run.clip")
+    private val path = sui.k.als.AppPaths.clipSocket(run)
     var ready by mutableStateOf(false)
         private set
     var available by mutableStateOf(false)

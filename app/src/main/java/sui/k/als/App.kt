@@ -25,7 +25,8 @@ private val tabs = listOf("虚拟机","磁盘","网络","监控","管理")
 private val icons = listOf(R.drawable.machines,R.drawable.storage,R.drawable.topology,R.drawable.pulse,R.drawable.controls)
 
 internal fun tool(vararg args:String):String {
-    val base = ALSApplication.instance.noBackupFilesDir.resolve("gzvm")
+    GzvmModule.ensureStaged()
+    val base = AppPaths.stagedGzvmDir()
     val module = args.first()=="module"
     val path = base.resolve(if(module) "module.sh" else "als")
     val cmd = "sh " + quote(path.path) + " " + args.drop(if(module) 1 else 0).joinToString(" ") { quote(it) }

@@ -59,7 +59,7 @@ object QemuGzvmPreflight {
                 }
             }
         }
-        val dir = File(sui.k.als.ALSApplication.instance.noBackupFilesDir, "media-locks")
+        val dir = sui.k.als.AppPaths.mediaLocksDir()
         dir.mkdirs()
         for ((key, write) in media) {
             val channel = RandomAccessFile(File(dir, key), "rw").channel
@@ -106,7 +106,9 @@ object QemuGzvmPreflight {
                 throw e
             }
         }
-        RandomAccessFile(File(sui.k.als.ALSApplication.instance.noBackupFilesDir, "firmware.lock"), "rw").use { file ->
+        sui.k.als.AppPaths.locksDir().mkdirs()
+        sui.k.als.AppPaths.stagedFirmwareDir().mkdirs()
+        RandomAccessFile(sui.k.als.AppPaths.firmwareLockFile(), "rw").use { file ->
             file.channel.lock().use {
                 if (config.uefiPath == defaultGzvmFirmware) stage(bundledFirmware, defaultGzvmFirmware)
                 if (config.efiVirtioRomPath == defaultGzvmRom) stage(bundledRom, defaultGzvmRom)
@@ -140,7 +142,7 @@ object QemuGzvmPreflight {
         }
         if (config.network) {
             verifyDevice("/dev/tun")
-            VMNetwork.current.configureNetworks(config.networks, config.tcpForwards, config.links.mapValues { it.value.mtu })
+            VMNetwork.current.configureNetworks(config.networks, config.tcpForwards, config.networks.associateWith { config.networkMtu })
         }
     }
 

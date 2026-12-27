@@ -138,7 +138,7 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
                 else -> if (profile == "config") "52" else "02"
             } + ":" + suffix
             args += listOf("-netdev", "tap,id=net$index,ifname=tap$index,script=no,downscript=no")
-            val mtu = links[mode]?.let { ",host_mtu="+it.mtu }.orEmpty()
+            val mtu = if (networkMtu != 1500) ",host_mtu=$networkMtu" else ""
             args += listOf("-device", "virtio-net-pci,netdev=net$index,mac=$mac$mtu,disable-legacy=on,disable-modern=off,romfile=")
         }
     } else args += listOf("-nic", "none")
@@ -175,20 +175,12 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
     return args.toTypedArray()
 }
 
-internal fun QemuGzvmConfig.resolvedNetworks(): QemuGzvmConfig {
-    if (links.isEmpty()) return this
-    val library = savedLinks()
-    return copy(links = links.mapValues { (_, link) ->
-        library.find { it.id == link.id && it.mode == link.mode } ?: link
-    })
-}
-
 internal fun QemuGzvmConfig.toVMLaunch() = VMLaunch(
     width = width,
     height = height,
     workDir = sui.k.als.ALSApplication.instance.filesDir.path,
     backend = VMBackend.Gzvm,
-    configuration = resolvedNetworks().toQemuGzvmJson(),
+    configuration = toQemuGzvmJson(),
     hideKeyboard = hideKeyboard,
     softKeyboard = softKeyboard
 )

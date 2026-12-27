@@ -161,7 +161,7 @@ open class QemuService : Service() {
         try {
             val run = java.util.UUID.fromString(org.json.JSONObject(value.configuration).getString("_run"))
             val profile = org.json.JSONObject(value.configuration).optString("_profile","local")
-            val journal = RunFiles(filesDir.resolve("logs/$profile/$run"))
+            val journal = RunFiles(AppPaths.vmRunLogDir(profile, run.toString(), this))
             Log.install(this, journal)
             Log.info("VM", "run=$run backend=${value.backend}")
             VMNative.load(value.backend)

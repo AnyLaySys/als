@@ -44,12 +44,13 @@ fun Splash(onTimeout: () -> Unit) {
     LaunchedEffect(checkCount) {
         checking = true
         failed = false
-        val preferences = context.getSharedPreferences("su", 0)
-        suDir = preferences.getString("su", "su") ?: "su"
+        suDir = sui.k.als.AppSettings.load(context).su
         if (inputPath.isEmpty()) inputPath = suDir
         val worked = withContext(Dispatchers.IO) {
             runCatching {
-                detect(); true
+                detect()
+                sui.k.als.AppPaths.cleanupLegacyWithRoot(suDir, context)
+                true
             }.getOrDefault(false)
         }
         checking = false
@@ -102,8 +103,7 @@ fun Splash(onTimeout: () -> Unit) {
                         Button(
                             onClick = {
                                 suDir = inputPath.trim().ifEmpty { "su" }
-                                context.getSharedPreferences("su", 0)
-                                    .edit { putString("su", suDir) }
+                                sui.k.als.AppSettings.update(context) { it.copy(su = suDir) }
                                 checkCount++
                             }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(27.dp)
                         ) {

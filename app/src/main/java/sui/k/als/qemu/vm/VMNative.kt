@@ -31,4 +31,5 @@ internal object VMNative {
     external fun redirectStdio(consolePid: Int): Int
     external fun rebindOutput(consolePid: Int): Int
     external fun restoreStdio()
+    external fun bindSocketToDevice(fd: Int, iface: String): Int
 }

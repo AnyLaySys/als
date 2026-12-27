@@ -31,7 +31,7 @@ source=unknown
 case "$current" in
     "$stock_id") source=system;;
     "$prev_id") source=builtin_prev;;
-    "$id") source=$(readval origin unknown);;
+    "$id") source=$(readval origin builtin);;
 esac
 status() { echo "policy=$mode source=$source build=$current refs=$(readval "$sys/refcnt" missing) blocked=$(readval blocked no)"; }
 cmd=${1:-status}

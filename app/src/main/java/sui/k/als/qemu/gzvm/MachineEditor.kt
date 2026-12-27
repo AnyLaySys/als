@@ -53,6 +53,7 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
     var height by rememberSaveable {mutableStateOf(base.height.toString())}
     var vram by rememberSaveable {mutableStateOf(if(base.kbaseVramMiB>0) base.kbaseVramMiB.toString() else "")}
     var customVram by rememberSaveable {mutableStateOf(base.kbaseVramMiB !in listOf(0, 2048, 4096, 6144, 8192))}
+    var mtu by rememberSaveable {mutableStateOf(base.networkMtu.toString())}
     val oldPorts=base.tcpForwards.entries.joinToString(","){it.key.toString()+":"+it.value}
     var ports by rememberSaveable {mutableStateOf(oldPorts)}
     val flags=listOf("-usb","-mem-prealloc","-no-reboot","-nodefaults","-no-user-config")
@@ -76,7 +77,7 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
     }
     fun leave(){
         val baseVram=if(base.kbaseVramMiB>0) base.kbaseVramMiB.toString() else ""
-        if(cfg!=base || original!=args || ports!=oldPorts || cpu!=base.cpuCores.toString() || ram!=base.memMiB.toString() ||
+        if(cfg!=base || original!=args || ports!=oldPorts || mtu!=base.networkMtu.toString() || cpu!=base.cpuCores.toString() || ram!=base.memMiB.toString() ||
             width!=base.width.toString() || height!=base.height.toString() || vram!=baseVram) discard=true else back()
     }
     fun up(){if(section.isNotEmpty() && !context.intent.hasExtra("section")) section="" else leave()}
@@ -99,9 +100,12 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
             val vramVal=if(vram.isBlank() || vram.trim()=="0") 0 else positive(vram,"独立显存").also{
                 require(it in 512..16384){"独立显存上限需在 512～16384 MiB 之间（留空为自动）"}
             }
+            val mtuVal=positive(mtu,"MTU").also{
+                require(it in 1280..1500){"MTU 需在 1280～1500 之间"}
+            }
             val extra=if(args==original) base.extraArgs else args.toSortedMap().flatMap { (k,v)-> if(k in flags) listOf(k) else v.lines().filter(String::isNotBlank).flatMap{listOf(k,it)} }
             val c=cfg.copy(cpuCores=positive(cpu,"CPU"),memMiB=positive(ram,"内存"),width=positive(width,"宽度"),
-                height=positive(height,"高度"),kbaseVramMiB=vramVal,extraArgs=extra,tcpForwards=routes,name=cfg.name.trim())
+                height=positive(height,"高度"),networkMtu=mtuVal,kbaseVramMiB=vramVal,extraArgs=extra,tcpForwards=routes,name=cfg.name.trim())
             require(c.media().distinct().size==c.media().size){"同一文件已挂载，请删除重复设备"}
             require(c.name.isNotEmpty()){"请填写名称"}
             require(c.validPaths()){"请使用绝对文件路径"}
@@ -240,13 +244,13 @@ internal fun MachineEditor(profile:GzvmProfile,start:(QemuGzvmConfig)->Unit,back
                 }
                 val fwdCount = if (ports.isBlank()) 0 else ports.split(",").count { it.isNotBlank() }
                 val netSub = if(!cfg.network) "未连接" else buildString {
-                    append(cfg.networks.joinToString("  /  "){cfg.resolvedNetworks().links[it]?.name ?: networkName(it)})
+                    append(cfg.networks.joinToString("  /  "){networkName(it)})
                     if (fwdCount > 0) append("  ·  $fwdCount 条转发")
                 }
                 group("网络", netSub){
                     ALSSwitchRow("启用网络",checked=cfg.network){cfg=cfg.copy(network=it)}
                     if(cfg.network){
-                        NetworkFields(cfg,{cfg=it},ports){ports=it}
+                        NetworkFields(cfg,{cfg=it},mtu,{mtu=it},ports){ports=it}
                     }
                 }
                 val vramInt=vram.toIntOrNull() ?: 0
