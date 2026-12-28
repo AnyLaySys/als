@@ -2,10 +2,11 @@ package sui.k.als
 
 import android.app.*
 import android.content.Intent
-import android.net.LocalServerSocket
-import android.net.LocalSocket
-import android.os.Process
+import sui.k.als.qemu.gzvm.prefix
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.*
 import sui.k.als.qemu.gzvm.*
 import sui.k.als.qemu.vm.*
@@ -15,83 +16,163 @@ import java.util.UUID
 internal const val managementSocket = "sui.k.als.manager.v1"
 
 class ManagerService : Service() {
+    internal enum class Status { Stopped, Starting, Ready, Disconnected }
     companion object {
-        @Volatile var running = false
-            private set
+        private val serviceStatus = MutableStateFlow(Status.Stopped)
+        internal val status = serviceStatus.asStateFlow()
+        private val managerPid = MutableStateFlow(0)
+        internal val pid = managerPid.asStateFlow()
+        private val host = MutableStateFlow<RootSession?>(null)
+
+        internal suspend fun connectWorker(slot: Int, ticket: String, vm: VMLaunch, reconnect: Boolean) {
+            status.first { it != Status.Starting && it != Status.Stopped }
+            check(status.value == Status.Ready) { "Root manager unavailable" }
+            val endpoint = checkNotNull(host.value)
+            if (reconnect) endpoint.reconnect(slot, ticket, vm.runId)
+            else endpoint.launch(slot, ticket, vm.encode().toString())
+        }
+
+        internal fun switchStats(slot: Int) = runCatching {
+            host.value?.switchStats(slot)?.takeIf(String::isNotBlank)?.let(::JSONObject)
+        }.getOrNull()
+
+        internal fun stopWorker(slot: Int, run: String) {
+            val endpoint = host.value ?: return
+            kotlin.concurrent.thread {
+                runCatching { endpoint.stopWorker(slot, run) }
+                    .onFailure { Log.error("Manager", "Stop failed", it) }
+            }
+        }
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private lateinit var server: LocalServerSocket
+    private var connection: RootConnection? = null
 
     override fun onCreate() {
         super.onCreate()
-        running = true
+        serviceStatus.value = Status.Starting
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel("manager", "ALS", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         startForeground(1, Notification.Builder(this, "manager").setSmallIcon(R.drawable.preview)
             .setContentTitle("ALS").setContentText("VM manager").setContentIntent(open).setOngoing(true).build())
-        server = LocalServerSocket(managementSocket)
-        scope.launch {
-            while (isActive) {
-                val peer = try { server.accept() } catch (_: java.io.IOException) { break }
-                launch {
-                    runCatching { peer.use { serve(it) } }
-                        .onFailure { Log.error("Manager", "Client disconnected", it) }
-                }
-            }
-        }
+        scope.launch(Dispatchers.Main.immediate) { VmStatusWindow(applicationContext).monitor() }
     }
 
     override fun onBind(intent: Intent) = null
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
 
-    override fun onDestroy() {
-        running = false
-        scope.cancel()
-        server.close()
-        super.onDestroy()
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (connection == null) {
+            serviceStatus.value = Status.Starting
+            val link = RootConnection(RootHost.MANAGER, ready = { endpoint, process ->
+                val manager = RootSession.Stub.asInterface(endpoint)
+                host.value = manager
+                scope.launch {
+                    val inventory = runCatching { JSONArray(manager.inventory()) }
+                    withContext(Dispatchers.Main) {
+                        if (host.value !== manager) return@withContext
+                        runCatching { VMRuntime.restore(inventory.getOrThrow()) }.fold({
+                            managerPid.value = process
+                            serviceStatus.value = Status.Ready
+                        }, {
+                            Log.error("Manager", "Cannot recover root sessions", it)
+                            clearManager(Status.Disconnected)
+                        })
+                    }
+                }
+            }, lost = { reason ->
+                clearManager(Status.Disconnected)
+                Log.error("Manager", reason)
+            }, dispatch = { request ->
+                runCatching {
+                    val result = runBlocking(Dispatchers.IO) { execute(JSONObject(request)) }
+                    JSONObject().put("result", result)
+                }.getOrElse { JSONObject().put("error", it.message ?: it.javaClass.simpleName) }.toString()
+            })
+            connection = link
+            link.start()
+        }
+        return START_STICKY
     }
 
-    private suspend fun serve(peer: LocalSocket) {
-        if (peer.peerCredentials.uid !in listOf(0, Process.myUid())) return
-        peer.soTimeout = 5000
-        val result = runCatching {
-            val request = JSONObject(peer.inputStream.bufferedReader().readLine())
-            JSONObject().put("result", execute(request))
-        }.getOrElse { JSONObject().put("error", it.message ?: it.javaClass.simpleName) }
-        peer.outputStream.write((result.toString() + "\n").toByteArray())
+    private fun clearManager(state: Status) {
+        serviceStatus.value = state
+        managerPid.value = 0
+        host.value = null
+        connection?.close()
+        connection = null
+    }
+
+    override fun onDestroy() {
+        clearManager(Status.Stopped)
+        scope.cancel()
+        super.onDestroy()
     }
 
     private suspend fun execute(request: JSONObject): Any {
         val op = request.getString("op")
         val id = request.optString("id")
         val context = applicationContext
-        if(op=="media")return withContext(Dispatchers.Main){
-            val kind=request.getString("kind")
-            require(kind=="disk" || kind=="iso")
-            val current=AppSettings.load(context)
-            val paths=(if(kind=="disk") current.mediaDisk else current.mediaIso).toMutableSet()
-            if(id=="list")return@withContext JSONArray(paths.sorted())
-            val path=request.getString("path")
+        if (op == "media-guards") return withContext(Dispatchers.Main) {
+            check(!VMRuntime.busy) { "VM active" }
+            val settings = AppSettings.load(context)
+            val paths = linkedSetOf<String>()
+            val disks = linkedSetOf<String>()
+            fun collect(c: QemuEditorState) {
+                paths += c.diskPaths + c.isoPaths + c.uefiPath + c.efiVirtioRomPath
+                disks += c.diskPaths
+            }
+            synchronized(profileRevision) {
+                profileFiles(context).forEach { p ->
+                    val c = p.raw(context)
+                    collect(c)
+                    paths += c.extraArgs.filter { it.startsWith("/") }
+                }
+            }
+            val gunyah = AppPaths.gunyahConfigFile(context)
+            if (gunyah.exists()) collect(sui.k.als.qemu.gunyah.parseQemuGunyahConfigJson(gunyah.readText()))
+            paths += settings.mediaDisk + settings.mediaIso
+            disks += settings.mediaDisk
+            JSONObject().put("paths", JSONArray(paths.filter(String::isNotBlank)))
+                .put("disks", JSONArray(disks.filter(String::isNotBlank)))
+        }
+        if (op == "media") {
+            val kind = request.getString("kind")
+            require(kind == "disk" || kind == "iso")
+            if (id == "list") {
+                val current = AppSettings.load(context)
+                return JSONArray((if (kind == "disk") current.mediaDisk else current.mediaIso).sorted())
+            }
+            val path = request.getString("path")
             require(path.startsWith("/") && '\n' !in path)
-            when(id){
-                "add"->paths.add(path)
-                "remove"->paths.remove(path)
-                else->error("Unknown media operation")
+            // execute() already runs on IO. Keep read-modify-write inside the settings lock.
+            AppSettings.update(context) { current ->
+                val paths = if (kind == "disk") current.mediaDisk else current.mediaIso
+                val next = when (id) {
+                    "add" -> paths + path
+                    "remove" -> paths - path
+                    else -> error("Unknown media operation")
+                }
+                if (kind == "disk") current.copy(mediaDisk = next) else current.copy(mediaIso = next)
             }
-            AppSettings.update(context){
-                if(kind=="disk") it.copy(mediaDisk=paths) else it.copy(mediaIso=paths)
-            }
-            path
+            return path
         }
         if (op == "networks") return withContext(Dispatchers.Main) {
+            val configs = VMRuntime.workers.associateWith { worker ->
+                worker.currentLaunch?.takeIf { worker.busy && it.backend == VMBackend.Gzvm }?.let { parseQemuGzvmConfigJson(it.configuration) }
+            }
             JSONArray(listOf("nat", "host", "isolated").map { mode ->
                 JSONObject().put("mode", mode).put("ports", JSONArray(VMRuntime.workers.map { worker ->
                     val index = VMNetwork.index(worker.slot, mode)
-                    val cfg = worker.currentLaunch?.takeIf { worker.busy && it.backend == VMBackend.Gzvm }?.let { parseQemuGzvmConfigJson(it.configuration) }
-                    JSONObject().put("device", "tap$index").put("subnet", if (mode == "isolated") JSONObject.NULL else "${VMNetwork.prefixFor(index)}.0/24")
+                    val cfg = configs[worker]
+                    val switched = mode == "nat" && cfg?.usesSwitch == true
+                    JSONObject().put("device", if (switched) "vm$index" else "tap$index")
+                        .put("subnet", if (mode == "isolated" || cfg?.network != true || mode !in cfg.networks) JSONObject.NULL else "${cfg.prefix(mode, index)}.0/24")
                         .put("profile", if (cfg?.network == true && mode in cfg.networks) worker.currentLaunch?.profileId else JSONObject.NULL)
+                        .apply {
+                            if (switched && request.optBoolean("stats") && worker.state == VMRunState.Running)
+                                put("counters", UserSwitch.counters(worker.slot))
+                        }
                 }))
             })
         }
@@ -150,7 +231,7 @@ class ManagerService : Service() {
                     config.cdrom && config.isoPaths.any(String::isNotBlank))) { "No boot media" }
                 val launch = config.toVMLaunch().copy(profileId = id)
                 val worker = VMRuntime.reserve(launch)
-                val console = createQemuTTYInstance(context, TTYSessionStub(), object : TTYViewStub() {})
+                val console = createQemuTTYInstance(context, TTYSessionStub(), TTYViewStub())
                 worker.prepare(launch, console, !VMRuntime.selected.busy)
                 status(worker)
             }
@@ -169,6 +250,7 @@ class ManagerService : Service() {
     }
 
     private fun status(worker: VMInstance) = JSONObject().put("pid", if (worker.busy) worker.pid else 0).put("slot", worker.slot).put("state", worker.state.name)
+        .put("uid", if (worker.busy && worker.pid > 0) worker.verifiedUid else JSONObject.NULL)
         .put("id", worker.currentLaunch?.profileId).put("run", worker.currentLaunch?.runId)
         .put("network", worker.currentLaunch?.let { JSONObject(it.configuration).optBoolean("network") })
         .put("failure", worker.failureMessage)

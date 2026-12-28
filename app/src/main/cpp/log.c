@@ -35,29 +35,7 @@ static int duplicate_fd(int fd) {
     return result;
 }
 
-static int open_terminal(jint pid) {
-    char path[64];
-    int terminal_fd;
-
-    snprintf(path, sizeof(path), "/proc/%d/fd/0", pid);
-    do {
-        terminal_fd = open(path, O_RDWR | O_NOCTTY | O_CLOEXEC);
-    } while (terminal_fd < 0 && errno == EINTR);
-    if (terminal_fd < 0) {
-        return -1;
-    }
-    if (terminal_fd < 3) {
-        int duplicate = fcntl(terminal_fd, F_DUPFD_CLOEXEC, 3);
-
-        if (duplicate < 0) {
-            close(terminal_fd);
-            return -1;
-        }
-        close(terminal_fd);
-        terminal_fd = duplicate;
-    }
-    return terminal_fd;
-}
+int als_console_slave(void);
 
 static void restore_stdio_locked(void) {
     int index;
@@ -165,6 +143,10 @@ static char log_priority(int priority) {
 
 static void log_file_logger(const struct __android_log_message *log_message) {
     const char *tag = log_message->tag ? log_message->tag : "ALS";
+    if (log_message->priority == ANDROID_LOG_VERBOSE && !strcmp(tag, "AudioTrack")) {
+        __android_log_logd_logger(log_message);
+        return;
+    }
     const char *message = log_message->message ? log_message->message : "";
     struct timespec now;
     struct iovec buffers[3];
@@ -199,11 +181,11 @@ Java_sui_k_als_qemu_vm_VMNative_redirectStdio(JNIEnv *env, jobject object, jint 
         error = EBUSY;
         goto done;
     }
-    if (pid <= 0) {
+    if (pid != 0) {
         error = EINVAL;
         goto done;
     }
-    terminal_fd = open_terminal(pid);
+    terminal_fd = als_console_slave();
     if (terminal_fd < 0) {
         error = errno;
         goto done;
@@ -252,7 +234,7 @@ Java_sui_k_als_qemu_vm_VMNative_rebindOutput(JNIEnv *env, jobject object, jint p
         error = EINVAL;
         goto done;
     }
-    terminal_fd = open_terminal(pid);
+    terminal_fd = als_console_slave();
     if (terminal_fd < 0) {
         error = errno;
         goto done;

@@ -2,17 +2,29 @@ package sui.k.als
 
 import android.content.*
 import android.os.*
+import android.content.res.Configuration
+import android.view.Display
 import androidx.activity.*
 import androidx.activity.compose.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.*
 import androidx.compose.ui.text.font.*
 import sui.k.als.ui.*
+import sui.k.als.qemu.vm.visibleActivities
 
 const val UI_FONT_ASSET = "GoogleSansFlex.ttf"
 const val CODE_FONT_ASSET = "GoogleSansCode.ttf"
 
 val localFont = staticCompositionLocalOf<FontFamily> { FontFamily.Default }
+
+// Keep the current resolution, including on external displays. The instantaneous
+// render rate can be halved while idle and is not the panel's upper limit.
+internal fun Display.peakRefreshRate(): Float {
+    val current = mode
+    return supportedModes.filter {
+        it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight
+    }.maxOfOrNull { it.refreshRate } ?: current.refreshRate
+}
 
 class MainActivity : ComponentActivity() {
     private val destination
@@ -34,8 +46,11 @@ class MainActivity : ComponentActivity() {
             var showSplash by rememberSaveable { mutableStateOf(destination == Destination.Backends) }
             CompositionLocalProvider(localFont provides font) {
                 ALSTheme {
+                    val manager by ManagerService.status.collectAsState()
                     if (showSplash) {
                         Splash { showSplash = false }
+                    } else if (manager == ManagerService.Status.Starting || manager == ManagerService.Status.Stopped) {
+                        androidx.compose.material3.LinearProgressIndicator()
                     } else {
                         Hub(destination) {
                             startActivity(Intent(this, MainActivity::class.java).putExtra("destination", it.name))
@@ -46,8 +61,33 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun requestPeakRefreshRate() {
+        val rate = display?.peakRefreshRate() ?: return
+        val params = window.attributes
+        if (rate > 0f && rate.isFinite() && params.preferredRefreshRate != rate) {
+            params.preferredRefreshRate = rate
+            window.attributes = params
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        requestPeakRefreshRate()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        visibleActivities++
+    }
+
+    override fun onStop() {
+        visibleActivities--
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
+        requestPeakRefreshRate()
         if (destination == Destination.Display) sui.k.als.qemu.vm.VMRuntime.displayResumed = true
     }
 

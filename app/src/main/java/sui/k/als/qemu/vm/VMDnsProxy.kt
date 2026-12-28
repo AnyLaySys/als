@@ -41,9 +41,10 @@ internal class VMDnsProxy(private val bindAddress: String) {
     private var tcpServer: ServerSocket? = null
 
     fun setUpstream(network: Network?, servers: List<InetAddress>, customServers: List<InetAddress> = emptyList()) {
-        // Prefer user-configured DNS servers (if set), then upstream network DNS (IPv4 first, then IPv6), then public fallbacks.
+        // An explicit DNS list must not leak queries to unrelated resolvers.
         val ordered = buildList {
             customServers.filterNot { it.isLoopbackAddress }.forEach { if (it !in this) add(it) }
+            if (isNotEmpty()) return@buildList
             servers.filterIsInstance<Inet4Address>().filterNot { it.isLoopbackAddress }.forEach { if (it !in this) add(it) }
             servers.filterNot { it is Inet4Address || it.isLoopbackAddress }.forEach { if (it !in this) add(it) }
             fallbackServers.forEach { if (it !in this) add(it) }
@@ -133,32 +134,32 @@ internal class VMDnsProxy(private val bindAddress: String) {
     private fun forwardUdp(query: ByteArray): ByteArray? {
         val target = upstream.get()
         val replyBuf = ByteArray(4096)
-        // Try bound to Android's active Network first, then unbound fallback for root sockets.
-        for (bindNet in listOf(true, false)) {
-            if (bindNet && target.network == null) continue
-            for (server in target.servers.take(3)) {
-                val result = runCatching {
-                    DatagramSocket().use { sock ->
-                        sock.soTimeout = 1500
-                        if (bindNet) target.network?.let { net -> runCatching { net.bindSocket(sock) } }
-                        sock.send(DatagramPacket(query, query.size, server, 53))
-                        val reply = DatagramPacket(replyBuf, replyBuf.size)
-                        sock.receive(reply)
-                        reply.data.copyOf(reply.length)
-                    }
-                }.getOrNull()
-                if (result != null && result.size >= 12) return result
-            }
+        val network = target.network ?: return null
+        for (server in target.servers.take(3)) {
+            val result = runCatching {
+                DatagramSocket().use { sock ->
+                    sock.soTimeout = 1500
+                    network.bindSocket(sock)
+                    sock.connect(server, 53)
+                    sock.send(DatagramPacket(query, query.size))
+                    val reply = DatagramPacket(replyBuf, replyBuf.size)
+                    sock.receive(reply)
+                    reply.data.copyOf(reply.length)
+                }
+            }.getOrNull()
+            if (result != null && result.size >= 12 && query.size >= 12 &&
+                result[0] == query[0] && result[1] == query[1]) return result
         }
         return null
     }
 
     private fun forwardTcp(query: ByteArray): ByteArray? {
         val target = upstream.get()
+        val network = target.network ?: return null
         for (server in target.servers.take(3)) {
             val result = runCatching {
                 Socket().use { sock ->
-                    target.network?.let { net -> runCatching { net.bindSocket(sock) } }
+                    network.bindSocket(sock)
                     sock.connect(InetSocketAddress(server, 53), 2000)
                     sock.soTimeout = 2500
                     val out = DataOutputStream(sock.getOutputStream())

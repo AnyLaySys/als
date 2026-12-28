@@ -50,6 +50,11 @@ internal class RunFiles(val base: File) {
         base.mkdirs()
         val tmp = File.createTempFile("run", ".tmp", base)
         tmp.writeText(data.toString(2))
+        // A root worker updates args before handing the journal back to the application.
+        if (android.system.Os.geteuid() == 0) {
+            val uid = ALSApplication.instance.applicationInfo.uid
+            android.system.Os.chown(tmp.path, uid, uid)
+        }
         android.system.Os.rename(tmp.path, meta.path)
     }
 

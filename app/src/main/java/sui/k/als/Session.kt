@@ -77,7 +77,8 @@ internal fun BoxScope.Session(
     mode: DisplayControls,
     view: VMDisplay,
     displayWidth: Int,
-    displayHeight: Int
+    displayHeight: Int,
+    pip: Boolean
 ) {
     val profile = launch.profileId
     val name = remember(launch) { JSONObject(launch.configuration).optString("name") }
@@ -98,6 +99,8 @@ internal fun BoxScope.Session(
     var tucked by rememberSaveable { mutableStateOf(false) }
     BackHandler(expanded) { expanded = false; request = "" }
     var paste by remember { mutableStateOf<String?>(null) }
+    VmWindowPolicy(activity, launch, displayWidth, displayHeight, expanded || log || paste != null)
+    if (pip) return
     val channel = VMRuntime.selected.clipboard
     val serial = JSONObject(launch.configuration).optBoolean("serial", true)
     val terminal = VMRuntime.selected.console?.session?.emulator

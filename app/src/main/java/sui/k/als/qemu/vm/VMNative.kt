@@ -16,11 +16,13 @@ internal object VMNative {
             "VM backend is already loaded: $loadedLibrary"
         }
         if (loadedLibrary == null) {
-            System.loadLibrary(library)
+            val directory = sui.k.als.ALSApplication.instance.applicationInfo.nativeLibraryDir
+            System.load(java.io.File(directory, System.mapLibraryName(library)).path)
             loadedLibrary = library
         }
     }
 
+    // Required by the packaged JNI RegisterNatives table. Launch never calls this legacy entry.
     external fun grantRoot(): Int
     external fun run(workDir: String, args: Array<String>, audioInputFd: Int): Int
     external fun pointer(x: Float, y: Float, buttons: Int)
@@ -28,6 +30,7 @@ internal object VMNative {
     external fun key(scanCode: Int, down: Boolean)
     external fun stop()
     external fun setNetworkHandle(handle: Long)
+    external fun attachConsole(consolePid: Int, ownerUid: Int): Int
     external fun redirectStdio(consolePid: Int): Int
     external fun rebindOutput(consolePid: Int): Int
     external fun restoreStdio()

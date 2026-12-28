@@ -1,12 +1,13 @@
 import java.util.*;
 import sui.k.als.qemu.gzvm.CmdKt;
+import sui.k.als.qemu.gzvm.NetworkUplink;
 import sui.k.als.qemu.gzvm.DiskOptions;
 import sui.k.als.qemu.gzvm.QemuGzvmConfig;
 
 public class QueueMatrix {
     static List<String> config(int cpu, boolean io, boolean cd, List<String> paths, List<DiskOptions> disks) {
         var cfg = new QemuGzvmConfig("test", "", "", List.of("test.iso"), paths,
-            cpu, 1536, 1360, 768, cd, true, io, false, List.of(), List.of(), Map.of(), Map.of(),
+            cpu, 1536, 1360, 768, cd, true, io, false, List.of(), "", 10, 200, "", false, "", NetworkUplink.AUTO, List.of(), 1500, Map.of(),
             false, false, true, false, "none", 256, 0, false, false, disks, null, false, false);
         return Arrays.asList(CmdKt.toQemuGzvmArgs(cfg, 0, "test"));
     }

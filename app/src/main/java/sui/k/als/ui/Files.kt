@@ -32,8 +32,8 @@ internal var backends by mutableStateOf(emptySet<String>())
 internal suspend fun detect() {
     backends = withContext(Dispatchers.IO) {
         sui.k.als.qemu.gzvm.GzvmModule.stage()
-        rootRead("mkdir -p $alsDir/{images,iso,shared,backups,tmp}")
-        rootRead("id -u | grep -qx 0 || exit 1; for b in gzvm gunyah; do if [ -c /dev/\$b ]; then echo \$b; fi; done")
+        rootRead("id -u | grep -qx 0 || exit 1; mkdir -p $alsDir/{images,iso,shared,backups,tmp} || exit 1; " +
+            "for b in gzvm gunyah; do if [ -c /dev/\$b ]; then echo \$b; fi; done")
             .lines().filter(String::isNotBlank).toSet()
     }
 }
@@ -117,7 +117,6 @@ internal fun ImagePicker(iso: Boolean? = null, path: String = "", json: Boolean 
                 when (tab) {
                     0 -> {
                         val files = catalog(iso == true).filter(::allowed)
-                        Caption(stringResource(R.string.picker_in_place_hint))
                         if (files.isEmpty()) Text(stringResource(R.string.picker_no_matching))
                         LazyColumn {
                             items(files) { file ->
@@ -171,7 +170,6 @@ internal fun ImagePicker(iso: Boolean? = null, path: String = "", json: Boolean 
                     }
                     else -> Column(Modifier.verticalScroll(rememberScrollState())) {
                         ALSTextField(stringResource(R.string.picker_abs_path), input, path = true, singleLine = false) { input = it; error = "" }
-                        Caption(stringResource(R.string.picker_root_hint))
                         Action(stringResource(R.string.picker_use_file)) { choose(input) }
                     }
                 }

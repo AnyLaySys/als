@@ -46,9 +46,8 @@ fun Hub(destination: Destination, onNavigate: (Destination) -> Unit) {
     val vmState = VMRuntime.state
     val anyActive = VMRuntime.busy
     val activity = context as? Activity
-    val defaultLaunch = remember {
+    fun defaultLaunch() =
         VMRuntime.currentLaunch ?: QemuGunyahConfigStore.load(context).toGunyahVMLaunch()
-    }
     val create: () -> Unit = {
         val instance = createTTYInstance(context, object : TTYSessionStub() {
             override fun onSessionFinished(session: TerminalSession) {
@@ -56,14 +55,7 @@ fun Hub(destination: Destination, onNavigate: (Destination) -> Unit) {
                 HubState.sessions = HubState.sessions.filter { it.session != session }
                 if (HubState.active?.session == session) HubState.active = HubState.sessions.lastOrNull()
             }
-        }, object : TTYViewStub() {
-            override fun onSingleTapUp(event: MotionEvent) {
-                HubState.active?.view?.run {
-                    requestFocus()
-                    context.getSystemService(InputMethodManager::class.java)?.showSoftInput(this, 0)
-                }
-            }
-        })
+        }, TTYViewStub())
         scope.launch {
             delay(90)
             cmd(instance.session, su)
@@ -75,15 +67,7 @@ fun Hub(destination: Destination, onNavigate: (Destination) -> Unit) {
         onNavigate(Destination.Terminal)
     }
     val createQemuConsole: () -> TTYInstance = {
-        val instance = createQemuTTYInstance(context, TTYSessionStub(), object : TTYViewStub() {
-            override fun onSingleTapUp(event: MotionEvent) {
-                HubState.qemuConsole?.view?.run {
-                    requestFocus()
-                    context.getSystemService(InputMethodManager::class.java)?.showSoftInput(this, 0)
-                }
-            }
-        })
-        instance
+        createQemuTTYInstance(context, TTYSessionStub(), TTYViewStub())
     }
 
     val startGzvm: (sui.k.als.qemu.gzvm.QemuGzvmConfig, String) -> Unit = { config, id ->
@@ -128,7 +112,7 @@ fun Hub(destination: Destination, onNavigate: (Destination) -> Unit) {
             },
             onBack = { activity?.finish() },
             onKeyboardSettingsChange = { hide, soft ->
-                HubState.vmLaunch = (HubState.vmLaunch ?: defaultLaunch).copy(
+                HubState.vmLaunch = (HubState.vmLaunch ?: defaultLaunch()).copy(
                     hideKeyboard = hide, softKeyboard = soft
                 )
             })
@@ -148,7 +132,7 @@ fun Hub(destination: Destination, onNavigate: (Destination) -> Unit) {
             },
             onBack = { activity?.finish() },
             onKeyboardSettingsChange = { hide, soft ->
-                HubState.vmLaunch = (HubState.vmLaunch ?: defaultLaunch).copy(
+                HubState.vmLaunch = (HubState.vmLaunch ?: defaultLaunch()).copy(
                     hideKeyboard = hide, softKeyboard = soft
                 )
             })

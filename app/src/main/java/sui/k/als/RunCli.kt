@@ -23,16 +23,17 @@ internal class RunCli(private val rpc: (JSONObject) -> Any) {
             .put("pageBytes", android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE))
         if (s.optBoolean("network")) {
             val ports = JSONArray()
-            val modes = rpc(JSONObject().put("op", "networks")) as JSONArray
+            val modes = rpc(JSONObject().put("op", "networks").put("stats", true)) as JSONArray
             for (i in 0 until modes.length()) {
                 val mode = modes.getJSONObject(i)
                 val port = mode.getJSONArray("ports").getJSONObject(s.getInt("slot"))
                 if (port.optString("profile") != id) continue
                 val tap = port.getString("device")
-                val counters = File("/sys/class/net/$tap/statistics")
+                val counters = port.optJSONObject("counters")
                 val data = JSONObject().put("tap", tap).put("mode", mode.getString("mode"))
                 for (field in listOf("rx_bytes", "tx_bytes", "rx_packets", "tx_packets")) {
-                    val value = counters.resolve(field).readText().trim().toLong()
+                    val value = counters?.getLong(field)
+                        ?: File("/sys/class/net/$tap/statistics/$field").readText().trim().toLong()
                     data.put(field, value)
                     if (ports.length() == 0) s.put("tap", tap).put(field, value)
                 }

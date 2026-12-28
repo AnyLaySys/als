@@ -137,7 +137,9 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
                 "isolated" -> "0a"
                 else -> if (profile == "config") "52" else "02"
             } + ":" + suffix
-            args += listOf("-netdev", "tap,id=net$index,ifname=tap$index,script=no,downscript=no")
+            args += listOf("-netdev", if (usesSwitch)
+                "stream,id=net$index,server=off,addr.type=unix,addr.path=${sui.k.als.qemu.vm.UserSwitch.socket(netPrefix, slot).path}"
+            else "tap,id=net$index,ifname=tap$index,script=no,downscript=no")
             val mtu = if (networkMtu != 1500) ",host_mtu=$networkMtu" else ""
             args += listOf("-device", "virtio-net-pci,netdev=net$index,mac=$mac$mtu,disable-legacy=on,disable-modern=off,romfile=")
         }

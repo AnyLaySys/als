@@ -1,10 +1,11 @@
 package sui.k.als.qemu.vm
 
-import android.content.*
 import android.os.*
 import android.view.*
 import androidx.compose.runtime.*
 import sui.k.als.*
+import sui.k.als.tty.*
+import org.json.JSONArray
 
 enum class VMRunState {
     Idle, Starting, Running, Stopping, Stopped, Failed
@@ -21,7 +22,20 @@ internal object VMRuntime {
     fun stop() = selected.stop()
     fun find(id: String) = workers.firstOrNull { it.currentLaunch?.profileId == id }
 
+    fun restore(inventory: JSONArray) {
+        val app = ALSApplication.instance
+        val preferred = app.getSharedPreferences("view", 0).getString("run", null)
+        for (i in 0 until inventory.length()) {
+            val row = inventory.getJSONObject(i)
+            val worker = workers[row.getInt("slot")]
+            if (!worker.busy) worker.adopt(decodeLaunch(row))
+        }
+        workers.firstOrNull { it.busy && it.currentLaunch?.runId == preferred }
+            ?.let(::select) ?: workers.firstOrNull { it.busy }?.let(::select)
+    }
+
     fun reserve(value: VMLaunch): VMInstance {
+        check(ManagerService.status.value == ManagerService.Status.Ready) { "Root manager unavailable" }
         check(workers.none { it.busy && (it.currentLaunch?.profileId == value.profileId ||
             it.currentLaunch?.backend != value.backend || value.backend != VMBackend.Gzvm) }) { "VM active" }
         return workers.firstOrNull { !it.busy && it.currentLaunch?.profileId == value.profileId } ?: workers.firstOrNull { !it.busy } ?: error("Both VM workers in use")
@@ -30,6 +44,8 @@ internal object VMRuntime {
     fun select(worker: VMInstance) {
         if (worker !== selected) selected.detach()
         selected = worker
+        ALSApplication.instance.getSharedPreferences("view", 0).edit()
+            .putString("run", worker.currentLaunch?.runId).apply()
         sui.k.als.ui.HubState.vmLaunch = worker.currentLaunch
         sui.k.als.ui.HubState.qemuConsole = worker.console
     }
@@ -44,9 +60,10 @@ internal class VMInstance(val slot: Int) {
     private var launch: VMLaunch? = null
     private var surface: Surface? = null
     private var refreshRate = 0f
-    private var connection: ServiceConnection? = null
+    private var connection: RootConnection? = null
     private var qemu: Qemu? = null
-    private var bound = false
+    var verifiedUid: Int? = null
+        private set
     private var restarting = false
     private var cleanExit = false
     private var token = 0L
@@ -73,12 +90,20 @@ internal class VMInstance(val slot: Int) {
         if (foreground) VMRuntime.select(this)
     }
 
-    private fun begin(value: VMLaunch, preserveSurface: Boolean) {
+    fun adopt(vm: VMLaunch) {
+        check(!busy)
+        val tty = createQemuTTYInstance(ALSApplication.instance, TTYSessionStub(), TTYViewStub())
+        console = tty
+        begin(vm.copy(consolePid = tty.session.pid), false, reconnect = true)
+    }
+
+    private fun begin(value: VMLaunch, preserveSurface: Boolean, reconnect: Boolean = false) {
         keysHidden.value = value.hideKeyboard
         pid = 0
+        verifiedUid = null
         cleanExit = false
         token++
-        RunFiles.forVM(value).start(value)
+        if (!reconnect) RunFiles.forVM(value).start(value)
         reachedRunning = false
         launch = value
         if (!preserveSurface) {
@@ -88,33 +113,23 @@ internal class VMInstance(val slot: Int) {
         failureMessage = null
         restarting = false
         state = VMRunState.Starting
-        val current = object : ServiceConnection {
-            override fun onServiceConnected(name: ComponentName, binder: IBinder) {
-                if (connection !== this) {
-                    return
-                }
+        val generation = token
+        val current = RootConnection(slot, vm = value, reconnect = reconnect, ready = { binder, _ ->
+            val link = connection
+            if (generation == token && link != null) {
                 qemu = Qemu.Stub.asInterface(binder)
-                start(this)
+                call(link) {
+                    it.bindConsole(token, value.runId, value.consolePid, surface, refreshRate, replies)
+                    if (state == VMRunState.Stopping) it.stop(token)
+                }
             }
-
-            override fun onServiceDisconnected(name: ComponentName) = lost(this)
-
-            override fun onBindingDied(name: ComponentName) = lost(this)
-
-            override fun onNullBinding(name: ComponentName) = lost(this)
-        }
+        }, lost = { reason ->
+            if (generation == token) connection?.let { link ->
+                if (qemu == null) receiveFailed(generation, reason) else lost(link)
+            }
+        })
         connection = current
-        bound = ALSApplication.instance.bindService(
-            Intent(ALSApplication.instance, if (slot == 0) QemuService::class.java else SecondQemuService::class.java),
-            current,
-            Context.BIND_AUTO_CREATE,
-        )
-        if (!bound) {
-            connection = null
-            state = VMRunState.Failed
-            failureMessage = "QEMU process could not start"
-            RunFiles.forVM(value).finish(failureMessage!!)
-        }
+        current.start()
     }
 
     fun attach(value: Surface, refreshRate: Float) = onMain {
@@ -139,8 +154,7 @@ internal class VMInstance(val slot: Int) {
         surface = null
         refreshRate = 0f
         if (qemu == null) {
-            release(connection)
-            state = VMRunState.Stopped
+            launch?.let { ManagerService.stopWorker(slot, it.runId) }
         } else {
             call { it.stop(token) }
         }
@@ -164,26 +178,7 @@ internal class VMInstance(val slot: Int) {
         }
     }
 
-    private fun start(current: ServiceConnection) {
-        if (connection !== current) {
-            return
-        }
-        val value = launch ?: return
-        call(current) {
-            it.start(
-                token,
-                value.backend.name,
-                value.workDir,
-                org.json.JSONObject(value.configuration).put("_run", value.runId).put("_profile", value.profileId).toString(),
-                value.consolePid,
-                surface,
-                refreshRate,
-                replies,
-            )
-        }
-    }
-
-    private fun call(current: ServiceConnection? = connection, action: (Qemu) -> Unit) {
+    private fun call(current: RootConnection? = connection, action: (Qemu) -> Unit) {
         val target = qemu ?: return
         runCatching { action(target) }.onFailure {
             current?.let(::lost)
@@ -193,10 +188,14 @@ internal class VMInstance(val slot: Int) {
     private fun acceptsInput(): Boolean =
         state == VMRunState.Starting || state == VMRunState.Running
 
-    private fun receiveRunning(value: Long, process: Int) = onMain {
+    private fun receiveRunning(value: Long, process: Int, uid: Int) = onMain {
         if (value == token && state == VMRunState.Starting) {
+            if (process != connection?.pid) {
+                receiveFailed(value, "Unexpected QEMU process")
+                return@onMain
+            }
+            verifiedUid = uid
             pid = process
-            launch?.let { vm -> runCatching { RunFiles.forVM(vm).update { put("state","running").put("pid",process) } } }
             launch?.takeIf { it.backend == VMBackend.Gzvm }?.let { clipboard = DesktopClipboard(it.runId) }
             reachedRunning = true
             state = VMRunState.Running
@@ -210,11 +209,9 @@ internal class VMInstance(val slot: Int) {
         if (status == qemuRestartStatus) {
             restarting = state != VMRunState.Stopping
             if (restarting) state = VMRunState.Starting
-            call { it.restart(token) }
             return@onMain
         }
-        // QEMU has returned, but Android can still bind to its dying service.
-        // Publish Stopped only after onServiceDisconnected.
+        // Wait for Binder death so the old worker releases disk locks before reuse.
         cleanExit = true
         failureMessage = if (state == VMRunState.Stopping || status == 0) null else "QEMU exited with status $status"
         state = VMRunState.Stopping
@@ -230,7 +227,7 @@ internal class VMInstance(val slot: Int) {
         state = if (stopped) VMRunState.Stopped else VMRunState.Failed
     }
 
-    private fun lost(current: ServiceConnection) = onMain {
+    private fun lost(current: RootConnection) = onMain {
         if (connection !== current) {
             return@onMain
         }
@@ -243,11 +240,8 @@ internal class VMInstance(val slot: Int) {
             return@onMain
         }
         if (restart && value != null) {
-            begin(value.copy(runId = java.util.UUID.randomUUID().toString()), true)
+            begin(value, true, reconnect = true)
             return@onMain
-        }
-        if (value != null && runCatching { org.json.JSONObject(value.configuration).optBoolean("network") }.getOrDefault(false)) {
-            VMNetwork(slot).recover()
         }
         restarting = false
         state = if (stopped) VMRunState.Stopped else VMRunState.Failed
@@ -257,33 +251,19 @@ internal class VMInstance(val slot: Int) {
         }
     }
 
-    private fun release(current: ServiceConnection?) {
+    private fun release(current: RootConnection?) {
         if (current == null || connection !== current) {
             return
         }
-        launch?.let { vm ->
-            clipboard?.close()
-            clipboard = null
-            AppPaths.qmpSocket(vm.runId).delete()
-            AppPaths.clipSocket(vm.runId).delete()
-            val result = failureMessage ?: when {
-                restarting -> "Restarting"
-                cleanExit || state == VMRunState.Stopping -> "Stopped"
-                else -> "QEMU process exited unexpectedly"
-            }
-            runCatching {
-                RunFiles.forVM(vm).finish(result)
-                if (AppSettings.load().autoPruneLogs)
-                    kotlin.concurrent.thread { runCatching { sui.k.als.tool("logs","prune") }.onFailure { Log.error("Manager","Log cleanup failed",it) } }
-            }.onFailure { Log.error("VM", "Cannot record run result", it) }
-        }
+        clipboard?.close()
+        clipboard = null
+        if (cleanExit && AppSettings.load().autoPruneLogs)
+            kotlin.concurrent.thread { runCatching { sui.k.als.tool("logs","prune") }
+                .onFailure { Log.error("Manager","Log cleanup failed",it) } }
         if (!restarting) console?.session?.finishIfRunning()
         connection = null
         qemu = null
-        if (bound) {
-            bound = false
-            runCatching { ALSApplication.instance.unbindService(current) }
-        }
+        current.close()
     }
 
     private fun onMain(action: () -> Unit) {
@@ -296,14 +276,19 @@ internal class VMInstance(val slot: Int) {
 
     private val replies = object : QemuCallback.Stub() {
         override fun running(token: Long, pid: Int) {
-            receiveRunning(token, pid)
+            // QemuCallback is oneway. Binder supplies the UID, but the PID may be zero.
+            val uid = Binder.getCallingUid()
+            check(uid == 0)
+            receiveRunning(token, pid, uid)
         }
 
         override fun exited(token: Long, status: Int) {
+            check(Binder.getCallingUid() == 0)
             receiveExited(token, status)
         }
 
         override fun failed(token: Long, error: String) {
+            check(Binder.getCallingUid() == 0)
             receiveFailed(token, error)
         }
     }

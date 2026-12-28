@@ -20,7 +20,6 @@ import sui.k.als.R
 @Composable
 fun ALSScaffold(
     title: String,
-    subtitle: String? = null,
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     floatingAction: @Composable () -> Unit = {},
@@ -30,18 +29,7 @@ fun ALSScaffold(
         containerColor = MaterialTheme.colorScheme.background, topBar = {
             TopAppBar(
                 title = {
-                Column {
                     Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    subtitle?.let {
-                        Text(
-                            it,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
             }, navigationIcon = {
                 onBack?.let {
                     IconButton(onClick = it) {
@@ -71,7 +59,7 @@ fun ALSSection(title: String, content: @Composable () -> Unit) {
         )
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(8.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -113,7 +101,7 @@ fun ALSTextField(
             else -> KeyboardOptions.Default
         },
         trailingIcon = trailing,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(8.dp),
         modifier = modifier.fillMaxWidth()
     )
 }
@@ -153,7 +141,7 @@ fun ALSChoiceField(
     OutlinedButton(
         onClick = { open = true },
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(8.dp),
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
     ) {
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
@@ -172,7 +160,7 @@ fun ALSChoiceField(
     }
     if (open) {
         AlertDialog(onDismissRequest = { open = false }, title = { Text(label) }, text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 options.forEachIndexed { index, option ->
                     Text(
                         choiceTitle(option, LocalContext.current),

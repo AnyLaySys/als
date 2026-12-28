@@ -42,6 +42,8 @@ val extractTerminalEmulatorClasses =
     }
 
 android {
+    // Package the signed standalone switch in Android nativeLibraryDir.
+    packaging.jniLibs.useLegacyPackaging = true
     namespace = "sui.k.als"
     compileSdk {
         version = release(37) {
@@ -91,9 +93,6 @@ android {
                 debugSymbolLevel = "SYMBOL_TABLE"
             }
             packaging {
-                jniLibs {
-                    useLegacyPackaging = false
-                }
                 resources {
                     excludes += "/META-INF/{AL2.0,LGPL2.1}"
                     excludes += "/META-INF/*.kotlin_module"
@@ -127,6 +126,11 @@ android {
 }
 dependencies {
     implementation(libs.androidx.compose.foundation)
+    implementation("androidx.compose.animation:animation")
+    implementation("com.composables:composeunstyled-disclosure:2.11.0")
+    implementation("sh.calvin.reorderable:reorderable:3.1.0")
+    // Use the AndroidX Compose BOM already present in ALS.
+    implementation("com.patrykandpatrick.vico:compose-android:3.4.0@aar")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))

@@ -13,6 +13,9 @@ import sui.k.als.ALSApplication
 import sui.k.als.AppConfig
 import sui.k.als.AppPaths
 import sui.k.als.AppSettings
+import sui.k.als.qemu.gzvm.NetworkUplink
+import sui.k.als.qemu.gzvm.QemuGzvmConfig
+import sui.k.als.qemu.gzvm.prefix
 import sui.k.als.Log
 import java.io.File
 import java.net.Inet4Address
@@ -117,7 +120,7 @@ internal object HostNetworkInfo {
         )
     }
 
-    fun resolve(cm: ConnectivityManager, followVpn: Boolean): Pair<ResolvedEgress?, ResolvedEgress?> {
+    fun resolve(cm: ConnectivityManager, uplink: NetworkUplink): Pair<ResolvedEgress?, ResolvedEgress?> {
         val active = cm.activeNetwork
         val candidates = buildList {
             active?.let { add(it) }
@@ -134,7 +137,8 @@ internal object HostNetworkInfo {
             val egress = extractEgress(net, caps, lp) ?: continue
             if (egress.isVpn) {
                 if (vpn == null || net == active) vpn = egress
-            } else if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+            } else if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) {
                 var score = 0
                 if (net == active) score += 100
                 if (caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) score += 50
@@ -145,18 +149,17 @@ internal object HostNetworkInfo {
             }
         }
         val physical = physicals.maxByOrNull { it.first }?.second
-        val chosen = when {
-            followVpn && vpn != null -> vpn
-            physical != null -> physical
-            vpn != null -> vpn
-            else -> null
+        val chosen = when (uplink) {
+            NetworkUplink.AUTO -> vpn ?: physical
+            NetworkUplink.VPN -> vpn
+            NetworkUplink.DIRECT -> physical
         }
         return chosen to vpn
     }
 
     fun probe(context: Context, followVpn: Boolean): HostUplinkSnapshot {
         val cm = context.getSystemService(ConnectivityManager::class.java)
-        val (chosen, vpn) = resolve(cm, followVpn)
+        val (chosen, vpn) = resolve(cm, if (followVpn) NetworkUplink.AUTO else NetworkUplink.DIRECT)
         return if (chosen == null) {
             HostUplinkSnapshot(
                 connected = false,
@@ -188,6 +191,7 @@ internal object HostNetworkInfo {
         runCatching { File(path).readText().trim().toLong() }.getOrDefault(0L)
 
     fun readLiveState(context: Context, slot: Int): LiveVmNetState? {
+        UserSwitch.live(slot)?.let { return it }
         val file = AppPaths.netStateFile(slot, context)
         if (!file.isFile) return null
         return runCatching {
@@ -278,12 +282,15 @@ internal class VMNetwork(
             "${prefixFor(index, settings)}.${settings.netDhcpStart.coerceIn(2, 250)}"
 
         val current by lazy {
-            VMNetwork(if (android.app.Application.getProcessName().endsWith(":qemu2")) 1 else 0)
+            VMNetwork(sui.k.als.RootHost.slot.coerceAtLeast(0))
         }
     }
 
     private val secondary = mutableListOf<VMNetwork>()
     private var mtu = 1500
+    private var fixedPrefix: String? = null
+    private var uplinkOverride: NetworkUplink? = null
+    private var customDnsOverride: String? = null
     private var activeSubnetBase = subnetBase
     private var activeDhcpStart = dhcpStart
     private var activeDhcpEnd = dhcpEnd
@@ -291,6 +298,7 @@ internal class VMNetwork(
     private var lastEgress: Egress? = null
 
     private fun currentPrefix(): String {
+        fixedPrefix?.let { return it }
         val base = AppConfig.normalizeSubnetBase(activeSubnetBase)
         val parts = base.split('.')
         val a = parts[0].toInt()
@@ -303,26 +311,32 @@ internal class VMNetwork(
     private fun currentGatewayCidr() = "${currentGatewayIp()}/24"
     private fun currentSubnetCidr() = "${currentPrefix()}.0/24"
 
-    fun configureNetworks(names: List<String>, forwards: Map<Int, Int>, sizes: Map<String, Int>) {
+    fun configureNetworks(config: QemuGzvmConfig) {
+        val names = config.networks
         val cfg = AppSettings.load()
+        val linked = config.netPrefix.isNotEmpty()
+        fixedPrefix = if (linked) config.prefix("nat", slot) else null
+        uplinkOverride = if (linked) config.uplink else null
+        customDnsOverride = if (linked) config.dnsServers else null
         activeSubnetBase = cfg.netSubnetBase
-        activeDhcpStart = cfg.netDhcpStart
-        activeDhcpEnd = cfg.netDhcpEnd
+        activeDhcpStart = if (linked) config.poolStart else cfg.netDhcpStart
+        activeDhcpEnd = if (linked) config.poolEnd else cfg.netDhcpEnd
         hasPrimaryNat = "nat" in names
         for (name in names) {
             if (name == "nat") {
-                mtu = sizes[name] ?: 1500
-                configure(VMBackend.Gzvm, forwards)
+                mtu = config.networkMtu
+                configure(VMBackend.Gzvm, config.tcpForwards)
             } else {
                 VMNetwork(
                     slot = index(slot, name),
                     subnetBase = cfg.netSubnetBase,
-                    dhcpStart = cfg.netDhcpStart,
-                    dhcpEnd = cfg.netDhcpEnd,
+                    dhcpStart = activeDhcpStart,
+                    dhcpEnd = activeDhcpEnd,
                     modeName = name,
                     onStateChange = { publishLiveState() },
                 ).also {
-                    it.mtu = sizes[name] ?: 1500
+                    if (linked) it.fixedPrefix = config.prefix(name, it.slot)
+                    it.mtu = config.networkMtu
                     secondary.add(it)
                     it.acquire()
                 }
@@ -332,7 +346,8 @@ internal class VMNetwork(
     }
 
     val device = "tap$slot"
-    private val egressTable = 1000 + slot
+    // Keep ALS tables away from Android's per-interface tables. Tag routes we own.
+    private val egressTable = 71000 + slot
     private val interfaceName = Regex("[A-Za-z0-9_.:-]+")
     private val triggers = LinkedBlockingQueue<Boolean>()
     private val listeners = mutableListOf<java.net.ServerSocket>()
@@ -425,7 +440,7 @@ internal class VMNetwork(
                     },
                 ).also { it.start() }
             }.onFailure {
-                Log.error("DHCP", "DHCPv4 server failed on $device", it)
+                throw IllegalStateException("DHCP on $device failed: ${it.message}", it)
             }
         }
     }
@@ -498,18 +513,26 @@ internal class VMNetwork(
     }
 
     fun configure(backend: VMBackend, forwards: Map<Int, Int> = emptyMap()) {
-        val cfg = AppSettings.load()
-        activeSubnetBase = cfg.netSubnetBase
-        activeDhcpStart = cfg.netDhcpStart
-        activeDhcpEnd = cfg.netDhcpEnd
+        if (backend != VMBackend.Gzvm) {
+            fixedPrefix = null
+            uplinkOverride = null
+            customDnsOverride = null
+            val cfg = AppSettings.load()
+            activeSubnetBase = cfg.netSubnetBase
+            activeDhcpStart = cfg.netDhcpStart
+            activeDhcpEnd = cfg.netDhcpEnd
+        }
         hasPrimaryNat = true
         forwards.forEach { (host, guest) -> forward(host, guest) }
         acquire()
         if (slot < 2) {
             runCatching {
-                dnsProxy = VMDnsProxy(currentGatewayIp()).also { it.start() }
+                dnsProxy = VMDnsProxy(currentGatewayIp()).also {
+                    it.setUpstream(null, emptyList(), parseCustomDns(customDnsOverride ?: AppSettings.load().netCustomDns))
+                    it.start()
+                }
             }.onFailure {
-                Log.error("DNS", "Failed to start local DNS proxy on ${currentGatewayIp()}:53", it)
+                throw IllegalStateException("DNS on ${currentGatewayIp()}:53 failed: ${it.message}", it)
             }
         }
         val app = ALSApplication.instance
@@ -557,8 +580,9 @@ internal class VMNetwork(
 
     private fun resolveCurrent(cm: ConnectivityManager): Egress? {
         val settings = AppSettings.load()
-        val (chosen, _) = HostNetworkInfo.resolve(cm, settings.followVpn)
-        val customDns = parseCustomDns(settings.netCustomDns)
+        val uplink = uplinkOverride ?: if (settings.followVpn) NetworkUplink.AUTO else NetworkUplink.DIRECT
+        val (chosen, _) = HostNetworkInfo.resolve(cm, uplink)
+        val customDns = parseCustomDns(customDnsOverride ?: settings.netCustomDns)
         return chosen?.let {
             Egress(
                 network = it.network,
@@ -574,17 +598,19 @@ internal class VMNetwork(
 
     private fun follow(cm: ConnectivityManager, backend: VMBackend, initial: Egress?) {
         var current = initial
+        var retry = false
         var lastSettingsMtime = AppPaths.appSettingsFile().lastModified()
         while (following) {
             val triggered = triggers.poll(1, TimeUnit.SECONDS) != null
             triggers.clear()
             val mtime = AppPaths.appSettingsFile().lastModified()
-            if (!triggered && mtime == lastSettingsMtime) continue
+            if (!triggered && !retry && mtime == lastSettingsMtime) continue
             lastSettingsMtime = mtime
             val next = runCatching { resolveCurrent(cm) }.getOrNull()
-            if (next == current) continue
+            if (!retry && next == current) continue
             runCatching { update(next, backend) }
                 .onSuccess {
+                    retry = false
                     current = next
                     if (next == null) {
                         Log.info("Network", "Egress offline")
@@ -597,7 +623,11 @@ internal class VMNetwork(
                         )
                     }
                 }
-                .onFailure { Log.error("Network", "Egress switch failed", it) }
+                .onFailure {
+                    if (!retry) Log.error("Network", "Egress switch failed, retrying", it)
+                    retry = true
+                    Thread.sleep(3000)
+                }
         }
     }
 
@@ -606,7 +636,7 @@ internal class VMNetwork(
         if (guard == null) return
         lastEgress = value
         if (value == null) {
-            dnsProxy?.setUpstream(null, emptyList(), parseCustomDns(AppSettings.load().netCustomDns))
+            dnsProxy?.setUpstream(null, emptyList(), parseCustomDns(customDnsOverride ?: AppSettings.load().netCustomDns))
             run(clearEgressCommand)
             if (backend == VMBackend.Gunyah) {
                 VMNative.setNetworkHandle(0)
@@ -634,29 +664,31 @@ internal class VMNetwork(
     }
 
     private val clearEgressCommand get() =
-        "while ip rule del pref 100 from ${currentSubnetCidr()} lookup $egressTable 2>/dev/null; do :; done; while ip route del table $egressTable default 2>/dev/null; do :; done"
+        "while ip rule del pref 100 from ${currentSubnetCidr()} iif $device lookup $egressTable 2>/dev/null; do :; done; while ip route del table $egressTable default proto 99 2>/dev/null; do :; done"
 
     private val cleanupFunction get() = """
         mkdir -p /data/local/als/tmp
         exec 9</data/local/als/tmp
         flock 9 9>&9 || exit 1
+        subnet=${currentSubnetCidr()}
         cleanup() {
             flock 9 9>&9 || exit 1
             set +e
             if [ $slot -lt 2 ]; then
-                while ip rule del pref 100 lookup $egressTable 2>/dev/null; do :; done
-                while ip route del table $egressTable default 2>/dev/null; do :; done
+                while ip rule del pref 101 from ${'$'}subnet iif $device unreachable 2>/dev/null; do :; done
+                while ip rule del pref 100 from ${'$'}subnet iif $device lookup $egressTable 2>/dev/null; do :; done
+                while ip route del table $egressTable default proto 99 2>/dev/null; do :; done
             fi
             ip rule del pref 98 oif $device lookup main 2>/dev/null
-            ip rule del pref 99 to ${currentSubnetCidr()} lookup main 2>/dev/null
+            ip rule del pref 99 to ${'$'}subnet lookup main 2>/dev/null
             iptables -w 5 -D INPUT -i $device -j ACCEPT 2>/dev/null
             iptables -w 5 -D INPUT -i $device -j DROP 2>/dev/null
             iptables -w 5 -D FORWARD -i $device -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu 2>/dev/null
-            iptables -w 5 -D FORWARD -i $device ! -s ${currentSubnetCidr()} -j DROP 2>/dev/null
+            iptables -w 5 -D FORWARD -i $device ! -s ${'$'}subnet -j DROP 2>/dev/null
             iptables -w 5 -D FORWARD -i $device -o tap+ -j DROP 2>/dev/null
             iptables -w 5 -D FORWARD -i $device -j ACCEPT 2>/dev/null
             iptables -w 5 -D FORWARD -o $device -m state --state ESTABLISHED,RELATED -j ACCEPT 2>/dev/null
-            iptables -w 5 -t nat -D POSTROUTING -s ${currentSubnetCidr()} ! -o $device -j MASQUERADE 2>/dev/null
+            iptables -w 5 -t nat -D POSTROUTING -s ${'$'}subnet ! -o $device -j MASQUERADE 2>/dev/null
             iptables -w 5 -D FORWARD -i $device -j DROP 2>/dev/null
             iptables -w 5 -D FORWARD -o $device -j DROP 2>/dev/null
             ip tuntap del dev $device mode tap 2>/dev/null
@@ -675,7 +707,17 @@ internal class VMNetwork(
             pid=$(echo "${'$'}alias" | cut -d- -f3)
             if [ ! -d "/proc/${'$'}pid" ]; then
                 forward=$(echo "${'$'}alias" | cut -d- -f4)
+                # A named network may differ from the current global defaults.
+                old=$(ip -4 route show dev $device scope link | awk '/^[0-9.]+[.]0\/24 / { print $1; exit }')
+                if [ -n "${'$'}old" ]; then
+                    subnet=${'$'}old
+                    # Before tagged routes, ALS used tables 1000 and 1001.
+                    if [ $slot -lt 2 ] && ip rule del pref 100 from ${'$'}subnet lookup ${1000 + slot} 2>/dev/null; then
+                        ip route del table ${1000 + slot} default 2>/dev/null || :
+                    fi
+                fi
                 cleanup 2>/dev/null
+                subnet=${currentSubnetCidr()}
             fi
         fi
     """.trimIndent()
@@ -698,6 +740,15 @@ internal class VMNetwork(
     private val setupCommand get() = """
         $recoverCommand
         set -e
+        # Check both supernets and more specific routes under the setup lock.
+        if [ $slot -lt 4 ]; then
+            covering=$(ip -4 route show table main match ${currentSubnetCidr()})
+            inside=$(ip -4 route show table main root ${currentSubnetCidr()})
+            if printf '%s\n' "${'$'}covering" "${'$'}inside" | grep -qE '^[0-9]+[.]'; then
+                echo 'Subnet ${currentSubnetCidr()} overlaps an active host or VM route'
+                exit 1
+            fi
+        fi
         if ip link show $device >/dev/null 2>&1 ||
            ip rule | grep -q "to ${currentSubnetCidr()} lookup main" ||
            ( [ $slot -lt 2 ] && (ip rule | grep -qE "lookup $egressTable *$" || ip route show table $egressTable 2>/dev/null | grep -q .) ) ||
@@ -726,6 +777,8 @@ internal class VMNetwork(
             ip rule add pref 99 to ${currentSubnetCidr()} lookup main
             iptables -w 5 -I INPUT 1 -i $device -j ACCEPT
             if [ $slot -lt 2 ]; then
+                # Guard the gap while the chosen interface is absent or being replaced.
+                ip rule add pref 101 from ${currentSubnetCidr()} iif $device unreachable
                 echo 1 >/proc/sys/net/ipv4/ip_forward
                 iptables -w 5 -I FORWARD 1 -i $device -j ACCEPT
                 iptables -w 5 -I FORWARD 1 -i $device -o tap+ -j DROP
@@ -741,7 +794,7 @@ internal class VMNetwork(
     """.trimIndent()
 
     private fun egressCommand(value: String, gateway: String?): String =
-        "$clearEgressCommand; ip route replace table $egressTable default ${gateway?.let { "via $it " }.orEmpty()}dev $value; ip rule add pref 100 from ${currentSubnetCidr()} lookup $egressTable"
+        "$clearEgressCommand; ip route add table $egressTable default proto 99 ${gateway?.let { "via $it " }.orEmpty()}dev $value; ip rule add pref 100 from ${currentSubnetCidr()} iif $device lookup $egressTable"
 
     private data class Egress(
         val network: Network,

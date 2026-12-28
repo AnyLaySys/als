@@ -63,6 +63,57 @@ internal class DiskCli(private val rpc: (JSONObject) -> Any, private val progres
         return info
     }
 
+    // Only direct, unaliased files in the two managed shelves are eligible.
+    // The UI supplies the identity it showed before the confirmation dialog.
+    private fun deleteMedia(target: File, expected: String): String {
+        val home = File("/data/local/als")
+        val images = File(home, "images")
+        val iso = File(home, "iso")
+        require((target.parentFile == images || target.parentFile == iso) && !target.name.startsWith(".") &&
+            target.canonicalPath == target.path && target.path == target.absolutePath) { "Not a managed file" }
+        fun validate() {
+            val st = Os.lstat(target.path)
+            require(OsConstants.S_ISREG(st.st_mode) && st.st_nlink == 1L &&
+                "${st.st_dev}:${st.st_ino}:${st.st_size}:${st.st_ctime}" == expected) { "File changed or linked" }
+        }
+        fun guards(): JSONObject {
+            val tasks = TaskCli(rpc).execute(arrayOf("tasks", "list")) as JSONArray
+            check((0 until tasks.length()).none {
+                tasks.getJSONObject(it).getString("state") in setOf("running", "queued")
+            }) { "Task active" }
+            return rpc(JSONObject().put("op", "media-guards")) as JSONObject
+        }
+        validate()
+        readLock(target, false)
+        val refs = guards()
+        fun files(key: String) = refs.getJSONArray(key).let { list ->
+            (0 until list.length()).map { File(list.getString(it)).canonicalFile }
+        }
+        check(target !in files("paths")) { "File referenced by a VM or library" }
+        val candidates = files("disks").toMutableSet()
+        for (dir in listOf(images, iso, File(home, "tmp"))) {
+            if (!dir.exists()) continue
+            dir.walkTopDown().onEnter { !OsConstants.S_ISLNK(Os.lstat(it.path).st_mode) }
+                .onFail { _, ex -> throw ex }.forEach {
+                    if (it.isFile && (dir != File(home, "tmp") || it.extension.lowercase() == "qcow2"))
+                        candidates += it.canonicalFile
+                }
+        }
+        for (file in candidates) {
+            if (file == target) continue
+            val list = chain(file)
+            for (i in 1 until list.length()) {
+                check(File(list.getJSONObject(i).getString("filename")).canonicalFile != target) {
+                    "Backing file for ${file.name}"
+                }
+            }
+        }
+        check(guards().toString() == refs.toString()) { "Media references changed" }
+        validate()
+        check(target.delete()) { "Cannot delete $target" }
+        return "deleted"
+    }
+
     private fun output(target: File, format: String, write: (File) -> Unit): String {
         require(target.path.gzvmDiskFormat() == format) {
             "Destination name does not match $format format: $target"
@@ -208,6 +259,7 @@ internal class DiskCli(private val rpc: (JSONObject) -> Any, private val progres
                 "backup" -> backup(args[1], path(2))
                 "restore" -> restore(path(1), path(2))
                 else -> when (args[1]) {
+                    "delete" -> deleteMedia(path(2), args[3])
                     "system" -> {
                         val source=path(2)
                         val head=chain(source).getJSONObject(0)

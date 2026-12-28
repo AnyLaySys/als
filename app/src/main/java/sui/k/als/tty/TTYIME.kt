@@ -3,6 +3,7 @@ package sui.k.als.tty
 import android.content.res.*
 import android.view.*
 import androidx.activity.compose.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -92,7 +93,7 @@ fun TTYIME() {
             else -> fillMaxWidth().height(24.dp * rows.size)
         }
     }) {
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().background(Color(0xff171a1e))) {
             rows.forEach { row ->
                 Row(
                     Modifier
@@ -160,7 +161,7 @@ private fun RowScope.Key(session: TerminalSession?, label: String, full: Boolean
             }, contentAlignment = Alignment.Center
     ) {
         val text = when {
-            ctrl || label.isEmpty() -> ""
+            ctrl -> if (full) "−" else "⌨"
             mod || label.length > 1 || (!label.first()
                 .isLetter() && !symbols.containsKey(label)) -> label
 
@@ -168,7 +169,7 @@ private fun RowScope.Key(session: TerminalSession?, label: String, full: Boolean
             IMEState.isCapsActive && label.first().isLetter() -> label.uppercase()
             else -> label
         }
-        Text(text = text, color = Color(KEY_LABEL_COLOR), fontSize = 12.sp, softWrap = false)
+        Text(text = text, color = Color(0xffe0e4e9), fontSize = 12.sp, softWrap = false)
     }
 }
 

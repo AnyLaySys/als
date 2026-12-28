@@ -154,7 +154,7 @@ internal object AppPaths {
                 needsRootLegacySweep = true
             }
         }
-        pruneStaleSockets(context)
+        // The root supervisor owns QMP and clipboard sockets across UI restarts.
     }
 
     fun createDirectories(context: Context? = appContext()) {
@@ -170,17 +170,6 @@ internal object AppPaths {
             stagedFirmwareDir(context),
             stagedGzvmDir(context),
         ).forEach { it.mkdirs() }
-    }
-
-    /** Remove leftover UNIX domain sockets and net state files when no VM worker is running. */
-    fun pruneStaleSockets(context: Context? = appContext()) {
-        if (runCatching { sui.k.als.qemu.vm.VMRuntime.busy }.getOrDefault(false)) return
-        socketsDir(context).listFiles().orEmpty()
-            .filter { it.extension in listOf("qmp", "clip") }
-            .forEach { it.delete() }
-        runtimeDir(context).listFiles().orEmpty()
-            .filter { it.name.startsWith("net-state-") && it.extension == "json" }
-            .forEach { it.delete() }
     }
 
     /** Clean up any legacy root-owned files/dirs inside app data after su is verified. */

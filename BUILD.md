@@ -6,10 +6,13 @@ ALS 本身支持 Gunyah 和 GZVM 两个虚拟化后端，应用层（Kotlin/Comp
 
 - Linux（x86_64 或 aarch64）
 - JDK 25
+- 用户态网络需要 Go 1.26.3 或更新版本、patch 和 Android NDK。首次构建需要下载锁定版本的 gvisor-vswitch 和 Go 模块。可用 `GVSWITCH_SRC` 指向含指定提交的本地 Git 仓库。
 - Android SDK：`platforms;android-37`、`build-tools;37.0.0`、`cmake;4.1.2`、NDK `30.0.15729638`
 - 编译 `qemu-gzvm`：`cmake`、`git`、`make`、`meson`、`ninja`、`patchelf`、`perl`、`pkg-config`、`python3`
 - 编译 `gzvm.ko`：`clang`、`lld`、`llvm`、`bc`、`bison`、`flex`、`libelf-dev`、`libssl-dev`
 - 编译 `edk2-aarch64-gzvm`：`acpica-tools`、`uuid-dev`、`gcc-aarch64-linux-gnu`（aarch64 宿主机直接用本机 `gcc`）
+
+`scripts/build-switch.sh` 从 [AnyLaySys/gvisor-vswitch](https://github.com/AnyLaySys/gvisor-vswitch)（独立导入自 Droid-VM，保留上游历史与 Apache-2.0 许可）提交 `329fab1a5c36e85900c5648d9970b252a38cca67` 导出临时源码，添加 ALS 的标准输入输出适配器、Android 网络绑定补丁和 DHCP 选项 26。输出 `app/src/main/jniLibs/arm64-v8a/libalswitch.so` 使用 CGO 构建为 Android arm64 PIE，依赖系统 libandroid.so。Gradle 使用解压式 JNI 打包以便从应用的 nativeLibraryDir 启动。`build-all.sh` 和 `scripts/release.sh` 会在文件缺失或交换机源码更新时补编。
 
 ## 仅构建应用（Gunyah / GZVM 通用）
 
@@ -22,7 +25,8 @@ ALS 本身支持 Gunyah 和 GZVM 两个虚拟化后端，应用层（Kotlin/Comp
 # 仅构建正式版（带签名与对齐校验）
 ./scripts/release.sh
 
-# 仅构建调试版
+# 仅构建调试版。首次构建或修改交换机适配器后，先生成 arm64 交换机。
+./scripts/build-switch.sh
 ./gradlew :app:assembleDebug
 ```
 

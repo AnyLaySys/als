@@ -1,0 +1,50 @@
+--- a/third_party/slirpnetstack/pkg/slirpnetstack/net.go
++++ b/third_party/slirpnetstack/pkg/slirpnetstack/net.go
+@@ -290,7 +290,7 @@
+ 		if srcIPs != nil && dstTcp.IP.To4() == nil && srcIPs.srcIPv6 != nil {
+ 			srcTcp = &net.TCPAddr{IP: srcIPs.srcIPv6}
+ 		}
+-		return net.DialTCP(network, srcTcp, dstTcp)
++		return (&net.Dialer{LocalAddr: srcTcp, Control: bindOutbound}).Dial(network, dstTcp.String())
+ 	}
+ 	if network == "udp" {
+ 		dstUdp := dst.(*net.UDPAddr)
+@@ -301,7 +301,7 @@
+ 		if srcIPs != nil && dstUdp.IP.To4() == nil && srcIPs.srcIPv6 != nil {
+ 			srcUdp = &net.UDPAddr{IP: srcIPs.srcIPv6}
+ 		}
+-		return net.DialUDP(network, srcUdp, dstUdp)
++		return (&net.Dialer{LocalAddr: srcUdp, Control: bindOutbound}).Dial(network, dstUdp.String())
+ 	}
+ 	return nil, fmt.Errorf("not tcp/udp")
+ }
+--- a/third_party/slirpnetstack/pkg/slirpnetstack/ping.go
++++ b/third_party/slirpnetstack/pkg/slirpnetstack/ping.go
+@@ -399,6 +399,9 @@
+ 		}
+ 	}()
+ 
++	if err := bindSocket(fd); err != nil {
++		return -1, err
++	}
+ 	if !p.v6 {
+ 		if err := unix.SetsockoptInt(fd, unix.IPPROTO_IP, unix.IP_RECVERR, 1); err != nil {
+ 			return -1, err
+--- a/third_party/slirpnetstack/pkg/slirpnetstack/dnsproxy.go
++++ b/third_party/slirpnetstack/pkg/slirpnetstack/dnsproxy.go
+@@ -138,14 +138,7 @@
+ // Resolve passes one raw query through the system resolver and returns
+ // the raw answer.
+ func (p *DNSProxy) Resolve(query []byte, viaTCP bool) ([]byte, error) {
+-	if p.android && len(query) <= dnsProxydMaxQuery {
+-		answer, err := resnsend(p.proxyd, query)
+-		if err == nil {
+-			return answer, nil
+-		}
+-		fmt.Printf("dnsproxy: resnsend failed, using fallback: %v\n", err)
+-	}
+-	return p.fb.query(query, viaTCP)
++	return resolveOnNetwork(query)
+ }
+ 
+ // resnsend performs one query through the Android DnsResolver service:

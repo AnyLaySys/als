@@ -39,18 +39,6 @@ internal object LocaleHelper {
         mgr.applicationLocales = list
     }
 
-    fun cliGuideAsset(context: Context): String {
-        val loc = context.resources.configuration.locales[0]
-        val tag = loc.toLanguageTag()
-        return when {
-            tag.startsWith("zh-Hant", ignoreCase = true) ||
-                loc.country.equals("TW", ignoreCase = true) ||
-                loc.country.equals("HK", ignoreCase = true) ||
-                loc.country.equals("MO", ignoreCase = true) -> "cli-guide-zh-Hant.txt"
-            loc.language.equals("zh", ignoreCase = true) -> "cli-guide-zh-Hans.txt"
-            else -> "cli-guide-en.txt"
-        }
-    }
 }
 
 internal fun appStr(@StringRes id: Int, vararg args: Any): String =

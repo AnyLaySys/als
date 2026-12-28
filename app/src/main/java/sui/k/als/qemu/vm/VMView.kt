@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.*
 import androidx.core.view.*
 import sui.k.als.R
+import sui.k.als.peakRefreshRate
 import sui.k.als.Session
 import sui.k.als.DisplayControls
 
@@ -55,7 +56,7 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        refreshRate = preferredRefreshRate()
+        refreshRate = display.peakRefreshRate()
         applyFrameRate(holder.surface)
         worker.attach(holder.surface, refreshRate)
     }
@@ -63,14 +64,6 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         releaseKeys()
         worker.detach(refreshRate, holder.surface)
-    }
-
-    private fun preferredRefreshRate(): Float {
-        val target = display
-        val current = target.mode
-        return target.supportedModes.asSequence().filter {
-            it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight
-        }.maxOfOrNull { it.refreshRate } ?: current.refreshRate
     }
 
     private fun applyFrameRate(surface: Surface) {
@@ -418,7 +411,12 @@ internal fun VMScreen(launch: VMLaunch, onRetry: () -> Unit, onConsole: () -> Un
     val context = LocalContext.current
     val worker = VMRuntime.selected
     val activity = context as? Activity
-    val portrait = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
+    val pip = rememberVmPip(activity)
+    val portraitNow = LocalConfiguration.current.orientation == Configuration.ORIENTATION_PORTRAIT
+    // A window transition must not renegotiate the guest's display mode.
+    var lastPortrait by remember(launch.runId) { mutableStateOf(portraitNow) }
+    if (!pip) SideEffect { lastPortrait = portraitNow }
+    val portrait = if (pip) lastPortrait else portraitNow
     val shortSide = minOf(launch.width, launch.height)
     val longSide = maxOf(launch.width, launch.height)
     val displayWidth = if (portrait) shortSide else longSide
@@ -513,17 +511,17 @@ internal fun VMScreen(launch: VMLaunch, onRetry: () -> Unit, onConsole: () -> Un
         }
         val imeUp=androidx.compose.foundation.layout.WindowInsets.ime.getBottom(LocalDensity.current)>0
         val view=remember(worker){VMDisplay(context)}
-        Box(modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).then(if(controls.full)Modifier else Modifier.systemBarsPadding())){
+        Box(modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).then(if(pip || controls.full)Modifier else Modifier.systemBarsPadding())){
             key(worker){AndroidView(factory = {
                 view
             }, modifier = Modifier.fillMaxSize(), update = {
-                it.configure(displayWidth, displayHeight, hidden || imeUp) { hidden=true }
+                it.configure(displayWidth, displayHeight, pip || hidden || imeUp) { hidden=true }
                 it.screen.capture=controls.capture
                 it.screen.relative=controls.relative
-                val fit=controls.fit
+                val fit=pip || controls.fit
                 it.post{it.scaleTo(fit,displayWidth,displayHeight)}
             })}
-            Session(launch,hidden,{hidden=!hidden},onConsole,controls,view,displayWidth,displayHeight)
+            Session(launch,hidden,{hidden=!hidden},onConsole,controls,view,displayWidth,displayHeight,pip)
         }
     }
 }

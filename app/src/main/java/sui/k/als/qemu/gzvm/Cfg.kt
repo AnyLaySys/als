@@ -15,6 +15,8 @@ internal val defaultGzvmRom: String
 internal val defaultGzvmFirmware: String
     get() = AppPaths.stagedFirmwareDir().resolve(bundledFirmware).path
 
+enum class NetworkUplink { AUTO, VPN, DIRECT }
+
 data class QemuGzvmConfig(
     override val name: String = "Ubuntu",
     override val uefiPath: String = defaultGzvmFirmware,
@@ -30,6 +32,13 @@ data class QemuGzvmConfig(
     override val iothread: Boolean = true,
     override val network: Boolean = true,
     val extraArgs: List<String> = emptyList(),
+    val netPrefix: String = "",
+    val poolStart: Int = 10,
+    val poolEnd: Int = 200,
+    val dnsServers: String = "",
+    val userSwitch: Boolean = false,
+    val networkId: String = "",
+    val uplink: NetworkUplink = NetworkUplink.AUTO,
     val networks: List<String> = listOf("nat"),
     val networkMtu: Int = 1500,
     val tcpForwards: Map<Int, Int> = emptyMap(),
@@ -68,6 +77,13 @@ fun QemuGzvmConfig.toQemuGzvmJson(): String =
         .put("iothread", iothread)
         .put("tcpForwards", JSONObject(tcpForwards.mapKeys { it.key.toString() }))
         .put("network", network)
+        .put("netPrefix", netPrefix)
+        .put("poolStart", poolStart)
+        .put("poolEnd", poolEnd)
+        .put("dnsServers", dnsServers)
+        .put("userSwitch", userSwitch)
+        .put("networkId", networkId)
+        .put("uplink", uplink.name)
         .put("networks", networks.toJsonArray())
         .put("networkMtu", networkMtu)
         .put("tablet", tablet)
@@ -88,6 +104,12 @@ fun parseQemuGzvmConfigJson(text: String): QemuGzvmConfig {
     val json = JSONObject(text)
     val version = json.optInt("schemaVersion")
     require(version in 1..gzvmSchemaVersion) { "Unsupported schemaVersion $version" }
+    val prefix = json.optString("netPrefix")
+    if (prefix.isNotEmpty()) {
+        require(sui.k.als.AppConfig.isValidSubnetBase(prefix) && prefix == sui.k.als.AppConfig.normalizeSubnetBase(prefix))
+        val start = json.optInt("poolStart", 10)
+        require(start in 2..250 && json.optInt("poolEnd", 200) in start..254 && validDns(json.optString("dnsServers")))
+    }
     return QemuGzvmConfig(
         name = json.optString("name", base.name),
         uefiPath = json.optString("uefiPath", base.uefiPath).let {
@@ -110,6 +132,13 @@ fun parseQemuGzvmConfigJson(text: String): QemuGzvmConfig {
         iothread = json.optBoolean("iothread", base.iothread),
         network = json.optBoolean("network", base.network),
         extraArgs = json.extraArguments(),
+        netPrefix = json.optString("netPrefix", ""),
+        poolStart = json.optInt("poolStart", 10),
+        poolEnd = json.optInt("poolEnd", 200),
+        dnsServers = json.optString("dnsServers", ""),
+        userSwitch = json.optBoolean("userSwitch"),
+        networkId = json.optString("networkId"),
+        uplink = NetworkUplink.valueOf(json.optString("uplink", NetworkUplink.AUTO.name)),
         networks = json.optJSONArray("networks")?.let { array ->
             List(array.length()) { array.getString(it) }.also { names ->
                 require(
@@ -163,3 +192,12 @@ fun String.toQemuGzvmDisplayDevice(): String = when (this) {
     "virtio-gpu-kbase-pci", "virtio-gpu-gl-pci", "ramfb", "off" -> this
     else -> "virtio-gpu-kbase-pci"
 }
+
+
+internal fun QemuGzvmConfig.prefix(mode: String, index: Int): String =
+    if (netPrefix.isEmpty()) sui.k.als.qemu.vm.VMNetwork.prefixFor(index)
+    else shiftedPrefix(netPrefix, networks.indexOf(mode).coerceAtLeast(0))
+
+internal val QemuGzvmConfig.usesSwitch: Boolean
+    get() = network && userSwitch && netPrefix.isNotBlank() && networkId.isNotBlank() &&
+        networks == listOf("nat")

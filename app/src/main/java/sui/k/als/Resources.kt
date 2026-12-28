@@ -1,5 +1,13 @@
 package sui.k.als
 
+import androidx.compose.animation.AnimatedVisibility
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import androidx.compose.foundation.lazy.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.channels.Channel
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -37,12 +45,6 @@ private fun modeShortLabel(ctx: Context, mode: String) = when (mode) {
     else -> ctx.getString(R.string.net_mode_isolated_short)
 }
 
-private fun networkHint(ctx: Context, mode: String) = when (mode) {
-    "nat" -> ctx.getString(R.string.net_hint_nat)
-    "host" -> ctx.getString(R.string.net_hint_host)
-    else -> ctx.getString(R.string.net_hint_isolated)
-}
-
 private fun transportName(ctx: Context, t: HostTransport) = when (t) {
     HostTransport.None -> ctx.getString(R.string.net_transport_none)
     HostTransport.Vpn -> ctx.getString(R.string.net_transport_vpn)
@@ -65,19 +67,63 @@ private fun copyText(ctx: Context, label: String, text: String) {
 }
 
 @Composable
-internal fun NetworkFields(
-    cfg: QemuGzvmConfig,
-    change: (QemuGzvmConfig) -> Unit,
-    mtu: String,
-    setMtu: (String) -> Unit,
-    ports: String,
-    setPorts: (String) -> Unit,
-) {
+internal fun NetworkFields(cfg: QemuGzvmConfig, change: (QemuGzvmConfig) -> Unit) {
     val ctx = LocalContext.current
-    val primary = cfg.networks.firstOrNull() ?: "nat"
-    val extras = cfg.networks.drop(1)
+    val rev by profileRevision.collectAsState()
+    val choices by produceState<List<NetworkProfile>>(emptyList(), rev) {
+        value = withContext(Dispatchers.IO) { runCatching { NetworkProfiles.read(ctx) }.getOrDefault(emptyList()) }
+    }
+    fun label(n: NetworkProfile) = n.name + "  ·  " + n.subnet + ".0/24"
+    val current = choices.find { it.id == cfg.networkId }
+    ALSChoiceField(stringResource(R.string.link_network),
+        current?.let(::label) ?: stringResource(R.string.link_legacy), choices.map(::label)) { value ->
+        val n = choices.first { label(it) == value }
+        change(n.bind(cfg.copy(tcpForwards = emptyMap())))
+    }
+}
+
+@Composable
+private fun ForwardFields(ports: String, setPorts: (String) -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val appCfg = remember { AppSettings.load(ctx) }
+    HorizontalDivider(Modifier.padding(vertical = 8.dp), color = scheme.outlineVariant)
+    val rows = if (ports.isBlank()) emptyList() else ports.split(",").filter { it.isNotBlank() }
+    val usedHostPorts = rows.mapNotNull { it.substringBefore(":").trim().toIntOrNull() }.toSet()
+    val has22 = rows.any { it.substringAfter(":", "").trim() == "22" }
+    val has80 = rows.any { it.substringAfter(":", "").trim() == "80" }
+    Caption(stringResource(R.string.net_editor_fwd_title))
+    rows.forEachIndexed { i, pair ->
+        val h = pair.substringBefore(":")
+        val g = pair.substringAfter(":", "")
+        fun update(v: String) {
+            setPorts(rows.toMutableList().apply { set(i, v) }.joinToString(","))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            ALSTextField(stringResource(R.string.net_editor_fwd_host), h, Modifier.weight(1f), numeric = true) { update("$it:$g") }
+            Text("→")
+            ALSTextField(stringResource(R.string.net_editor_fwd_guest), g, Modifier.weight(1f), numeric = true) { update("$h:$it") }
+            IconButton({ setPorts(rows.filterIndexed { j, _ -> i != j }.joinToString(",")) }) {
+                Icon(painterResource(R.drawable.delete), stringResource(R.string.net_editor_fwd_delete))
+            }
+        }
+    }
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton({ setPorts((rows + ":").joinToString(",")) }) { Text(stringResource(R.string.net_editor_fwd_add)) }
+        if (!has22) {
+            val ssh = (2222..2299).firstOrNull { it !in usedHostPorts }
+            TextButton({ setPorts((rows + "$ssh:22").joinToString(",")) }, enabled = ssh != null) { Text("＋ SSH") }
+        }
+        if (!has80) {
+            val http = (8080..8099).firstOrNull { it !in usedHostPorts }
+            TextButton({ setPorts((rows + "$http:80").joinToString(",")) }, enabled = http != null) { Text("＋ HTTP") }
+        }
+    }
+}
+
+@Composable
+private fun NetworkOptions(cfg: QemuGzvmConfig, change: (QemuGzvmConfig) -> Unit, mtu: String, setMtu: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val primary = cfg.networks.first()
+    val extras = cfg.networks.drop(1)
     val labels = remember(ctx) { modes.map { modeShortLabel(ctx, it) } }
 
     Caption(stringResource(R.string.net_editor_primary))
@@ -85,42 +131,7 @@ internal fun NetworkFields(
         val chosen = modes[idx]
         if (chosen != primary) {
             val next = listOf(chosen) + extras.filterNot { it == chosen }
-            if (chosen != "nat" && ports.isNotBlank()) setPorts("")
             change(cfg.copy(networks = next))
-        }
-    }
-
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(bottom = 10.dp)
-            .background(scheme.surfaceContainerHigh, RoundedCornerShape(14.dp))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Text(
-            networkName(primary, ctx),
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = scheme.primary
-        )
-        Text(
-            networkHint(ctx, primary),
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.onSurfaceVariant
-        )
-        if (primary == "nat") {
-            Text(
-                stringResource(
-                    R.string.net_editor_subnet_ref,
-                    appCfg.netSubnetBase,
-                    appCfg.netDhcpStart,
-                    appCfg.netDhcpEnd
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                fontFamily = FontFamily.Monospace,
-                color = scheme.onSurfaceVariant
-            )
         }
     }
 
@@ -138,13 +149,12 @@ internal fun NetworkFields(
                 Glyph(modeIcon(mode))
                 Column(Modifier.weight(1f)) {
                     Text(stringResource(R.string.net_editor_nic_n, idx + 2, networkName(mode, ctx)), fontWeight = FontWeight.SemiBold)
-                    Text(networkHint(ctx, mode), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 TextButton({ change(cfg.copy(networks = cfg.networks - mode)) }) { Text(stringResource(R.string.action_remove)) }
             }
         }
         if (availableExtras.isNotEmpty()) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 availableExtras.forEach { mode ->
                     TextButton({ change(cfg.copy(networks = cfg.networks + mode)) }) {
                         Text(stringResource(R.string.net_editor_add_nic, modeShortLabel(ctx, mode)))
@@ -157,266 +167,330 @@ internal fun NetworkFields(
     ALSTextField(
         stringResource(R.string.net_editor_mtu),
         mtu,
-        numeric = true,
-        supporting = stringResource(R.string.net_editor_mtu_hint)
+        numeric = true
     ) { setMtu(it) }
 
-    if (primary == "nat") {
-        HorizontalDivider(Modifier.padding(vertical = 8.dp), color = scheme.outlineVariant)
-        val rows = if (ports.isBlank()) emptyList() else ports.split(",").filter { it.isNotBlank() }
-        val usedHostPorts = rows.mapNotNull { it.substringBefore(":").trim().toIntOrNull() }.toSet()
-        val has22 = rows.any { it.substringAfter(":", "").trim() == "22" }
-        val has80 = rows.any { it.substringAfter(":", "").trim() == "80" }
-        Caption(stringResource(R.string.net_editor_fwd_title))
-        Text(
-            stringResource(R.string.net_editor_fwd_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = scheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 6.dp)
-        )
-        rows.forEachIndexed { i, pair ->
-            val h = pair.substringBefore(":")
-            val g = pair.substringAfter(":", "")
-            fun update(v: String) {
-                setPorts(rows.toMutableList().apply { set(i, v) }.joinToString(","))
-            }
+}
+
+private val NetworkProfile.onSwitch: Boolean
+    get() = userSwitch && modes == listOf("nat")
+
+private val NetworkUplink.label get() = when (this) {
+    NetworkUplink.AUTO -> R.string.net_uplink_auto
+    NetworkUplink.VPN -> R.string.net_uplink_vpn
+    NetworkUplink.DIRECT -> R.string.net_uplink_direct
+}
+
+@Composable
+private fun NetworkRow(n: NetworkProfile, count: Int, edit: () -> Unit, remove: () -> Unit) {
+    val ctx = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+    Surface(onClick = edit, color = colors.surfaceContainerLow, shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ALSTextField(stringResource(R.string.net_editor_fwd_host), h, Modifier.weight(1f), numeric = true) { update("$it:$g") }
-                Text("→")
-                ALSTextField(stringResource(R.string.net_editor_fwd_guest), g, Modifier.weight(1f), numeric = true) { update("$h:$it") }
-                IconButton({ setPorts(rows.filterIndexed { j, _ -> i != j }.joinToString(",")) }) {
-                    Icon(painterResource(R.drawable.delete), stringResource(R.string.net_editor_fwd_delete))
+                Text(n.name, Modifier.weight(1f), style = type.titleLarge, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.link_count, count), style = type.labelMedium, color = colors.onSurfaceVariant)
+                if (n.id == DEFAULT_LINK) {
+                    Text(stringResource(R.string.link_builtin), style = type.labelMedium, color = colors.onSurfaceVariant)
+                } else {
+                    IconButton(onClick = remove) {
+                        Icon(painterResource(R.drawable.lu_trash_2), stringResource(R.string.link_delete_title, n.name),
+                            Modifier.size(20.dp), tint = colors.error)
+                    }
+                }
+                Icon(painterResource(R.drawable.lu_chevron_right), stringResource(R.string.link_edit), Modifier.size(18.dp))
+            }
+            val ranges = n.ranges
+            n.modes.forEachIndexed { i, mode ->
+                Row(Modifier.padding(top = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (mode == "isolated") "—" else ranges[i] + ".0/24",
+                        Modifier.weight(1f), style = type.titleMedium, fontFamily = FontFamily.Monospace, color = colors.primary)
+                    val label = modeShortLabel(ctx, mode)
+                    Text(if (mode == "nat") "$label  ·  " + stringResource(n.uplink.label) else label,
+                        style = type.labelMedium)
+                }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 10.dp), color = colors.outlineVariant)
+            @Composable fun field(label: String, value: String, modifier: Modifier = Modifier) {
+                Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(label, style = type.labelMedium, color = colors.onSurfaceVariant)
+                    Text(value, style = type.bodyMedium, fontFamily = FontFamily.Monospace)
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (n.modes.any { it != "isolated" }) field("DHCP", ".${n.start}–.${n.end}", Modifier.weight(1.35f))
+                if ("nat" in n.modes) field("DNS", n.dns.ifBlank { stringResource(R.string.net_dns_auto) }, Modifier.weight(1.4f))
+                field(if (n.onSwitch) "gVisor · MTU" else "TAP · MTU", n.mtu.toString())
+            }
+            if (!n.forwards.isNullOrEmpty() && n.modes.first() == "nat") {
+                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("TCP", color = colors.onSurfaceVariant, style = type.labelMedium)
+                    Text(n.forwards.entries.joinToString("   ") { "${it.key} → ${it.value}" },
+                        fontFamily = FontFamily.Monospace, style = type.bodyMedium)
                 }
             }
         }
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            TextButton({ setPorts((rows + ":").joinToString(",")) }) { Text(stringResource(R.string.net_editor_fwd_add)) }
-            if (!has22) {
-                TextButton({
-                    val free = (2222..2299).firstOrNull { it !in usedHostPorts } ?: 2222
-                    setPorts((rows + "$free:22").joinToString(","))
-                }) { Text("＋ SSH (2222→22)") }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NetworkEditor(library: VmLibrary, id: String, remove: (NetworkProfile) -> Unit, dismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val colors = MaterialTheme.colorScheme
+    val saved = library.links ?: return
+    var error by remember { mutableStateOf("") }
+    var writing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun commit(action: () -> Unit) {
+        if (writing) return
+        writing = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching(action) }
+            writing = false
+            result.onSuccess { dismiss() }.onFailure { error = it.toString() }
+        }
+    }
+    val old = saved.getOrNull()?.find { it.id == id }
+    var uplink by rememberSaveable(id) { mutableStateOf(old?.uplink ?: NetworkUplink.AUTO) }
+    var userMode by rememberSaveable(id) { mutableStateOf(old?.onSwitch ?: true) }
+    var name by rememberSaveable(id) { mutableStateOf(old?.name.orEmpty()) }
+    var mtu by rememberSaveable(id) { mutableStateOf((old?.mtu ?: 1500).toString()) }
+    var selected by rememberSaveable(id) { mutableStateOf(old?.modes ?: listOf("nat")) }
+    var subnet by rememberSaveable(id) { mutableStateOf(old?.subnet ?: NetworkProfiles.available(saved.getOrNull().orEmpty())) }
+    var first by rememberSaveable(id) { mutableStateOf((old?.start ?: 10).toString()) }
+    var last by rememberSaveable(id) { mutableStateOf((old?.end ?: 200).toString()) }
+    var dns by rememberSaveable(id) { mutableStateOf(old?.dns.orEmpty()) }
+    var ports by rememberSaveable(id) { mutableStateOf(old?.forwards.orEmpty().entries.joinToString(",") { "${it.key}:${it.value}" }) }
+    val activeModes = if (userMode) listOf("nat") else selected
+    val base = AppConfig.normalizeSubnetBase(subnet)
+    val ranges = activeModes.indices.map { shiftedPrefix(base, it) }
+    val routes = if (activeModes.first() != "nat" || ports.isBlank()) emptyList() else ports.split(",")
+    val mapped = routes.mapNotNull {
+        val h = it.substringBefore(":").toIntOrNull()
+        val g = it.substringAfter(":", "").toIntOrNull()
+        if (h != null && g != null && h in 1024..65535 && g in 1..65535) h to g else null
+    }.toMap()
+    val warning = when {
+        !AppConfig.isValidSubnetBase(subnet) -> R.string.net_subnet_invalid
+        saved.getOrNull().orEmpty().any { it.id != id && it.ranges.any(ranges::contains) } -> R.string.link_overlap
+        first.toIntOrNull() !in 2..250 || last.toIntOrNull() !in first.toInt()..254 -> R.string.net_dhcp_invalid
+        !validDns(dns) || AppConfig.parseDnsList(dns).any { it == "${ranges.getOrNull(activeModes.indexOf("nat"))}.1" } -> R.string.link_dns_error
+        mapped.size != routes.size -> R.string.link_port_error
+        mtu.toIntOrNull() !in 1280..1500 -> R.string.ed_err_mtu_range
+        else -> 0
+    }
+    val valid = warning == 0 && name.isNotBlank() && name.trim().length <= 48 && mtu.toIntOrNull() in 1280..1500 &&
+        saved.getOrNull()?.none { it.id != id && it.name.equals(name.trim(), true) } == true &&
+        modes.none { networkName(it, ctx).equals(name.trim(), true) }
+    fun close() { if (!writing) dismiss() }
+    ModalBottomSheet(onDismissRequest = ::close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = colors.surfaceContainerLow) {
+        Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 18.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(if (old == null) R.string.link_create else R.string.link_edit),
+                    Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                TextButton(::close) { Text(stringResource(R.string.action_cancel)) }
+                Button({
+                    val network = NetworkProfile(id, name.trim(), activeModes, mtu.toInt(),
+                        base, first.toInt(), last.toInt(), dns.trim(), mapped, userMode, uplink)
+                    commit { NetworkProfiles.save(ctx, network) }
+                }, enabled = valid && !writing, shape = RoundedCornerShape(8.dp)) { Text(stringResource(R.string.action_save)) }
             }
-            if (!has80) {
-                TextButton({
-                    val free = (8080..8099).firstOrNull { it !in usedHostPorts } ?: 8080
-                    setPorts((rows + "$free:80").joinToString(","))
-                }) { Text("＋ HTTP (8080→80)") }
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(vertical = 12.dp)) {
+                ALSTextField(stringResource(R.string.link_name), name) { name = it }
+                Spacer(Modifier.height(8.dp))
+                Strip(listOf(stringResource(R.string.switch_label), stringResource(R.string.tap_label)), if (userMode) 0 else 1) { userMode = it == 0 }
+                AnimatedVisibility(!userMode) {
+                    Column { NetworkOptions(QemuGzvmConfig(networks = selected), { selected = it.networks }, mtu) { mtu = it } }
+                }
+                if ("nat" in activeModes) {
+                    Text(stringResource(R.string.net_uplink), style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant)
+                    Strip(NetworkUplink.entries.map { stringResource(it.label) }, uplink.ordinal) {
+                        uplink = NetworkUplink.entries[it]
+                    }
+                }
+                ALSTextField(stringResource(R.string.net_subnet_label), subnet) { subnet = it }
+                if (warning != R.string.net_subnet_invalid) activeModes.forEachIndexed { i, mode ->
+                    if (mode != "isolated") Text(modeShortLabel(ctx, mode) + "  " + ranges[i] + ".1/24", fontFamily = FontFamily.Monospace)
+                }
+                if (activeModes.any { it != "isolated" }) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ALSTextField(stringResource(R.string.net_dhcp_start), first, Modifier.weight(1f), numeric = true) { first = it }
+                        ALSTextField(stringResource(R.string.net_dhcp_end), last, Modifier.weight(1f), numeric = true) { last = it }
+                    }
+                }
+                if ("nat" in activeModes) ALSTextField(stringResource(R.string.net_custom_dns), dns) { dns = it }
+                if (userMode) ALSTextField(stringResource(R.string.net_editor_mtu), mtu, numeric = true) { mtu = it }
+                if (activeModes.first() == "nat") ForwardFields(ports) { ports = it }
+                if (!userMode && "nat" in activeModes) Text(stringResource(R.string.tap_hint), color = colors.primary, style = MaterialTheme.typography.labelMedium)
+                if (userMode && ports.isNotBlank()) Text(stringResource(R.string.switch_ports), color = colors.primary, style = MaterialTheme.typography.labelMedium)
+                if (warning != 0) Text(stringResource(warning), color = MaterialTheme.colorScheme.error)
+                if (old != null && id != DEFAULT_LINK) {
+                    TextButton({ remove(old) }, enabled = !writing) { Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error) }
+                }
+                if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
             }
         }
     }
 }
 
 @Composable
-internal fun Networks(
-    profiles: List<Pair<GzvmProfile, QemuGzvmConfig?>>,
-    edit: (String) -> Unit,
-) {
+internal fun Networks(library: VmLibrary, shutdown: (String) -> Unit) {
+    val saved = library.links
+    val links = saved?.getOrNull().orEmpty()
+    val counts = remember(library) { library.machines.filter { it.second?.network == true }.groupingBy { it.second?.networkId }.eachCount() }
+    var deleting by remember { mutableStateOf<NetworkProfile?>(null) }
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    var refresh by remember { mutableIntStateOf(0) }
+    val launches = VMRuntime.workers.filter { it.busy }.mapNotNull { w ->
+        w.currentLaunch?.takeIf { it.backend == VMBackend.Gzvm }?.let { w.slot to it.configuration }
+    }
+    val runtime = remember(launches) {
+        launches.map { (slot, json) -> slot to parseQemuGzvmConfigJson(json) }.filter { it.second.network }
+    }
+    val ctx = LocalContext.current
+    val revision by AppSettings.revision.collectAsState()
+    val settings by produceState<AppConfig?>(null, revision, refresh, runtime.isNotEmpty()) {
+        if (runtime.isNotEmpty()) value = withContext(Dispatchers.IO) { AppSettings.load(ctx) }
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 24.dp)) {
+        item("uplink") {
+            HostActions(refresh, { refresh++ }) {
+                NewButton(enabled = saved?.isSuccess == true) { editing = java.util.UUID.randomUUID().toString() }
+            }
+            saved?.exceptionOrNull()?.let { Text(it.toString(), color = MaterialTheme.colorScheme.error) }
+            if (saved == null) SlowProgress()
+        }
+        items(links, key = { "net:" + it.id }, contentType = { "network" }) { n ->
+            NetworkRow(n, counts[n.id] ?: 0, edit = { editing = n.id }, remove = { deleting = n })
+        }
+        if (runtime.isNotEmpty()) item("leases") {
+            settings?.let { ActiveNetworks(runtime, it, refresh, shutdown) }
+        }
+    }
+    editing?.let { NetworkEditor(library, it, remove = { network -> deleting = network }) { editing = null } }
+    deleting?.let { target ->
+        val active = runtime.mapNotNull { (_, cfg) -> cfg.name.takeIf { cfg.networkId == target.id } }
+        val attached = library.machines.mapNotNull { (profile, cfg) ->
+            if (cfg?.networkId == target.id) profile.id to cfg.name else null
+        }.toMap()
+        var writing by remember(target) { mutableStateOf(false) }
+        var error by remember(target) { mutableStateOf("") }
+        val scope = rememberCoroutineScope()
+        val blocked = active.isNotEmpty()
+        AlertDialog(
+            onDismissRequest = { if (!writing) deleting = null },
+            title = { Text(stringResource(R.string.link_delete_title, target.name)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (blocked) Text(stringResource(R.string.link_delete_active, active.joinToString("\n")))
+                    else if (attached.isNotEmpty()) Text(stringResource(R.string.link_delete_detach, attached.values.joinToString("\n")))
+                    if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
+                    if (writing) SlowProgress()
+                }
+            },
+            confirmButton = {
+                if (!blocked) TextButton(onClick = {
+                    writing = true
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching { NetworkProfiles.remove(ctx, target, attached.keys) }
+                        }
+                        writing = false
+                        result.onSuccess { deleting = null; editing = null }
+                            .onFailure { error = it.message ?: it.toString() }
+                    }
+                }, enabled = !writing) {
+                    Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton({ deleting = null }, enabled = !writing) {
+                    Text(stringResource(if (blocked) R.string.action_close else R.string.action_cancel))
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun HostActions(refresh: Int, reload: () -> Unit, create: @Composable () -> Unit) {
+    val ctx = LocalContext.current
+    val lifecycle = (ctx as androidx.activity.ComponentActivity).lifecycle
+    val colors = MaterialTheme.colorScheme
+    val uplink by produceState<HostUplinkSnapshot?>(null, refresh) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            withContext(Dispatchers.IO) {
+                val changes = Channel<Unit>(Channel.CONFLATED)
+                val cm = ctx.getSystemService(ConnectivityManager::class.java)
+                val callback = object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) { changes.trySend(Unit) }
+                    override fun onLost(network: Network) { changes.trySend(Unit) }
+                    override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) { changes.trySend(Unit) }
+                }
+                val registered = runCatching { cm.registerDefaultNetworkCallback(callback) }.isSuccess
+                try {
+                    changes.trySend(Unit)
+                    for (change in changes) {
+                        // Coalesce the initial available/link-properties burst outside Binder callbacks.
+                        delay(80)
+                        changes.tryReceive()
+                        value = runCatching { HostNetworkInfo.probe(ctx, true) }.getOrNull()
+                    }
+                } finally {
+                    if (registered) runCatching { cm.unregisterNetworkCallback(callback) }
+                    changes.close()
+                }
+            }
+        }
+    }
+    val u = uplink
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(if (u?.connected == true) colors.runningColor else colors.outline))
+        Text(when {
+            u == null -> stringResource(R.string.net_detecting)
+            !u.connected -> stringResource(R.string.net_host_offline)
+            u.usingVpn -> stringResource(R.string.net_host_connected_vpn, u.interfaceName.orEmpty())
+            else -> stringResource(R.string.net_host_connected, transportName(ctx, u.transport), u.interfaceName.orEmpty())
+        }, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        IconButton(reload) { Icon(painterResource(R.drawable.refresh_vm), stringResource(R.string.action_refresh)) }
+        create()
+    }
+    if (u?.connected == true) {
+        val info = buildList {
+            u.hostIpv4?.let { add(ctx.getString(R.string.net_host_ip, it)) }
+            u.gatewayIpv4?.let { add(ctx.getString(R.string.net_host_gw, it)) }
+            if (u.dnsServers.isNotEmpty()) add(ctx.getString(R.string.net_host_dns, u.dnsServers.take(2).joinToString(", ")))
+        }
+        if (info.isNotEmpty()) Text(info.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant, fontFamily = FontFamily.Monospace)
+    }
+    Spacer(Modifier.height(16.dp))
+}
+
+@Composable
+private fun ActiveNetworks(runtime: List<Pair<Int, QemuGzvmConfig>>, settings: AppConfig, refresh: Int, shutdown: (String) -> Unit) {
     val ctx = LocalContext.current
     val scheme = MaterialTheme.colorScheme
-    var refreshTick by remember { mutableIntStateOf(0) }
-    var settings by remember { mutableStateOf(AppSettings.load(ctx)) }
-    var editNetSettings by rememberSaveable { mutableStateOf(false) }
-    var subnetInput by remember(settings.netSubnetBase) { mutableStateOf(settings.netSubnetBase) }
-    var dhcpStartInput by remember(settings.netDhcpStart) { mutableStateOf(settings.netDhcpStart.toString()) }
-    var dhcpEndInput by remember(settings.netDhcpEnd) { mutableStateOf(settings.netDhcpEnd.toString()) }
-    var dnsInput by remember(settings.netCustomDns) { mutableStateOf(settings.netCustomDns) }
-    var settingsError by remember { mutableStateOf("") }
-
-    val runtime = VMRuntime.workers.filter { it.busy }.mapNotNull { w ->
-        w.currentLaunch?.takeIf { it.backend == VMBackend.Gzvm }?.let {
-            it.profileId to (w.slot to parseQemuGzvmConfigJson(it.configuration))
-        }
-    }.toMap()
-
-    // Auto-refresh live VM DHCP leases & traffic counters every 2s while any VM is running.
-    LaunchedEffect(runtime.size) {
-        if (runtime.isEmpty()) return@LaunchedEffect
-        while (true) {
-            delay(2000)
-            refreshTick++
-        }
-    }
-
-    val uplink by produceState<HostUplinkSnapshot?>(null, refreshTick, settings.followVpn) {
-        value = withContext(Dispatchers.IO) {
-            runCatching { HostNetworkInfo.probe(ctx, settings.followVpn) }.getOrNull()
-        }
-    }
-
-    val liveStates by produceState<Map<Int, LiveVmNetState>>(emptyMap(), refreshTick, runtime.keys) {
-        value = withContext(Dispatchers.IO) {
-            runtime.values.map { it.first }.distinct().mapNotNull { slot ->
-                HostNetworkInfo.readLiveState(ctx, slot)?.let { slot to it }
-            }.toMap()
-        }
-    }
-
-    Head(stringResource(R.string.net_title), stringResource(R.string.net_subtitle)) {
-        IconButton({ refreshTick++ }) { Icon(painterResource(R.drawable.refresh_vm), stringResource(R.string.action_refresh)) }
-    }
-
-    // 1. Host Uplink & Customizable Network Settings
-    Caption(stringResource(R.string.net_section_host))
-    Panel {
-        val u = uplink
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Glyph(
-                R.drawable.globe_vm,
-                tint = if (u?.connected == true) scheme.primary else scheme.onSurfaceVariant
-            )
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(
-                        Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(if (u?.connected == true) Color(0xFF2E9D57) else scheme.outline)
-                    )
-                    Text(
-                        when {
-                            u == null -> stringResource(R.string.net_detecting)
-                            !u.connected -> stringResource(R.string.net_host_offline)
-                            u.usingVpn -> stringResource(R.string.net_host_connected_vpn, u.interfaceName.orEmpty())
-                            else -> stringResource(R.string.net_host_connected, transportName(ctx, u.transport), u.interfaceName.orEmpty())
-                        },
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp
-                    )
+    val lifecycle = (ctx as androidx.activity.ComponentActivity).lifecycle
+    val liveStates by produceState<Map<Int, LiveVmNetState>>(emptyMap(), runtime, refresh) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (isActive) {
+                value = withContext(Dispatchers.IO) {
+                    runtime.mapNotNull { (slot, _) -> HostNetworkInfo.readLiveState(ctx, slot)?.let { slot to it } }.toMap()
                 }
-                if (u != null && u.connected) {
-                    val info = buildList {
-                        u.hostIpv4?.let { add(ctx.getString(R.string.net_host_ip, it)) }
-                        u.gatewayIpv4?.let { add(ctx.getString(R.string.net_host_gw, it)) }
-                        val shownDns = AppConfig.parseDnsList(settings.netCustomDns).ifEmpty { u.dnsServers }.take(2)
-                        if (shownDns.isNotEmpty()) add(ctx.getString(R.string.net_host_dns, shownDns.joinToString(", ")))
-                    }.joinToString(" · ")
-                    if (info.isNotEmpty()) {
-                        Text(info, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                    }
-                } else if (u != null) {
-                    Text(stringResource(R.string.net_host_offline_hint), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                }
-            }
-        }
-        HorizontalDivider(color = scheme.outlineVariant)
-        ALSSwitchRow(
-            stringResource(R.string.net_follow_vpn),
-            when {
-                u?.vpnActive == true && settings.followVpn -> stringResource(R.string.net_follow_vpn_active_on, u.vpnInterface.orEmpty())
-                u?.vpnActive == true -> stringResource(R.string.net_follow_vpn_active_off, u.vpnInterface.orEmpty())
-                settings.followVpn -> stringResource(R.string.net_follow_vpn_idle_on)
-                else -> stringResource(R.string.net_follow_vpn_idle_off)
-            },
-            checked = settings.followVpn
-        ) { enabled ->
-            settings = AppSettings.update(ctx) { it.copy(followVpn = enabled) }
-            refreshTick++
-        }
-        HorizontalDivider(color = scheme.outlineVariant)
-        Line(
-            title = stringResource(R.string.net_settings_toggle),
-            note = stringResource(
-                R.string.net_settings_summary,
-                settings.netSubnetBase,
-                settings.netDhcpStart,
-                settings.netDhcpEnd,
-                settings.netCustomDns.ifBlank { stringResource(R.string.net_dns_auto) }
-            ),
-            click = {
-                editNetSettings = !editNetSettings
-                settingsError = ""
-            }
-        ) {
-            Icon(painterResource(R.drawable.expand_more), null)
-        }
-        if (editNetSettings) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp, bottom = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("192.168.100", "192.168.122", "10.0.2", "172.16.10").forEach { preset ->
-                        val active = subnetInput.trim() == preset
-                        FilterChip(
-                            selected = active,
-                            onClick = { subnetInput = preset; settingsError = "" },
-                            label = { Text("$preset.0/24", fontFamily = FontFamily.Monospace) }
-                        )
-                    }
-                }
-                ALSTextField(
-                    stringResource(R.string.net_subnet_label),
-                    subnetInput,
-                    supporting = stringResource(R.string.net_subnet_hint)
-                ) { subnetInput = it; settingsError = "" }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    ALSTextField(stringResource(R.string.net_dhcp_start), dhcpStartInput, Modifier.weight(1f), numeric = true) {
-                        dhcpStartInput = it; settingsError = ""
-                    }
-                    ALSTextField(stringResource(R.string.net_dhcp_end), dhcpEndInput, Modifier.weight(1f), numeric = true) {
-                        dhcpEndInput = it; settingsError = ""
-                    }
-                }
-                ALSTextField(
-                    stringResource(R.string.net_custom_dns),
-                    dnsInput,
-                    supporting = stringResource(R.string.net_custom_dns_hint),
-                    placeholder = "223.5.5.5, 1.1.1.1"
-                ) { dnsInput = it; settingsError = "" }
-                if (settingsError.isNotEmpty()) {
-                    Text(settingsError, style = MaterialTheme.typography.bodySmall, color = scheme.error)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button({
-                        val start = dhcpStartInput.trim().toIntOrNull()
-                        val end = dhcpEndInput.trim().toIntOrNull()
-                        when {
-                            !AppConfig.isValidSubnetBase(subnetInput) -> settingsError = ctx.getString(R.string.net_subnet_invalid)
-                            start == null || end == null || start !in 2..250 || end !in start..254 ->
-                                settingsError = ctx.getString(R.string.net_dhcp_invalid)
-                            else -> {
-                                settings = AppSettings.update(ctx) {
-                                    it.copy(
-                                        netSubnetBase = AppConfig.normalizeSubnetBase(subnetInput),
-                                        netDhcpStart = start,
-                                        netDhcpEnd = end,
-                                        netCustomDns = dnsInput.trim(),
-                                    )
-                                }
-                                editNetSettings = false
-                                settingsError = ""
-                                refreshTick++
-                                Toast.makeText(ctx, ctx.getString(R.string.net_settings_saved), Toast.LENGTH_LONG).show()
-                            }
-                        }
-                    }) { Text(stringResource(R.string.action_save)) }
-                    TextButton({
-                        subnetInput = AppConfig.DEFAULT_NET_SUBNET_BASE
-                        dhcpStartInput = AppConfig.DEFAULT_NET_DHCP_START.toString()
-                        dhcpEndInput = AppConfig.DEFAULT_NET_DHCP_END.toString()
-                        dnsInput = ""
-                        settingsError = ""
-                    }) { Text(stringResource(R.string.action_reset)) }
-                }
+                delay(2000)
             }
         }
     }
-
-    // 2. Active VM Connections (live DHCP leases, MAC, traffic counters)
     if (runtime.isNotEmpty()) {
         Caption(stringResource(R.string.net_section_live))
-        runtime.forEach { (_, pair) ->
-            val (slot, conf) = pair
-            if (!conf.network) return@forEach
+        runtime.forEach { (slot, conf) ->
             val liveState = liveStates[slot]
             var showManual by remember(slot, conf.name) { mutableStateOf(false) }
             Panel {
@@ -436,15 +510,22 @@ internal fun Networks(
                             color = scheme.onSurfaceVariant
                         )
                     }
-                    Text(stringResource(R.string.net_online_badge), style = MaterialTheme.typography.labelMedium, color = scheme.primary, fontWeight = FontWeight.SemiBold)
+                    val worker = VMRuntime.workers[slot]
+                    val profileId = worker.currentLaunch?.profileId
+                    if (profileId != null && worker.state == VMRunState.Running) {
+                        TextButton({ shutdown(profileId) }) { Text(stringResource(R.string.vm_menu_shutdown)) }
+                    } else if (!conf.usesSwitch || liveState != null) {
+                        Text(stringResource(R.string.net_online_badge), style = MaterialTheme.typography.labelMedium,
+                            color = scheme.primary, fontWeight = FontWeight.SemiBold)
+                    }
                 }
                 HorizontalDivider(color = scheme.outlineVariant)
                 val now = System.currentTimeMillis()
                 conf.networks.forEach { mode ->
                     val idx = VMNetwork.index(slot, mode)
-                    val tap = "tap$idx"
+                    val tap = if (conf.usesSwitch) "vm$idx" else "tap$idx"
                     val nic = liveState?.nics?.firstOrNull { it.device == tap }
-                    val gw = nic?.gateway ?: VMNetwork.gatewayFor(idx, settings)
+                    val gw = nic?.gateway ?: conf.prefix(mode, idx) + ".1"
                     val lease = nic?.leases?.firstOrNull()
                     val leasedIp = lease?.ip
                     Row(
@@ -455,8 +536,17 @@ internal fun Networks(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            val route = if (mode != "nat") "" else {
+                                val iface = liveState?.egressInterface
+                                val exit = when {
+                                    !iface.isNullOrBlank() -> iface
+                                    liveState != null && conf.uplink != NetworkUplink.AUTO -> stringResource(R.string.net_uplink_offline)
+                                    else -> stringResource(conf.uplink.label)
+                                }
+                                "  ·  $exit"
+                            }
                             Text(
-                                "${networkName(mode, ctx)}  ·  $tap",
+                                "${networkName(mode, ctx)}  ·  $tap$route",
                                 fontWeight = FontWeight.SemiBold,
                                 style = MaterialTheme.typography.bodyMedium
                             )
@@ -489,7 +579,7 @@ internal fun Networks(
                                     )
                                 }
                                 Text(
-                                    if (mode == "nat") stringResource(R.string.net_gw_dns_line, gw, gw)
+                                    if (mode == "nat") stringResource(R.string.net_gw_dns_line, gw, if (conf.usesSwitch) conf.dnsServers.ifBlank { gw } else gw)
                                     else stringResource(R.string.net_gw_only_line, gw),
                                     style = MaterialTheme.typography.bodySmall,
                                     fontFamily = FontFamily.Monospace,
@@ -513,7 +603,7 @@ internal fun Networks(
                 if (conf.networks.firstOrNull() == "nat" && conf.tcpForwards.isNotEmpty()) {
                     HorizontalDivider(color = scheme.outlineVariant)
                     val targetIp = liveState?.nics?.firstOrNull { it.mode == "nat" }?.leases?.firstOrNull()?.ip
-                        ?: VMNetwork.defaultGuestIpFor(slot, settings)
+                        ?: conf.prefix("nat", slot) + "." + (if (conf.netPrefix.isEmpty()) settings.netDhcpStart else conf.poolStart)
                     Column(Modifier.padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         conf.tcpForwards.forEach { (h, g) ->
                             Text(
@@ -526,17 +616,18 @@ internal fun Networks(
                     }
                 }
                 if (conf.networks.any { it != "isolated" }) {
-                    val primaryIdx = VMNetwork.index(slot, conf.networks.first())
+                    val primary = conf.networks.first { it != "isolated" }
+                    val primaryIdx = VMNetwork.index(slot, primary)
                     val primaryNic = liveState?.nics?.firstOrNull { it.index == primaryIdx }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton({ showManual = !showManual }) {
                             Text(stringResource(if (showManual) R.string.net_manual_hide else R.string.net_manual_show))
                         }
                     }
-                    if (showManual) {
-                        val ip = primaryNic?.leases?.firstOrNull()?.ip ?: VMNetwork.defaultGuestIpFor(primaryIdx, settings)
-                        val gw = primaryNic?.gateway ?: VMNetwork.gatewayFor(primaryIdx, settings)
-                        val summary = stringResource(R.string.net_manual_template, ip, gw)
+                    AnimatedVisibility(showManual) {
+                        val ip = primaryNic?.leases?.firstOrNull()?.ip ?: conf.prefix(primary, primaryIdx) + "." + (if (conf.netPrefix.isEmpty()) settings.netDhcpStart else conf.poolStart)
+                        val gw = primaryNic?.gateway ?: conf.prefix(primary, primaryIdx) + ".1"
+                        val summary = stringResource(R.string.net_manual_template, ip, gw, if (conf.usesSwitch) conf.dnsServers.ifBlank { gw } else gw)
                         Column(
                             Modifier
                                 .fillMaxWidth()
@@ -556,113 +647,168 @@ internal fun Networks(
         }
     }
 
-    // 3. All VMs Network Overview
-    Caption(stringResource(R.string.net_section_vms))
-    Panel {
-        if (profiles.isEmpty()) {
-            Caption(stringResource(R.string.net_no_vms))
-        }
-        profiles.forEach { (p, c) ->
-            val live = runtime[p.id]
-            val conf = live?.second ?: c ?: return@forEach
-            val modeText = if (!conf.network) {
-                stringResource(R.string.net_vm_disabled)
-            } else {
-                conf.networks.joinToString(" + ") { modeShortLabel(ctx, it) } +
-                    " · MTU ${conf.networkMtu}" +
-                    if (conf.tcpForwards.isNotEmpty()) " · " + stringResource(R.string.net_vm_forwards_count, conf.tcpForwards.size) else ""
-            }
-            val liveIp = live?.let { (slot, _) ->
-                liveStates[slot]?.nics?.firstOrNull { it.mode != "isolated" }?.leases?.firstOrNull()?.ip
-            }
-            Line(
-                title = conf.name,
-                note = when {
-                    liveIp != null -> "${stringResource(R.string.net_online_badge)} · $liveIp · $modeText"
-                    live != null -> "${stringResource(R.string.net_online_badge)} · $modeText"
-                    else -> modeText
-                },
-                click = { edit(p.id) }
-            ) {
-                if (liveIp != null) {
-                    TextButton({ copyText(ctx, "VM IP", liveIp) }) { Text(stringResource(R.string.net_copy_ip)) }
-                }
-                Icon(painterResource(R.drawable.next_vm), null)
-            }
-        }
-    }
 }
 
+private data class MediaIndex(val paths: List<String>, val references: Set<String>)
+
 @Composable
-internal fun catalog(iso: Boolean, revision: Int = 0): List<String> {
-    val dir = if (iso) "$alsDir/iso" else images
-    val paths by produceState(emptyList<String>(), dir, revision) {
+private fun mediaIndex(iso: Boolean, revision: Int): MediaIndex? = key(iso, revision) {
+    val index by produceState<MediaIndex?>(null) {
         value = withContext(Dispatchers.IO) {
-            runCatching {
+            val dir = if (iso) "$alsDir/iso" else images
+            val paths = runCatching {
                 rootRead("find $dir -maxdepth 1 -type f -print0")
                     .split('\u0000')
                     .filter { it.isNotBlank() && !it.contains('\n') }
                     .sorted()
             }.getOrDefault(emptyList())
+            val refs = AppSettings.load().let { if (iso) it.mediaIso else it.mediaDisk }
+            MediaIndex((paths + refs).distinct(), refs)
         }
     }
-    val refs = remember(iso, revision) {
-        AppSettings.load().let { if (iso) it.mediaIso else it.mediaDisk }
-    }
-    return (paths + refs).distinct()
+    index
 }
 
 @Composable
-internal fun DiskShelf(profiles: List<Pair<GzvmProfile, QemuGzvmConfig?>>, active: Boolean, tools: (String) -> Unit) {
+internal fun catalog(iso: Boolean): List<String> = mediaIndex(iso, 0)?.paths.orEmpty()
+
+// One su per bounded batch. Match stat output by the full path, never by line
+// number: a missing disk must not shift the identity tokens of its neighbours.
+internal fun mediaStats(
+    paths: List<String>,
+    read: (String) -> String = ::rootRead
+): Map<String, Pair<String, Long>> = buildMap {
+    val batch = linkedSetOf<String>()
+    val args = StringBuilder()
+    fun flush() {
+        if (batch.isEmpty()) return
+        val raw = runCatching { read("stat -c '%d:%i:%s:%Z:%b:%n'$args || :") }.getOrDefault("")
+        raw.lineSequence().forEach { line ->
+            val fields = line.split(':', limit = 6)
+            if (fields.size == 6 && fields[5] in batch && fields.take(5).all { it.toLongOrNull() != null }) {
+                put(fields[5], fields.take(4).joinToString(":") to fields[4].toLong() * 512L)
+            }
+        }
+        batch.clear()
+        args.clear()
+    }
+    for (path in paths) {
+        if (!path.startsWith('/') || path.any { it == '\u0000' || it == '\n' || it == '\r' }) continue
+        val arg = quote(path)
+        if (arg.length > 24000) continue
+        if (batch.size == 64 || args.length + arg.length > 24000) flush()
+        batch.add(path)
+        args.append(' ').append(arg)
+    }
+    flush()
+}
+
+@Composable
+internal fun DiskShelf(profiles: List<Pair<GzvmProfile, QemuGzvmConfig?>>, active: Boolean, snapshotPath: String = "", tools: (String) -> Unit) {
     val ctx = LocalContext.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    var selected by rememberSaveable { mutableStateOf("") }
+    var selected by rememberSaveable { mutableStateOf(snapshotPath) }
     val iso = tab == 1
     var revision by remember { mutableIntStateOf(0) }
     val kind = if (iso) "iso" else "disk"
-    val local = catalog(iso, revision)
+    val index = mediaIndex(iso, revision)
     val scope = rememberCoroutineScope()
     var feedback by remember(tab) { mutableStateOf("") }
     var pathInput by rememberSaveable(tab) { mutableStateOf("") }
-    var adding by rememberSaveable(tab) { mutableStateOf(false) }
-    val refs = remember(iso, revision) {
-        AppSettings.load().let { if (iso) it.mediaIso else it.mediaDisk }
-    }
+    var pending by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var deleting by remember { mutableStateOf(false) }
+    val scheme = MaterialTheme.colorScheme
+    val refs = index?.references.orEmpty()
     fun register(op: String, path: String) {
         scope.launch {
             runCatching { withContext(Dispatchers.IO) { tool("media", op, kind, path) } }.onSuccess {
-                revision++; adding = false; selected = ""; pathInput = ""
+                revision++; selected = ""; pathInput = ""
                 feedback = ctx.getString(if (op == "add") R.string.disk_ref_added_msg else R.string.disk_ref_removed_msg)
             }.onFailure { feedback = it.message.orEmpty() }
         }
     }
-    val owners = profiles.flatMap { (_, c) ->
-        if (c == null) emptyList()
-        else (if (iso) c.isoPaths else c.diskPaths).filter { it.isNotBlank() }.map { it to c.name }
-    }.groupBy({ it.first }, { it.second })
-    val paths = (local + owners.keys).distinct()
-    val sizes by produceState(emptyMap<String, Long>(), paths) {
-        value = withContext(Dispatchers.IO) {
-            paths.mapNotNull { path ->
-                runCatching { path to rootRead("stat -c %b " + quote(path)).trim().toLong() * 512 }.getOrNull()
-            }.toMap()
+    val owners = remember(profiles, iso) {
+        profiles.flatMap { (_, c) ->
+            if (c == null) emptyList()
+            else (if (iso) c.isoPaths else c.diskPaths).filter { it.isNotBlank() }.map { it to c.name }
+        }.groupBy({ it.first }, { it.second })
+    }
+    val paths = remember(index, owners) { index?.let { (it.paths + owners.keys).distinct() }.orEmpty() }
+    val stats by key(iso, revision, paths) {
+        produceState(emptyMap<String, Pair<String, Long>>()) {
+            value = withContext(Dispatchers.IO) { mediaStats(paths) }
         }
     }
+    val sizes = remember(stats) { stats.mapValues { it.value.second } }
+    fun managed(path: String) = File(path).parent == (if (iso) "$alsDir/iso" else images) && !File(path).name.startsWith(".")
+    fun used(path: String) = owners[path].orEmpty().isNotEmpty()
+    @Composable fun deleteButton(path: String, compact: Boolean) {
+        val token = stats[path]?.first
+        val enabled = !deleting && token != null && !active && !used(path) && profiles.none { it.second == null }
+        val click = { if (token != null) pending = path to token }
+        val title = stringResource(R.string.disk_delete_file)
+        if (compact) IconButton(click, enabled = enabled, colors = IconButtonDefaults.iconButtonColors(contentColor = scheme.error)) {
+            Icon(painterResource(R.drawable.lu_trash_2), title, Modifier.size(20.dp))
+        } else TextButton(click, enabled = enabled, colors = ButtonDefaults.textButtonColors(contentColor = scheme.error)) {
+            Icon(painterResource(R.drawable.lu_trash_2), null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(title)
+        }
+    }
+    pending?.let { (path, token) ->
+        AlertDialog(onDismissRequest = { pending = null }, title = { Text(stringResource(R.string.disk_delete_file)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(path, fontFamily = FontFamily.Monospace)
+                    Text(stringResource(R.string.disk_detail_actual, sizes[path]?.let(::bytes) ?: stringResource(R.string.disk_size_unknown)))
+                    Text(stringResource(R.string.disk_delete_confirm))
+                }
+            },
+            dismissButton = { TextButton({ pending = null }) { Text(stringResource(R.string.action_cancel)) } },
+            confirmButton = {
+                Button({
+                    pending = null
+                    deleting = true
+                    feedback = ""
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { tool("disk", "delete", path, token) }
+                            selected = ""
+                            feedback = ctx.getString(R.string.disk_deleted)
+                        } catch (e: Exception) {
+                            feedback = ctx.getString(R.string.disk_delete_blocked, e.message.orEmpty())
+                        } finally {
+                            revision++
+                            deleting = false
+                        }
+                    }
+                }, enabled = !active && !used(path) && token == stats[path]?.first,
+                    colors = ButtonDefaults.buttonColors(containerColor = scheme.error, contentColor = scheme.onError)) {
+                    Text(stringResource(R.string.action_delete))
+                }
+            })
+    }
+    if (deleting) SlowProgress()
     if (!active && !iso && selected.isEmpty()) PendingDisks(owners) { revision++ }
     if (selected.isNotEmpty()) {
         BackHandler { selected = "" }
-        Head(stringResource(R.string.disk_detail_title), File(selected).name) { Action(stringResource(R.string.action_back)) { selected = "" } }
+        PageTitle(stringResource(R.string.disk_detail_title)) { Action(stringResource(R.string.action_back)) { selected = "" } }
         Panel {
             SelectionContainer { Caption(selected) }
             Caption(stringResource(R.string.disk_detail_refs, owners[selected]?.joinToString() ?: stringResource(R.string.disk_detail_none)))
             Caption(stringResource(R.string.disk_detail_actual, sizes[selected]?.let(::bytes) ?: stringResource(R.string.disk_size_unknown)))
             if (selected in refs) TextButton({ register("remove", selected) }) { Text(stringResource(R.string.disk_ref_remove_btn)) }
-            if (selected !in local) TextButton({ register("add", selected) }) { Text(stringResource(R.string.disk_ref_add_btn)) }
+            if (managed(selected) && selected !in refs) {
+                deleteButton(selected, false)
+                if (active || used(selected)) Text(stringResource(R.string.disk_delete_busy),
+                    style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
+            if (index != null && selected !in index.paths) TextButton({ register("add", selected) }) { Text(stringResource(R.string.disk_ref_add_btn)) }
             if (feedback.isNotBlank()) Caption(feedback)
             if (!active && !iso) Action(stringResource(R.string.disk_convert_branch_btn)) { tools(selected) }
         }
         if (active) { Caption(stringResource(R.string.disk_stop_vms_inspect)); return }
-        var page by remember(selected) { mutableIntStateOf(0) }
+        var page by rememberSaveable(selected) { mutableIntStateOf(if (selected == snapshotPath) 1 else 0) }
         var version by remember(selected) { mutableIntStateOf(0) }
         if (!iso) Strip(
             listOf(
@@ -688,37 +834,62 @@ internal fun DiskShelf(profiles: List<Pair<GzvmProfile, QemuGzvmConfig?>>, activ
         if (!iso && page == 0 && chain.startsWith("[")) OfflineDisk(selected, JSONArray(chain))
         return
     }
-    Head(stringResource(R.string.disk_shelf_title), stringResource(R.string.disk_shelf_sub)) {
-        if (!active) Action("＋ " + stringResource(R.string.action_new)) { tools("") }
+    PageTitle(stringResource(R.string.disk_shelf_title)) {
+        if (!active) NewButton { tools("") }
     }
     Strip(listOf(stringResource(R.string.disk_tab_virtual), stringResource(R.string.disk_tab_iso)), tab) { tab = it }
-    TextButton({ adding = !adding }) { Text(if (adding) stringResource(R.string.action_cancel) else stringResource(R.string.disk_ref_add_toggle)) }
-    if (adding) Panel {
-        ALSTextField(stringResource(R.string.disk_ref_path), pathInput, path = true, trailing = { ImagePicker(iso, pathInput) { pathInput = it } }) { pathInput = it }
-        Caption(stringResource(R.string.disk_ref_keep_hint))
-        TextButton({ register("add", pathInput) }, enabled = pathInput.startsWith("/")) { Text(stringResource(R.string.disk_ref_add_btn)) }
-    }
     if (feedback.isNotBlank()) Caption(feedback)
-    Caption(
-        stringResource(R.string.disk_count_summary, paths.size, bytes(sizes.values.sum())) +
-            if (sizes.size < paths.size) stringResource(R.string.disk_count_partial) else ""
-    )
-    if (paths.isEmpty()) Blank(
-        R.drawable.disc_vm,
-        stringResource(R.string.disk_empty_title),
-        if (iso) stringResource(R.string.disk_empty_iso, "$alsDir/iso") else stringResource(R.string.disk_empty_disk)
-    )
+    if (index == null) SlowProgress()
+    else if (paths.isEmpty()) Blank(R.drawable.lu_disc_3, stringResource(R.string.disk_empty_title))
     paths.forEach { path ->
-        Panel {
-            Entry(
-                if (iso) R.drawable.disc_vm else R.drawable.storage, File(path).name,
-                (if (path in local && path !in refs) stringResource(R.string.disk_source_local) else stringResource(R.string.disk_source_ext)) +
-                    "    ·    " + (sizes[path]?.let(::bytes) ?: stringResource(R.string.disk_size_unknown))
-            ) { selected = path }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Caption(owners[path]?.joinToString("   /   ") ?: stringResource(R.string.disk_unused))
+        val file = File(path)
+        val actual = sizes[path]
+        val length = stats[path]?.first?.split(':')?.getOrNull(2)?.toLongOrNull()
+        val unknown = stringResource(R.string.disk_size_unknown)
+        val localFile = managed(path) && path !in refs
+        Surface(Modifier.fillMaxWidth().padding(bottom = 10.dp), shape = RoundedCornerShape(14.dp),
+            color = scheme.surfaceContainerLow) {
+            Column(Modifier.clickable { selected = path; feedback = "" }.padding(horizontal = 15.dp, vertical = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Glyph(if (iso) R.drawable.lu_disc_3 else R.drawable.lu_hard_drive)
+                    Column(Modifier.weight(1f)) {
+                        Text(file.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    Glyph(R.drawable.lu_chevron_right, scheme.onSurfaceVariant)
+                }
+                Row(Modifier.fillMaxWidth().padding(vertical = 14.dp)) {
+                    @Composable fun RowScope.amount(title: Int, n: Long?) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(title), color = scheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                            Text(n?.let(::bytes) ?: unknown, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    amount(R.string.disk_allocate, actual)
+                    amount(R.string.disk_length, length)
+                }
+                HorizontalDivider(color = scheme.outlineVariant)
+                Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Glyph(R.drawable.lu_server, scheme.onSurfaceVariant)
+                    Text(owners[path]?.joinToString(" / ") ?: stringResource(R.string.disk_unused),
+                        Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (localFile) deleteButton(path, true)
+                    else Text(stringResource(R.string.disk_source_ext), style = MaterialTheme.typography.labelMedium, color = scheme.primary)
+                }
+            }
         }
     }
+    Panel {
+        DisclosureRow(R.drawable.lu_plus, stringResource(R.string.disk_shelf_link)) { close ->
+            ALSTextField(stringResource(R.string.disk_ref_path), pathInput, path = true,
+                trailing = { ImagePicker(iso, pathInput) { pathInput = it } }) { pathInput = it }
+            FilledTonalButton({ register("add", pathInput); close() }, enabled = pathInput.startsWith("/")) {
+                Text(stringResource(R.string.disk_ref_add_btn))
+            }
+        }
+    }
+    if (paths.size > 1) Caption(stringResource(R.string.disk_count_summary, paths.size, bytes(sizes.values.sum())) +
+        if (sizes.size < paths.size) stringResource(R.string.disk_count_partial) else "")
 }
 
 @Composable
@@ -726,7 +897,6 @@ private fun DependencyTree(selected: String, paths: List<String>, owners: Map<St
     val graph by produceState("", paths, selected) {
         value = withContext(Dispatchers.IO) { runCatching { tool("disk", "graph", *(paths + selected).distinct().toTypedArray()) }.getOrElse { it.toString() } }
     }
-    Caption(stringResource(R.string.disk_tree_caption))
     if (graph.isEmpty()) { SlowProgress(); return }
     if (!graph.startsWith("{")) { Text(graph); return }
     val data = JSONObject(graph)
@@ -862,7 +1032,6 @@ private fun OfflineDisk(path: String, chain: JSONArray) {
             ALSTextField(stringResource(R.string.offline_new_name), name) { name = it }
             if (code == "grow") ALSTextField(stringResource(R.string.offline_target_mib), size, numeric = true) { size = it }
             Caption("$source → $target")
-            Caption(stringResource(R.string.offline_keep_hint))
         }
         TextButton({
             busy = true

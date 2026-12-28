@@ -3,7 +3,6 @@ package sui.k.als.qemu.gzvm
 import android.system.Os
 import android.system.OsConstants
 import sui.k.als.qemu.vm.VMBackend
-import sui.k.als.qemu.vm.VMNative
 import sui.k.als.qemu.vm.VMNetwork
 import sui.k.als.Log
 import java.io.File
@@ -94,7 +93,8 @@ object QemuGzvmPreflight {
     }
 
     internal fun run(config: QemuGzvmConfig) {
-        // Stage the signed APK's firmware as the app user before entering root.
+        sui.k.als.RootHost.requireRoot()
+        // Stage the signed APK's firmware.
         fun stage(asset: String, path: String) {
             val target = android.util.AtomicFile(File(path))
             val output = target.startWrite()
@@ -115,13 +115,8 @@ object QemuGzvmPreflight {
             }
         }
         GzvmModule.prepare()
-        val error = VMNative.grantRoot()
-        check(error == 0) {
-            "KernelSU direct root failed: ${Os.strerror(error)} ($error)"
-        }
-        check(Os.geteuid() == 0) { "KernelSU did not elevate the QEMU thread" }
         Log.flush()
-        Log.info("QEMU-GZVM", "root granted")
+        Log.info("QEMU-GZVM", "root process verified")
         try {
             verifyFiles(config)
             lockMedia(config)
@@ -140,9 +135,9 @@ object QemuGzvmPreflight {
                         "Check device availability and permissions.", it)
             }
         }
-        if (config.network) {
+        if (config.network && !config.usesSwitch) {
             verifyDevice("/dev/tun")
-            VMNetwork.current.configureNetworks(config.networks, config.tcpForwards, config.networks.associateWith { config.networkMtu })
+            VMNetwork.current.configureNetworks(config)
         }
     }
 
@@ -176,7 +171,7 @@ object QemuGzvmPreflight {
         val fd = try {
             Os.open(path, OsConstants.O_RDWR or OsConstants.O_CLOEXEC, 0)
         } catch (error: Exception) {
-            throw IllegalStateException("QEMU root thread cannot open $path: ${error.message}", error)
+            throw IllegalStateException("QEMU root process cannot open $path: ${error.message}", error)
         }
         Os.close(fd)
     }

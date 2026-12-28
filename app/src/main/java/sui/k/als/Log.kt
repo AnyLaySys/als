@@ -1,6 +1,8 @@
 package sui.k.als
 
 import android.content.*
+import android.system.Os
+import android.system.OsConstants.*
 import java.io.*
 
 internal object Log {
@@ -26,7 +28,7 @@ internal object Log {
             }
             writeLocked(record("I", "ALS", "process started"))
         }
-        runCatching { System.loadLibrary("alg") }.onFailure {
+        runCatching { System.load(File(context.applicationInfo.nativeLibraryDir, "libalg.so").path) }.onFailure {
             error("ALS", "native log capture could not load", it)
         }
     }
@@ -38,6 +40,25 @@ internal object Log {
     fun error(tag: String, message: String, error: Throwable? = null) {
         val detail = if (error == null) message else "$message\n${error.stackTraceText()}"
         write("E", tag, detail)
+    }
+
+    // The independent manager has no process-wide log target. Only append
+    // to the app-owned file created for this run, even after controller death.
+    fun switchEvent(run: RunFiles, message: String, error: Boolean = false) {
+        runCatching {
+            val file = run.base.resolve("network.log")
+            val fd = Os.open(file.path, O_WRONLY or O_APPEND or O_NOFOLLOW or O_NONBLOCK, 0)
+            try {
+                val stat = Os.fstat(fd)
+                check(S_ISREG(stat.st_mode) && stat.st_uid == ALSApplication.instance.applicationInfo.uid)
+                if (stat.st_size < 16L * 1024 * 1024) {
+                    val line = record(if (error) "E" else "I", "Network", message).toByteArray()
+                    Os.write(fd, line, 0, line.size)
+                }
+            } finally {
+                Os.close(fd)
+            }
+        }.onFailure { android.util.Log.w("ALS", "Cannot append switch event", it) }
     }
 
     fun flush() = Unit

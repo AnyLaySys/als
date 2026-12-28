@@ -10,6 +10,10 @@
 | **Gunyah** | `-accel gunyah` | [Qualcomm Gunyah Hypervisor for QEMU](https://github.com/AnyLaySys/qemu-gunyah) |
 | **GZVM** | `-accel gzvm` | [MediaTek GenieZone Hypervisor for QEMU](https://github.com/AnyLaySys/qemu-gzvm) |
 
+## 文档
+
+[操作速查](docs/quick-start.md) · [终端命令](docs/als-cli.md) · [性能调研与验证](docs/performance.md)
+
 ## 构建
 
 在 Linux / WSL 的 ALS 根目录执行：

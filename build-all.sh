@@ -164,6 +164,8 @@ if [[ "$(uname -m)" == "aarch64" && -x "$TOOLS/aapt2" ]]; then
   GRADLE_EXTRA+=("-Pandroid.aapt2FromMavenOverride=$TOOLS/aapt2")
 fi
 
+./scripts/build-switch.sh --if-needed
+./scripts/build-powerd.sh
 ./gradlew assembleDebug assembleRelease --no-daemon --max-workers=2 \
   "-Dorg.gradle.jvmargs=-Xmx2048m -XX:ActiveProcessorCount=2 -XX:+UseSerialGC -Dfile.encoding=UTF-8" \
   -Pkotlin.compiler.execution.strategy=in-process \

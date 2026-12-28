@@ -1,6 +1,11 @@
 package sui.k.als
 
 import android.content.Context
+import androidx.compose.ui.text.style.TextOverflow
+import com.patrykandpatrick.vico.compose.cartesian.*
+import com.patrykandpatrick.vico.compose.cartesian.data.*
+import com.patrykandpatrick.vico.compose.cartesian.layer.*
+import com.patrykandpatrick.vico.compose.common.Fill
 import androidx.activity.compose.BackHandler
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.*
@@ -36,50 +41,29 @@ internal fun JSONArray.rows() = List(length()) { getJSONObject(it) }
 
 @Composable
 internal fun Strip(names: List<String>, index: Int, change: (Int) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(bottom = 14.dp).background(colors.surfaceContainerLow, RoundedCornerShape(15.dp)).padding(4.dp)) {
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
         names.forEachIndexed { i, label ->
-            val on = index == i
-            Box(
-                Modifier.weight(1f).background(if (on) colors.primaryContainer else Color.Transparent, RoundedCornerShape(11.dp))
-                    .clickable { change(i) }.heightIn(min = 40.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(label, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = if (on) colors.onPrimaryContainer else colors.onSurfaceVariant)
+            SegmentedButton(selected = index == i, onClick = { change(i) }, icon = {},
+                shape = SegmentedButtonDefaults.itemShape(i, names.size, RoundedCornerShape(8.dp)),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)) {
+                Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
 }
 
 @Composable
-internal fun Head(title: String, note: String, action: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(bottom = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            if (note.isNotBlank()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        action()
+internal fun Action(label: String, go: () -> Unit) {
+    FilledTonalButton(onClick = go, contentPadding = PaddingValues(horizontal = 14.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
     }
 }
 
 @Composable
-internal fun Action(label: String, go: () -> Unit) {
-    val c = MaterialTheme.colorScheme
-    Text(
-        label,
-        Modifier.background(c.primaryContainer, RoundedCornerShape(12.dp)).clickable(onClick = go).padding(14.dp, 11.dp),
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp,
-        color = c.onPrimaryContainer
-    )
-}
-
-@Composable
-internal fun Blank(icon: Int, title: String, note: String) {
+internal fun Blank(icon: Int, title: String) {
     Column(Modifier.fillMaxWidth().padding(vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Glyph(icon)
         Text(title, Modifier.padding(top = 14.dp), fontWeight = FontWeight.Bold)
-        Caption(note)
     }
 }
 
@@ -128,24 +112,28 @@ private fun Plot(label: String, value: String, values: List<Float>, tint: Color,
     Column(Modifier.padding(vertical = 10.dp)) {
         Text(label, color = c.onSurfaceVariant, fontSize = 13.sp)
         Text(value, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-        Canvas(Modifier.fillMaxWidth().padding(top = 10.dp).height(38.dp)) {
-            val h = size.height - 4.dp.toPx()
-            for (y in 0..2) drawLine(c.outlineVariant, androidx.compose.ui.geometry.Offset(0f, h * y / 2), androidx.compose.ui.geometry.Offset(size.width, h * y / 2))
-            if (values.isEmpty()) return@Canvas
-            val max = maxOf(values.maxOrNull() ?: 0f, minimum)
-            val path = androidx.compose.ui.graphics.Path()
-            val step = (size.width - 8.dp.toPx()) / 39
-            val start = 4.dp.toPx() + step * (40 - values.size)
-            var end = androidx.compose.ui.geometry.Offset.Zero
-            values.forEachIndexed { i, v ->
-                end = androidx.compose.ui.geometry.Offset(start + step * i, h * (1 - v / max) + 2.dp.toPx())
-                if (i == 0) path.moveTo(end.x, end.y) else path.lineTo(end.x, end.y)
-            }
-            drawPath(path, tint, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
-            path.lineTo(end.x, h); path.lineTo(start, h); path.close()
-            drawPath(path, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(tint.copy(alpha = .26f), Color.Transparent)))
-            drawCircle(tint, 3.dp.toPx(), end)
+        if (values.size < 2) {
+            Spacer(Modifier.height(52.dp))
+            return@Column
         }
+        // Defer Vico setup until there is a segment to draw.
+        val model = remember(values) {
+            CartesianChartModel(LineCartesianLayerModel.build {
+                series((40 - values.size until 40).toList(), values)
+            })
+        }
+        val line = LineCartesianLayer.rememberLine(LineCartesianLayer.LineFill.single(Fill(tint)))
+        val upper = maxOf(minimum, values.maxOrNull() ?: 0f)
+        val bounds = remember(upper) {
+            CartesianLayerRangeProvider.fixed(0.0, 39.0, 0.0, upper.toDouble())
+        }
+        CartesianChartHost(
+            chart = rememberCartesianChart(rememberLineCartesianLayer(
+                lineProvider = LineCartesianLayer.LineProvider.series(line), rangeProvider = bounds)),
+            model = model,
+            modifier = Modifier.fillMaxWidth().height(52.dp).padding(vertical = 6.dp),
+            scrollState = rememberVicoScrollState(scrollEnabled = false)
+        )
     }
 }
 
@@ -158,7 +146,19 @@ private fun Performance(names: Map<String, String?>, target: String, select: (St
     val w = workers.getOrNull(index)
     val pid = w?.pid ?: 0
     val launch = w?.currentLaunch
-    val taps = remember(launch) { launch?.let { parseQemuGzvmConfigJson(it.configuration) }?.takeIf { it.network }?.networks.orEmpty().map { "tap" + VMNetwork.index(w!!.slot, it) } }
+    val network = remember(launch) {
+        launch?.takeIf { it.backend == VMBackend.Gzvm }?.let { parseQemuGzvmConfigJson(it.configuration) }
+            ?.takeIf { it.network }
+    }
+    val switch = network?.usesSwitch == true
+    val taps = remember(launch, network, w) {
+        when {
+            switch || w == null -> emptyList()
+            launch?.backend == VMBackend.Gunyah ->
+                if (JSONObject(launch.configuration).optBoolean("network", true)) listOf("tap0") else emptyList()
+            else -> network?.networks.orEmpty().map { "tap" + VMNetwork.index(w.slot, it) }
+        }
+    }
     val activity = ctx as androidx.activity.ComponentActivity
     var pause by rememberSaveable { mutableStateOf(false) }
     var points by remember(launch, pid) { mutableStateOf(listOf<Point>()) }
@@ -172,7 +172,10 @@ private fun Performance(names: Map<String, String?>, target: String, select: (St
                     var prev: Reading? = null
                     var next = android.os.SystemClock.elapsedRealtime()
                     while (isActive) {
-                        val r = runCatching { sampler.sample(pid, taps) }.getOrNull()
+                        val r = runCatching { sampler.sample(pid, taps).let { reading ->
+                            val nic = if (switch && w != null) UserSwitch.live(w.slot)?.nics?.firstOrNull() else null
+                            if (nic != null) reading.copy(sent = nic.txBytes, received = nic.rxBytes) else reading
+                        } }.getOrNull()
                         val old = prev
                         if (r == null) {
                             note = ctx.getString(R.string.mon_perf_temp_fail)
@@ -224,19 +227,19 @@ private fun Performance(names: Map<String, String?>, target: String, select: (St
                     Plot(stringResource(if (w == null) R.string.mon_cpu_host else R.string.mon_cpu_vm), last?.cpu?.let { "%.1f %%".format(it) } ?: "—", points.mapNotNull { it.cpu }, c.primary, 100f)
                 }
                 Column(Modifier.weight(1f)) {
-                    Plot(stringResource(if (w == null) R.string.mon_mem_host else R.string.mon_mem_vm), last?.let { bytes(it.rss) } ?: "—", points.map { it.rss.toFloat() }, Color(0xff37ada1))
+                    Plot(stringResource(if (w == null) R.string.mon_mem_host else R.string.mon_mem_vm), last?.let { bytes(it.rss) } ?: "—", points.map { it.rss.toFloat() }, if (isSystemInDarkTheme()) Color(0xff37ada1) else c.tertiary)
                 }
             }
         }
-        if (w == null || taps.isNotEmpty()) Panel {
+        if (w == null || switch || taps.isNotEmpty()) Panel {
             Text(
-                if (w == null) stringResource(R.string.mon_net_host) else stringResource(R.string.mon_net_vm, taps.joinToString(" + ")),
+                if (w == null) stringResource(R.string.mon_net_host) else stringResource(R.string.mon_net_vm, if (switch) "gVisor" else taps.joinToString(" + ")),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
             )
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Column(Modifier.weight(1f)) { Plot(stringResource(R.string.mon_net_rx), last?.received?.let { bytes(it) + "/s" } ?: "—", points.mapNotNull { it.received?.toFloat() }, c.primary) }
-                Column(Modifier.weight(1f)) { Plot(stringResource(R.string.mon_net_tx), last?.sent?.let { bytes(it) + "/s" } ?: "—", points.mapNotNull { it.sent?.toFloat() }, Color(0xffde9153)) }
+                Column(Modifier.weight(1f)) { Plot(stringResource(R.string.mon_net_tx), last?.sent?.let { bytes(it) + "/s" } ?: "—", points.mapNotNull { it.sent?.toFloat() }, c.pendingColor) }
             }
         } else Caption(stringResource(R.string.mon_no_net_iface))
         if (w != null) Action(stringResource(R.string.mon_collect_diag)) { exec(arrayOf("diagnose", ids[index])) }
@@ -273,9 +276,10 @@ private fun records(lines: List<String>): List<Event> = buildList {
 }
 private fun tail(file: File, limit: Int): List<String> {
     return java.io.RandomAccessFile(file, "r").use { f ->
-        val offset = (f.length() - limit).coerceAtLeast(0)
+        val length = f.length()
+        val offset = (length - limit).coerceAtLeast(0)
         f.seek(offset)
-        val data = ByteArray((f.length() - offset).toInt())
+        val data = ByteArray((length - offset).toInt())
         f.readFully(data)
         data.decodeToString().lines().drop(if (offset > 0) 1 else 0).filter { it.isNotBlank() }
     }
@@ -285,7 +289,7 @@ private fun EventLine(e: Event, wrap: Boolean) {
     val c = MaterialTheme.colorScheme
     val tint = when {
         e.error -> c.error
-        e.level == "W" -> Color(0xffdc9048)
+        e.level == "W" -> c.pendingColor
         else -> c.primary
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
@@ -298,9 +302,43 @@ private fun EventLine(e: Event, wrap: Boolean) {
     HorizontalDivider(color = c.outlineVariant)
 }
 
+private data class LogVersion(val file: File, val inode: Long, val size: Long, val seconds: Long, val nanos: Long)
+
+private fun version(file: File) = android.system.Os.stat(file.path).run {
+    LogVersion(file, st_ino, st_size, st_mtim.tv_sec, st_mtim.tv_nsec)
+}
+
+private data class SearchResult(val events: List<Event>, val firstError: Int, val truncated: Boolean)
+
+private fun filterLog(data: List<Event>, query: String, level: Int, from: String, until: String, cleared: Long): SearchResult {
+    var first = -1
+    var length = -1L
+    val events = buildList {
+        for (e in data) {
+            if ((cleared != 0L && e.ms <= cleared) || (from.isNotEmpty() && e.time < from) ||
+                (until.isNotEmpty() && e.time.take(until.length) > until) ||
+                (level != 0 && !eLevel(e, level)) || (query.isNotEmpty() && !e.toString().contains(query, true))) continue
+            if (first < 0 && e.error) first = size
+            length += e.time.length + e.level.length + e.source.length + e.message.length + 5L
+            add(e)
+        }
+    }
+    return SearchResult(events, first, length > 200000)
+}
+
+private fun copyLog(lines: List<Event>) = buildString {
+    for (line in lines) {
+        if (isNotEmpty()) appendLine()
+        val text = line.toString()
+        append(text, 0, minOf(text.length, 200000 - length))
+        if (length >= 200000) break
+    }
+}
+
 @Composable
 internal fun Reader(id: String, title: String, close: () -> Unit) {
     val ctx = LocalContext.current
+    val lifecycle = (ctx as androidx.activity.ComponentActivity).lifecycle
     val log by produceState<RunFiles?>(null, id) {
         value = withContext(Dispatchers.IO) { if (id == "system") RunFiles.forSystem() else RunFiles.all().find { it.run == id } }
     }
@@ -310,28 +348,33 @@ internal fun Reader(id: String, title: String, close: () -> Unit) {
         androidx.compose.ui.window.Dialog(close, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
             val live = VMRuntime.workers.any { it.busy && it.currentLaunch?.runId == id }
             val files by produceState(emptyList<Pair<File, Long>>(), run, live) {
-                do {
-                    value = withContext(Dispatchers.IO) { run?.channels().orEmpty().map { it to (it.length() + File(it.path + ".1").length()) } }
-                    if (live) delay(2000)
-                } while (live && isActive)
+                lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+                    do {
+                        value = withContext(Dispatchers.IO) { run?.channels().orEmpty().map { it to (it.length() + File(it.path + ".1").length()) } }
+                        if (live) delay(2000)
+                    } while (live && isActive)
+                }
             }
-            val meta = remember(run, live) { run?.metadata() }
+            val meta by produceState<JSONObject?>(null, run, live) {
+                value = withContext(Dispatchers.IO) { runCatching { run?.metadata() }.getOrNull() }
+            }
             ALSScaffold(
                 title,
-                stringResource(if (id == "system") R.string.log_global else if (live) R.string.vm_status_running else R.string.log_boot_record),
                 close
             ) { p ->
                 LazyColumn(Modifier.padding(p), contentPadding = PaddingValues(18.dp)) {
-                    item {
-                        Head(
-                            stringResource(R.string.log_files_title),
-                            meta?.optLong("started")?.takeIf { it > 0 }?.let { stamp(it, "yyyy/MM/dd  HH:mm:ss") }.orEmpty() + "   ·   " + id.take(8)
-                        )
+                    if (id != "system") item {
+                        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(stringResource(R.string.log_run_id, id.take(8)), style = MaterialTheme.typography.labelMedium)
+                            meta?.optLong("started")?.takeIf { it > 0 }?.let {
+                                Text(stamp(it, "yyyy/MM/dd  HH:mm:ss"), style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
                     }
                     items(files) { (f, size) ->
                         val label = if (id == "system") RunFiles.systemLabel(ctx, f.nameWithoutExtension)
                         else RunFiles.channelLabel(ctx, f.nameWithoutExtension)
-                        Panel { Entry(R.drawable.logs_vm, label, f.name + "    " + bytes(size)) { file = f.name } }
+                        Panel { Entry(R.drawable.logs_vm, label, bytes(size)) { file = f.name } }
                     }
                     if (files.size > 1) item { TextButton({ file = "*" }) { Text(stringResource(R.string.log_merged_timeline)) } }
                     if (files.isEmpty()) item { Caption(stringResource(R.string.log_empty)) }
@@ -360,34 +403,41 @@ internal fun Reader(id: String, title: String, close: () -> Unit) {
     var level by rememberSaveable { mutableIntStateOf(0) }
     var follow by rememberSaveable { mutableStateOf(VMRuntime.workers.any { it.busy && it.currentLaunch?.runId == id }) }
     var refresh by remember { mutableIntStateOf(0) }
-    val activity = ctx as androidx.activity.ComponentActivity
-    val data by produceState(listOf<Event>(), id, refresh, follow) {
-        do {
-            if (activity.lifecycle.currentState == androidx.lifecycle.Lifecycle.State.RESUMED)
-                value = withContext(Dispatchers.IO) {
+    val data by produceState(listOf<Event>(), id, file, refresh, follow) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            var previous: List<LogVersion>? = null
+            do {
+                val update = withContext(Dispatchers.IO) {
                     runCatching {
-                        when (file) {
-                            "run.json" -> listOf(Event("", "", "", run.meta.readText()))
-                            else -> run.parts().filter { file == "*" || it.name.removeSuffix(".1") == file }.flatMap { part ->
+                        val files = if (file == "run.json") listOf(run.meta)
+                            else run.parts().filter { file == "*" || it.name.removeSuffix(".1") == file }
+                        val versions = files.map(::version)
+                        if (previous == versions) return@runCatching null
+                        val events = if (file == "run.json") listOf(Event("", "", "", run.meta.readText()))
+                            else files.flatMap { part ->
                                 records(tail(part, 524288)).map { if (file == "*") it.copy(source = part.nameWithoutExtension + " · " + it.source) else it }
                             }.sortedBy { it.ms }
-                        }
-                    }.getOrElse { listOf(Event("", "E", "ALS", it.toString())) }
+                        previous = versions
+                        events
+                    }.getOrElse {
+                        previous = null
+                        listOf(Event("", "E", "ALS", it.toString()))
+                    }
                 }
-            if (follow) delay(1800)
-        } while (follow && isActive)
+                if (update != null) value = update
+                if (follow) delay(1800)
+            } while (follow && isActive)
+        }
     }
     var from by rememberSaveable { mutableStateOf("") }
     var until by rememberSaveable { mutableStateOf("") }
     var ranges by rememberSaveable { mutableStateOf(false) }
     var cleared by remember { mutableLongStateOf(0L) }
     var saved by remember { mutableStateOf("") }
-    val lines = remember(data, query, level, from, until, cleared) {
-        data.filter {
-            (cleared == 0L || it.ms > cleared) && (from.isEmpty() || it.time >= from) &&
-                (until.isEmpty() || it.time.take(until.length) <= until) && (level == 0 || eLevel(it, level)) && (query.isEmpty() || it.toString().contains(query, true))
-        }
+    val search by produceState(SearchResult(emptyList(), -1, false), data, query, level, from, until, cleared) {
+        value = withContext(Dispatchers.Default) { filterLog(data, query, level, from, until, cleared) }
     }
+    val lines = search.events
     val state = rememberLazyListState()
     LaunchedEffect(query, level) { state.scrollToItem(0) }
     val scope = rememberCoroutineScope()
@@ -395,7 +445,6 @@ internal fun Reader(id: String, title: String, close: () -> Unit) {
     androidx.compose.ui.window.Dialog(back, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         ALSScaffold(
             if (file == "*") stringResource(R.string.log_merged_timeline) else file,
-            stringResource(R.string.log_tail_meta, lines.size),
             back,
             actions = {
                 TextButton({ follow = !follow }) { Text(stringResource(if (follow) R.string.mon_pause else R.string.log_follow)) }
@@ -437,14 +486,14 @@ internal fun Reader(id: String, title: String, close: () -> Unit) {
                     Box(Modifier.weight(1f)) { ALSTextField(stringResource(R.string.log_from_time), from) { from = it; follow = false } }
                     Box(Modifier.weight(1f)) { ALSTextField(stringResource(R.string.log_until_time), until) { until = it; follow = false } }
                 }
-                val first = lines.indexOfFirst { it.error }
+                val first = search.firstError
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (first >= 0) TextButton({ follow = false; scope.launch { state.scrollToItem(first) } }) { Text(stringResource(R.string.log_first_err)) }
                     Spacer(Modifier.weight(1f))
                     TextButton({ wrap = !wrap }) { Text(stringResource(if (wrap) R.string.log_nowrap else R.string.log_wrap)) }
                     val clipboard = LocalClipboardManager.current
-                    TextButton({ clipboard.setText(androidx.compose.ui.text.AnnotatedString(lines.joinToString("\n").take(200000))) }) {
-                        Text(stringResource(if (lines.sumOf { it.toString().length + 1 } > 200001) R.string.log_copy_200k else R.string.log_copy_filtered))
+                    TextButton({ clipboard.setText(androidx.compose.ui.text.AnnotatedString(copyLog(lines))) }) {
+                        Text(stringResource(if (search.truncated) R.string.log_copy_200k else R.string.log_copy_filtered))
                     }
                 }
                 SelectionContainer { LazyColumn(state = state) { items(lines) { EventLine(it, wrap) } } }
@@ -489,15 +538,15 @@ private fun taskDiskOpLabel(ctx: Context, op: String) = when (op) {
 }
 
 @Composable
-private fun Feed(section: Int, names: Map<String, String?>, reload: Int, exec: (Array<String>) -> Unit) {
+private fun Feed(initialOwner: String, section: Int, names: Map<String, String?>, reload: Int, exec: (Array<String>) -> Unit) {
     val ctx = LocalContext.current
     val tasks = section == 2
     var error by remember { mutableStateOf("") }
     val activity = ctx as androidx.activity.ComponentActivity
     val busy = VMRuntime.workers.filter { it.busy }.mapNotNull { it.currentLaunch?.runId }.toSet()
     val rows by produceState<List<JSONObject>?>(null, reload, busy) {
-        do {
-            if (activity.lifecycle.currentState == androidx.lifecycle.Lifecycle.State.RESUMED) {
+        activity.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            do {
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
                         val data = if (tasks) JSONArray(tool("tasks", "list"))
@@ -508,15 +557,15 @@ private fun Feed(section: Int, names: Map<String, String?>, reload: Int, exec: (
                 }
                 error = result.exceptionOrNull()?.message.orEmpty()
                 value = result.getOrNull()
-            }
-            if (!tasks || value?.none { it.optString("state") in listOf("running", "queued") } == true) break
-            delay(3000)
-        } while (isActive)
+                if (!tasks || value?.none { it.optString("state") in listOf("running", "queued") } == true) break
+                delay(3000)
+            } while (isActive)
+        }
     }
     if (error.isNotEmpty()) { Text(error); return }
     val list = rows ?: return
     var selected by rememberSaveable { mutableStateOf("") }
-    var owner by rememberSaveable { mutableStateOf("") }
+    var owner by rememberSaveable { mutableStateOf(initialOwner.takeIf { it in names }.orEmpty()) }
     fun title(r: JSONObject) = r.optString("name").ifBlank { names[r.optString("id")] ?: ctx.getString(R.string.log_historical_vm, r.optString("id").take(7)) }
     if (!tasks && owner.isEmpty()) {
         if (selected == "system") Reader("system", stringResource(R.string.log_app_service)) { selected = "" }
@@ -530,7 +579,7 @@ private fun Feed(section: Int, names: Map<String, String?>, reload: Int, exec: (
                     Entry(
                         R.drawable.logs_vm,
                         names[id] ?: title(last),
-                        stringResource(R.string.log_runs_summary, runs.size, stamp(last.optLong("modifiedMs")), bytes(runs.sumOf { it.optLong("bytes") }))
+                        bytes(runs.sumOf { it.optLong("bytes") })
                     ) { owner = id }
                 }
             }
@@ -563,8 +612,7 @@ private fun Feed(section: Int, names: Map<String, String?>, reload: Int, exec: (
     }
     if (shown.isEmpty()) Blank(
         if (tasks) R.drawable.controls else R.drawable.logs_vm,
-        stringResource(if (tasks) R.string.log_no_tasks else R.string.res_no_records),
-        stringResource(if (tasks) R.string.log_no_tasks_note else R.string.log_no_runs_note)
+        stringResource(if (tasks) R.string.log_no_tasks else R.string.res_no_records)
     )
     LazyColumn(Modifier.fillMaxSize()) {
         items(shown, key = { it.getString(if (tasks) "id" else "run") }) { r ->
@@ -578,7 +626,7 @@ private fun Feed(section: Int, names: Map<String, String?>, reload: Int, exec: (
                     val op = cmd.optString(1)
                     val name = if (cmd.optString(0) == "disk") taskDiskOpLabel(ctx, op) else label
                     val target = cmd.optString(2)
-                    Entry(R.drawable.storage, "$name   ·   $status", stamp(r.optLong("updated")) + "    " + File(target).name) { open = !open }
+                    Entry(R.drawable.storage, "$name   ·   $status", stamp(r.optLong("updated"), "MM/dd HH:mm")) { open = !open }
                     if (state == "succeeded") {
                         val raw = r.optString("result")
                         val summary = when {
@@ -627,7 +675,7 @@ private fun Feed(section: Int, names: Map<String, String?>, reload: Int, exec: (
                             Entry(
                                 R.drawable.logs_vm,
                                 (if (pin) "★ " else "") + stamp(time, "MM/dd  HH:mm:ss"),
-                                stringResource(R.string.log_files_count, result, r.getJSONArray("files").length(), bytes(r.optLong("bytes")))
+                                result
                             ) { selected = id }
                         }
                         if (batch) {
@@ -706,8 +754,9 @@ internal fun Monitor(
     exec: (Array<String>) -> Unit
 ) {
     val count = VMRuntime.workers.count { it.busy }
-    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp)) {
-        Head(stringResource(R.string.mon_title), if (count == 0) "" else stringResource(R.string.mon_running_count, count)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 20.dp)) {
+        PageTitle(stringResource(R.string.mon_title)) {
+            if (count > 0) Text(stringResource(R.string.mon_running_count, count), style = MaterialTheme.typography.bodySmall)
             if (section != 0) IconButton(refresh) { Icon(painterResource(R.drawable.refresh_vm), stringResource(R.string.action_refresh)) }
         }
         Strip(
@@ -721,7 +770,7 @@ internal fun Monitor(
         )
         key(section, count) {
             if (section == 0) Performance(names, target, select, exec)
-            else Feed(section, names, reload, exec)
+            else Feed(target, section, names, reload, exec)
         }
     }
 }
@@ -749,18 +798,30 @@ private fun LogTools(list: List<JSONObject>, reload: Int, exec: (Array<String>) 
     var open by rememberSaveable { mutableStateOf(false) }
     val pinned = list.filter { it.optBoolean("pinned") }.sumOf { it.optLong("bytes") }
     val ordinary = list.sumOf { it.optLong("bytes") } - pinned
-    var auto by remember { mutableStateOf(AppSettings.load().autoPruneLogs) }
+    val scope = rememberCoroutineScope()
+    val version by AppSettings.revision.collectAsState()
+    val auto by produceState<Boolean?>(null, version) {
+        value = withContext(Dispatchers.IO) { AppSettings.load().autoPruneLogs }
+    }
+    val lowSpace by produceState(false, reload) {
+        value = withContext(Dispatchers.IO) { ALSApplication.instance.filesDir.usableSpace < 268435456L }
+    }
     Panel {
         Entry(
             R.drawable.storage,
             stringResource(R.string.log_mgmt_title),
-            stringResource(R.string.log_mgmt_summary, bytes(ordinary), bytes(pinned))
+            bytes(ordinary + pinned)
         ) { open = !open }
-        if (ordinary > 268435456L || ALSApplication.instance.filesDir.usableSpace < 268435456L) Caption(stringResource(R.string.log_low_space))
+        if (ordinary > 268435456L || lowSpace) Caption(stringResource(R.string.log_low_space))
         if (open) {
             var date by rememberSaveable { mutableStateOf("") }
             var confirm by remember { mutableStateOf<Array<String>?>(null) }
-            ALSSwitchRow(stringResource(R.string.log_auto_prune), checked = auto) { auto = it; AppSettings.update { cfg -> cfg.copy(autoPruneLogs = it) } }
+            Caption(stringResource(R.string.log_mgmt_summary, bytes(ordinary), bytes(pinned)))
+            auto?.let { current ->
+                ALSSwitchRow(stringResource(R.string.log_auto_prune), checked = current) { enabled ->
+                    scope.launch { updateSettings(ALSApplication.instance) { it.copy(autoPruneLogs = enabled) } }
+                }
+            }
             Caption(stringResource(R.string.log_retention_hint))
             TextButton({ confirm = arrayOf("prune") }) { Text(stringResource(R.string.log_prune_now)) }
             ALSTextField(stringResource(R.string.log_before_date), date) { date = it }

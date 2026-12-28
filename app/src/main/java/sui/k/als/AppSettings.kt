@@ -1,6 +1,9 @@
 package sui.k.als
 
 import android.content.Context
+import android.widget.Toast
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.util.AtomicFile
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
@@ -27,7 +30,7 @@ internal data class AppConfig(
          * The 3rd octet must be <= 249 so slot/mode offsets (+0..+5) stay within 0..254.
          */
         fun normalizeSubnetBase(raw: String?): String {
-            val cleaned = raw?.trim()?.removeSuffix(".0/24")?.removeSuffix(".0")?.removeSuffix(".") ?: return DEFAULT_NET_SUBNET_BASE
+            val cleaned = raw?.trim()?.removeSuffix(".0/24")?.removeSuffix(".")?.let { if (it.count { c -> c == '.' } == 3) it.removeSuffix(".0") else it } ?: return DEFAULT_NET_SUBNET_BASE
             val parts = cleaned.split('.')
             if (parts.size != 3) return DEFAULT_NET_SUBNET_BASE
             val nums = parts.map { it.toIntOrNull() ?: return DEFAULT_NET_SUBNET_BASE }
@@ -39,7 +42,7 @@ internal data class AppConfig(
         }
 
         fun isValidSubnetBase(raw: String): Boolean {
-            val cleaned = raw.trim().removeSuffix(".0/24").removeSuffix(".0").removeSuffix(".")
+            val cleaned = raw.trim().removeSuffix(".0/24").removeSuffix(".").let { if (it.count { c -> c == '.' } == 3) it.removeSuffix(".0") else it }
             val parts = cleaned.split('.')
             if (parts.size != 3) return false
             val nums = parts.map { it.toIntOrNull() ?: return false }
@@ -140,4 +143,9 @@ internal object AppSettings {
         revision.value++
         next
     }
+}
+
+internal suspend fun updateSettings(ctx: Context, transform: (AppConfig) -> AppConfig) {
+    val result = withContext(Dispatchers.IO) { runCatching { AppSettings.update(ctx, transform) } }
+    result.onFailure { Toast.makeText(ctx, it.message ?: ctx.getString(R.string.action_failed), Toast.LENGTH_LONG).show() }
 }

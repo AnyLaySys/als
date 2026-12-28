@@ -38,6 +38,8 @@ if (( $# )); then
     install -m 644 docs/als-mapping.tsv app/src/main/assets/als-mapping.tsv
 fi
 
+./scripts/build-switch.sh --if-needed
+./scripts/build-powerd.sh
 ./gradlew assembleRelease --no-daemon --max-workers=2 \
     "-Dorg.gradle.jvmargs=-Xmx2048m -XX:ActiveProcessorCount=2 -XX:+UseSerialGC -Dfile.encoding=UTF-8" \
     -Pkotlin.compiler.execution.strategy=in-process \

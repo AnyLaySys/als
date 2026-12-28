@@ -2,13 +2,11 @@ package sui.k.als
 
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
-import android.system.Os
 import org.json.JSONObject
 import java.io.File
 import kotlin.system.exitProcess
 
 object Cli {
-    private const val home = AppPaths.DEFAULT_HOME
     @JvmStatic fun main(args: Array<String>) {
         try {
             val op = args.firstOrNull() ?: "help"
@@ -99,7 +97,7 @@ object Cli {
     private fun rpc(req: JSONObject): Any {
         val reply = LocalSocket().use { socket ->
             socket.connect(LocalSocketAddress(managementSocket))
-            check(socket.peerCredentials.uid == Os.stat(home).st_uid) { "Unexpected service UID" }
+            check(socket.peerCredentials.uid == 0) { "Unexpected service UID" }
             socket.soTimeout = 10000
             socket.outputStream.write((req.toString() + "\n").toByteArray())
             JSONObject(socket.inputStream.bufferedReader().readLine())

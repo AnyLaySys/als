@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22.1)
 project(alg C)
 
-add_library(alg SHARED log.c)
+add_library(alg SHARED log.c console.c)
 add_library(termux SHARED termux.c)
 
 foreach(target IN ITEMS alg termux)

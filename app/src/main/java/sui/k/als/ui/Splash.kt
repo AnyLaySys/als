@@ -33,18 +33,10 @@ fun Splash(onTimeout: () -> Unit) {
     val appIcon = remember {
         context.packageManager.getApplicationIcon(context.packageName).toBitmap().asImageBitmap()
     }
-    val transition = rememberInfiniteTransition(label = "splash")
-    val scale by transition.animateFloat(
-        initialValue = 0.81f,
-        targetValue = 1.08f,
-        animationSpec = infiniteRepeatable(tween(1200), RepeatMode.Reverse),
-        label = "scale"
-    )
-
     LaunchedEffect(checkCount) {
         checking = true
         failed = false
-        suDir = sui.k.als.AppSettings.load(context).su
+        suDir = withContext(Dispatchers.IO) { sui.k.als.AppSettings.load(context).su }
         if (inputPath.isEmpty()) inputPath = suDir
         val worked = withContext(Dispatchers.IO) {
             runCatching {
@@ -64,7 +56,7 @@ fun Splash(onTimeout: () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(MaterialTheme.colorScheme.surface)
             .padding(24.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -75,7 +67,7 @@ fun Splash(onTimeout: () -> Unit) {
                         .fillMaxWidth()
                         .widthIn(max = 522.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                    shape = RoundedCornerShape(30.dp)
+                    shape = RoundedCornerShape(12.dp)
                 ) {
                     Column(
                         Modifier.padding(27.dp),
@@ -118,8 +110,7 @@ fun Splash(onTimeout: () -> Unit) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Image(
                         appIcon, null, Modifier
-                            .scale(scale)
-                            .size(81.dp)
+                            .size(40.dp)
                     )
                     if (checking) {
                         Spacer(Modifier.height(27.dp))

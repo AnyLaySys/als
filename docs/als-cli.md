@@ -85,7 +85,7 @@ als logs delete "$run"
 als logs prune
 ```
 
-Stats are snapshots. CPU ticks and RSS pages come from the worker process. Multiply pages by pageBytes for resident bytes. Divide a difference in cpuTicks by ticksPerSecond for CPU seconds. TAP counters are host-side, so rx_bytes are guest transmissions. Sample across a single PID only. No guest CPU activity or EOI is inferred.
+Stats are snapshots. CPU ticks and RSS pages come from the worker process. Multiply pages by pageBytes for resident bytes. Divide a difference in cpuTicks by ticksPerSecond for CPU seconds. TAP and userspace switch counters are port-side, so rx_bytes are guest transmissions. For userspace NAT the tap field names the switch port (vm0 or vm1). Its byte and frame counters refresh every second and can be zero until the first sample. Sample across a single PID only. No guest CPU activity or EOI is inferred.
 
 Worker logs rotate before a record crosses 16 MiB. Each run retains its current file and one previous segment (.log.1). List and prune count both segments together. Save and export read the previous segment first. Pin protects history from pruning, but does not disable rotation during capture. Save is a private raw copy. Export only includes predefined lifecycle events. Both require new destinations. Active or pinned logs cannot be deleted. Prune manually removes completed, unpinned records with ownership metadata beyond seven days, twenty records per profile or 256 MiB total. Old records without ownership metadata are left alone.
 
@@ -200,6 +200,17 @@ cdromFirst and the original first-device defaults apply. A --once patch can over
     als disk graph PATH...
 
 Snapshots contain disk data only. Extraction flattens the selected state into a new disk and leaves the source intact. The UI graph starts from registered paths, attached disks and library files. Unregistered children elsewhere cannot be discovered by reading a parent.
+
+### Deleting a managed image or ISO
+
+Prefer the confirmation dialog in the disk library. The command below permanently deletes the file and any internal snapshots. For an external file, use `als media remove` to remove its library entry and keep the original.
+
+    stat -c '%d:%i:%s:%Z' PATH
+    als disk delete PATH DEV:INO:SIZE:CTIME
+
+Inspect the absolute path, ownership and backing chains first. Pass the previously reviewed stat value as one argument. Only non-hidden regular files directly under `/data/local/als/images` or `/data/local/als/iso` qualify. A symlink, extra hard link, changed identity, busy VM, active or queued task, registered path, attached disk or known dependent image blocks deletion.
+
+ALS checks configured paths and scans managed images, ISOs and temporary QCOW2 files. Unregistered external overlays can still depend on the file. Stop external writers before checking and keep them stopped until deletion completes. The stat comparison cannot exclude a simultaneous replacement by another privileged process.
 
 ### Schema 9 — per-disk settings
 

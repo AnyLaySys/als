@@ -76,7 +76,7 @@ internal class VMDhcpServer(
         )
     }
 
-    private fun allocateIp(mac: String, requestedIp: String?): String {
+    private fun allocateIp(mac: String, requestedIp: String?): String? {
         val now = System.currentTimeMillis()
         leases[mac]?.let { existing ->
             if (existing.expiresAtMs > now) return existing.ip
@@ -92,8 +92,7 @@ internal class VMDhcpServer(
             val cand = "$prefix.$host"
             if (cand !in used) return cand
         }
-        // Fallback: reuse oldest expired or first pool address
-        return "$prefix.$poolStart"
+        return null // Never hand a live lease to a second client.
     }
 
     private fun loop(sock: FileDescriptor) {
@@ -133,7 +132,7 @@ internal class VMDhcpServer(
             val assignedIp = if (msgType == 8) {
                 "0.0.0.0"
             } else {
-                allocateIp(mac, parsed.requestedIp)
+                allocateIp(mac, parsed.requestedIp) ?: continue
             }
             val clientBytes = if (msgType == 8) ByteArray(4) else InetAddress.getByName(assignedIp).address
 
@@ -154,9 +153,9 @@ internal class VMDhcpServer(
             }
             runCatching {
                 Os.sendto(sock, reply, 0, reply.size, 0, dest, 68)
-            }.onFailure {
-                runCatching { Os.sendto(sock, reply, 0, reply.size, 0, broadcastAddr, 68) }
-            }
+            }.recoverCatching {
+                Os.sendto(sock, reply, 0, reply.size, 0, broadcastAddr, 68)
+            }.getOrNull() ?: continue
             if (msgType == 3) {
                 val now = System.currentTimeMillis()
                 leases[mac] = DhcpLease(

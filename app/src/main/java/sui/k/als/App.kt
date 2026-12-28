@@ -5,7 +5,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,7 +23,7 @@ import sui.k.als.ui.*
 import java.util.UUID
 
 private val tabRes = listOf(R.string.tab_vms, R.string.tab_disks, R.string.tab_network, R.string.tab_monitor, R.string.tab_manage)
-private val icons = listOf(R.drawable.machines, R.drawable.storage, R.drawable.topology, R.drawable.pulse, R.drawable.controls)
+private val icons = listOf(R.drawable.lu_server, R.drawable.lu_hard_drive, R.drawable.lu_network, R.drawable.lu_activity, R.drawable.lu_sliders_horizontal)
 
 internal fun tool(vararg args: String): String {
     GzvmModule.ensureStaged()
@@ -72,15 +71,16 @@ fun App(
 ) {
     val context = LocalContext.current
     val revision by profileRevision.collectAsState()
-    val machines by produceState(emptyList<Pair<GzvmProfile, QemuGzvmConfig?>>(), revision) {
-        value = withContext(Dispatchers.IO) { profiles(context) }
+    val library by produceState(VmLibrary(), revision) {
+        value = withContext(Dispatchers.IO) { vmLibrary(context) }
     }
+    val machines = library.machines
     var once by remember { mutableStateOf<Pair<String, QemuGzvmConfig>?>(null) }
     once?.let { (id, c) -> OnceDialog(id, c, { once = null }, onStart) }
     val scope = rememberCoroutineScope()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var creating by rememberSaveable { mutableStateOf(false) }
-    var fromNetwork by rememberSaveable { mutableStateOf(false) }
+    var snapshotPath by rememberSaveable { mutableStateOf("") }
     var monitorSection by rememberSaveable { mutableIntStateOf(0) }
     var monitorId by rememberSaveable { mutableStateOf("auto") }
     var diskSource by rememberSaveable { mutableStateOf("") }
@@ -101,7 +101,31 @@ fun App(
             reload++
         }
     }
-    fun inspect(vararg args: String) = run { tool(*args) }
+    fun inspect(vararg args: String) {
+        if (ManagerService.status.value == ManagerService.Status.Stopped) {
+            result = context.getString(R.string.daemon_start_first)
+            return
+        }
+        run { tool(*args) }
+    }
+    fun shutdown(id: String) {
+        val worker = VMRuntime.find(id) ?: return
+        val runId = worker.currentLaunch?.runId ?: return
+        val name = machines.find { it.first.id == id }?.second?.name ?: id
+        confirm = "$name · " + context.getString(R.string.ses_power_confirm_sd) to {
+            if (worker.state == VMRunState.Running && worker.currentLaunch?.runId == runId) inspect("shutdown", id)
+        }
+    }
+    fun stopManager() {
+        if (VMRuntime.busy) {
+            result = context.getString(R.string.daemon_stop_active)
+            return
+        }
+        confirm = context.getString(R.string.daemon_stop_confirm) to {
+            if (VMRuntime.busy) result = context.getString(R.string.daemon_stop_active)
+            else context.stopService(android.content.Intent(context, ManagerService::class.java))
+        }
+    }
     fun new(source: String) {
         creating = false
         context.startActivity(
@@ -112,9 +136,7 @@ fun App(
         )
     }
     BackHandler(active || tab != 0) {
-        if (tab == 3 && fromNetwork) {
-            tab = 2; fromNetwork = false
-        } else if (tab != 0) tab = 0 else (context as android.app.Activity).moveTaskToBack(true)
+        if (tab != 0) tab = 0 else (context as android.app.Activity).moveTaskToBack(true)
     }
     if (disks) {
         DiskTools(diskSource) { disks = false }; return
@@ -128,7 +150,7 @@ fun App(
             tabs.forEachIndexed { i, label ->
                 NavigationBarItem(
                     tab == i,
-                    { fromNetwork = false; tab = i },
+                    { snapshotPath = ""; tab = i },
                     { Icon(painterResource(icons[i]), null) },
                     label = { Text(label) }
                 )
@@ -140,158 +162,154 @@ fun App(
                 tabs.forEachIndexed { i, t ->
                     NavigationRailItem(
                         selected = tab == i,
-                        onClick = { fromNetwork = false; tab = i },
+                        onClick = { snapshotPath = ""; tab = i },
                         icon = { Icon(painterResource(icons[i]), null) },
                         label = { Text(t) }
                     )
                 }
             }
-            states.SaveableStateProvider(tab) {
-                if (tab == 3) Monitor(
-                    machines.associate { it.first.id to it.second?.name },
-                    monitorId,
-                    { monitorId = it },
-                    monitorSection,
-                    { monitorSection = it },
-                    reload,
-                    { reload++ }
-                ) { args ->
-                    if (args[1] == "delete") confirm = context.getString(R.string.vm_confirm_delete_logs, args.size - 2) to { inspect(*args) }
-                    else inspect(*args)
-                } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp, 16.dp, 18.dp, 28.dp)) {
-                    if (tab == 0 || tab == 4) item {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(tabs[tab], Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                            if (tab == 0 && gz) Button({ creating = true }) {
-                                Icon(painterResource(R.drawable.add), null)
-                                Text(stringResource(R.string.action_new))
-                            }
-                            if (tab >= 2) IconButton({ reload++ }) {
-                                Icon(painterResource(R.drawable.refresh_vm), stringResource(R.string.action_refresh))
-                            }
-                        }
-                        if (working) SlowProgress()
-                        Spacer(Modifier.height(12.dp))
-                    }
-                    when (tab) {
-                        0 -> {
-                            item {
-                                if (backends.isEmpty()) TextButton({
-                                    scope.launch { runCatching { detect() }.onFailure { result = it.toString() } }
-                                }) { Text(stringResource(R.string.vm_no_backend_retry)) }
-                                if ("gunyah" in backends && !gz) Button(onQemuGunyah) { Text(stringResource(R.string.vm_open_gunyah_settings)) }
-                            }
-                            if (gz) items(machines, key = { it.first.id }) { (p, c) ->
-                                val w = VMRuntime.find(p.id)
-                                val running = w?.busy == true
-                                var menu by remember { mutableStateOf(false) }
-                                val files = c?.media().orEmpty()
-                                val ready = c != null && (files.isNotEmpty() || "-kernel" in c.extraArgs)
-                                val failed = w?.state == VMRunState.Failed
-                                val status = when (w?.state) {
-                                    VMRunState.Starting -> stringResource(R.string.vm_status_starting)
-                                    VMRunState.Running -> stringResource(R.string.vm_status_running)
-                                    VMRunState.Stopping -> stringResource(R.string.vm_status_stopping)
-                                    VMRunState.Failed -> stringResource(R.string.vm_status_failed)
-                                    else -> stringResource(if (ready) R.string.vm_status_stopped else R.string.vm_status_unconfigured)
+            Box(Modifier.weight(1f)) {
+                val page = tab
+                states.SaveableStateProvider(page) {
+                    if (page == 2) Networks(library, ::shutdown) else if (page == 3) Monitor(
+                        machines.associate { it.first.id to it.second?.name },
+                        monitorId,
+                        { monitorId = it },
+                        monitorSection,
+                        { monitorSection = it },
+                        reload,
+                        { reload++ }
+                    ) { args ->
+                        if (args[1] == "delete") confirm = context.getString(R.string.vm_confirm_delete_logs, args.size - 2) to { inspect(*args) }
+                        else inspect(*args)
+                    } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp, 20.dp, 16.dp, 24.dp)) {
+                        if (page == 0 || page == 4) item {
+                            PageTitle(tabs[page]) {
+                                if (page == 0 && gz) NewButton { creating = true }
+                                if (page == 4) IconButton({ reload++ }) {
+                                    Icon(painterResource(R.drawable.refresh_vm), stringResource(R.string.action_refresh))
                                 }
-                                val open = { if (running) { VMRuntime.select(w); onDisplay() } else if (c != null) onEdit(p.id) }
-                                Machine(c?.name ?: stringResource(R.string.vm_config_read_error), status, c, files, running, failed, open, menu = {
-                                    Box {
-                                        IconButton({ menu = true }) { Icon(painterResource(R.drawable.more_vm), stringResource(R.string.vm_more)) }
-                                        DropdownMenu(menu, { menu = false }) {
-                                            fun close() { menu = false }
-                                            @Composable fun option(label: String, f: () -> Unit) {
-                                                DropdownMenuItem({ Text(label) }, { close(); f() })
+                            }
+                            if (working) SlowProgress()
+                        }
+                        when (page) {
+                            0 -> {
+                                item {
+                                    if (backends.isEmpty()) TextButton({
+                                        scope.launch { runCatching { detect() }.onFailure { result = it.toString() } }
+                                    }) { Text(stringResource(R.string.vm_no_backend_retry)) }
+                                    if ("gunyah" in backends && !gz) Button(onQemuGunyah) { Text(stringResource(R.string.vm_open_gunyah_settings)) }
+                                }
+                                if (gz) items(machines, key = { it.first.id }) { (p, c) ->
+                                    val w = VMRuntime.find(p.id)
+                                    val running = w?.busy == true
+                                    var menu by remember { mutableStateOf(false) }
+                                    val files = c?.media().orEmpty()
+                                    val ready = c != null && (files.isNotEmpty() || "-kernel" in c.extraArgs)
+                                    val failed = w?.state == VMRunState.Failed
+                                    val transitioning = w?.state == VMRunState.Starting || w?.state == VMRunState.Stopping
+                                    val status = when (w?.state) {
+                                        VMRunState.Starting -> stringResource(R.string.vm_status_starting)
+                                        VMRunState.Running -> stringResource(R.string.vm_status_running)
+                                        VMRunState.Stopping -> stringResource(R.string.vm_status_stopping)
+                                        VMRunState.Failed -> stringResource(R.string.vm_status_failed)
+                                        else -> stringResource(if (ready) R.string.vm_status_stopped else R.string.vm_status_unconfigured)
+                                    }
+                                    val open = { if (running) { VMRuntime.select(w); onDisplay() } else if (c != null) onEdit(p.id) }
+                                    Machine(c?.name ?: stringResource(R.string.vm_config_read_error), status, c, library.networks[c?.networkId], files, running, failed || c == null, transitioning, open,
+                                        shortcuts = {
+                                            Shortcut(R.drawable.lu_scroll_text, R.string.mon_tab_logs) { states.removeState(3); monitorId = p.id; monitorSection = 1; tab = 3 }
+                                            if (w?.state == VMRunState.Running) {
+                                                Shortcut(R.drawable.lu_power, R.string.vm_menu_shutdown) { shutdown(p.id) }
                                             }
-                                            if (running) {
-                                                if (c?.serial == true) option(stringResource(R.string.vm_menu_serial)) { VMRuntime.select(w); onConsole() }
-                                                option(stringResource(R.string.vm_menu_perf)) { monitorId = p.id; monitorSection = 0; tab = 3 }
-                                                option(stringResource(R.string.vm_menu_shutdown)) { inspect("shutdown", p.id) }
-                                                option(stringResource(R.string.vm_menu_restart)) { inspect("restart", p.id) }
-                                                option(stringResource(R.string.vm_menu_force_stop)) {
-                                                    confirm = context.getString(R.string.vm_confirm_force_stop) to { inspect("force-stop", p.id) }
+                                            if (running && c?.serial == true) {
+                                                Shortcut(R.drawable.lu_terminal, R.string.vm_menu_serial) { VMRuntime.select(w); onConsole() }
+                                            } else if (!active && c?.disk == true) {
+                                                c.diskPaths.firstOrNull { it.isNotBlank() }?.let { path ->
+                                                    Shortcut(R.drawable.lu_camera, R.string.disk_subtab_snapshots) { states.removeState(1); snapshotPath = path; tab = 1 }
                                                 }
-                                            } else if (c != null) {
-                                                option(stringResource(R.string.vm_menu_edit_hw)) { onEdit(p.id) }
-                                                if (ready) option(stringResource(R.string.vm_menu_boot_once)) { once = p.id to c }
-                                                if (ready) option(stringResource(R.string.vm_menu_start_bg)) { inspect("start", p.id) }
-                                                option(stringResource(R.string.vm_menu_clone_cfg)) { new("copy:" + p.id) }
-                                                option(stringResource(R.string.vm_menu_backup)) { inspect("tasks", "submit", "backup", p.id, "$alsDir/backups/" + UUID.randomUUID()) }
                                             }
-                                            option(stringResource(R.string.vm_menu_launch_cmd)) { inspect("args", p.id) }
-                                            option(stringResource(R.string.vm_menu_config_json)) { inspect("export", p.id) }
-                                            if (!running && p.id != "config") option(stringResource(R.string.vm_menu_delete_cfg)) {
-                                                confirm = context.getString(R.string.vm_confirm_delete_cfg) to { inspect("delete", p.id) }
+                                        }) {
+                                        Box {
+                                            val colors = ButtonDefaults.buttonColors()
+                                            SplitButtonLayout(
+                                                leadingButton = {
+                                                    SplitButtonDefaults.LeadingButton(
+                                                        onClick = { if (running || !ready) open() else onStart(c, p.id) },
+                                                        enabled = c != null && !transitioning && (running || !ready || live < 2),
+                                                        colors = colors, modifier = Modifier.heightIn(min = 48.dp),
+                                                        contentPadding = PaddingValues(horizontal = 14.dp)
+                                                    ) {
+                                                        Icon(painterResource(if (running) R.drawable.lu_monitor else if (ready) R.drawable.lu_play else R.drawable.lu_sliders_horizontal),
+                                                            null, Modifier.size(18.dp))
+                                                        Spacer(Modifier.width(6.dp))
+                                                        Text(stringResource(if (running) R.string.vm_btn_open else if (ready) R.string.vm_btn_start else R.string.vm_btn_configure),
+                                                            fontWeight = FontWeight.Bold)
+                                                    }
+                                                },
+                                                trailingButton = {
+                                                    SplitButtonDefaults.TrailingButton(
+                                                        checked = menu, onCheckedChange = { menu = it }, colors = colors,
+                                                        modifier = Modifier.size(48.dp)
+                                                    ) {
+                                                        Icon(painterResource(R.drawable.lu_ellipsis), stringResource(R.string.vm_more))
+                                                    }
+                                                }
+                                            )
+                                            DropdownMenu(menu, { menu = false }) {
+                                                fun close() { menu = false }
+                                                @Composable fun option(label: String, f: () -> Unit) {
+                                                    DropdownMenuItem({ Text(label) }, { close(); f() })
+                                                }
+                                                if (running) {
+                                                    if (c?.serial == true) option(stringResource(R.string.vm_menu_serial)) { VMRuntime.select(w); onConsole() }
+                                                    option(stringResource(R.string.vm_menu_perf)) { monitorId = p.id; monitorSection = 0; tab = 3 }
+                                                    option(stringResource(R.string.vm_menu_shutdown)) { shutdown(p.id) }
+                                                    option(stringResource(R.string.vm_menu_restart)) { inspect("restart", p.id) }
+                                                    option(stringResource(R.string.vm_menu_force_stop)) {
+                                                        confirm = context.getString(R.string.vm_confirm_force_stop) to { inspect("force-stop", p.id) }
+                                                    }
+                                                } else if (c != null) {
+                                                    option(stringResource(R.string.vm_menu_edit_hw)) { onEdit(p.id) }
+                                                    if (ready) option(stringResource(R.string.vm_menu_boot_once)) { once = p.id to c }
+                                                    if (ready) option(stringResource(R.string.vm_menu_start_bg)) { inspect("start", p.id) }
+                                                    option(stringResource(R.string.vm_menu_clone_cfg)) { new("copy:" + p.id) }
+                                                    option(stringResource(R.string.vm_menu_backup)) { inspect("tasks", "submit", "backup", p.id, "$alsDir/backups/" + UUID.randomUUID()) }
+                                                }
+                                                option(stringResource(R.string.vm_menu_launch_cmd)) { inspect("args", p.id) }
+                                                option(stringResource(R.string.vm_menu_config_json)) { inspect("export", p.id) }
+                                                if (!running && p.id != "config") option(stringResource(R.string.vm_menu_delete_cfg)) {
+                                                    confirm = context.getString(R.string.vm_confirm_delete_cfg) to { inspect("delete", p.id) }
+                                                }
                                             }
                                         }
                                     }
-                                }) {
-                                    Button(
-                                        { if (running || !ready) open() else onStart(c, p.id) },
-                                        enabled = c != null && (running || !ready || live < 2),
-                                        shape = RoundedCornerShape(12.dp),
-                                        contentPadding = PaddingValues(horizontal = 16.dp)
-                                    ) {
-                                        Icon(
-                                            painterResource(if (running) R.drawable.preview else if (ready) R.drawable.play_vm else R.drawable.controls),
-                                            null,
-                                            Modifier.size(18.dp)
-                                        )
-                                        Text("  " + stringResource(if (running) R.string.vm_btn_open else if (ready) R.string.vm_btn_start else R.string.vm_btn_configure))
-                                    }
                                 }
                             }
-                        }
-                        1 -> item { DiskShelf(machines, active) { diskSource = it; disks = true } }
-                        2 -> item {
-                            Networks(machines) { id ->
-                                if (VMRuntime.find(id)?.busy == true) {
-                                    fromNetwork = true; monitorId = id; monitorSection = 0; tab = 3
-                                } else context.startActivity(
-                                    android.content.Intent(context, MainActivity::class.java)
-                                        .putExtra("destination", Destination.Gzvm.name)
-                                        .putExtra("profile", id)
-                                        .putExtra("section", "network")
+                            1 -> item { DiskShelf(machines, active, snapshotPath) { diskSource = it; disks = true } }
+                            4 -> item {
+                                val liveWorkers = VMRuntime.workers.filter { it.busy }
+                                DaemonStatusCard(
+                                    liveWorkers = liveWorkers,
+                                    onStopManager = ::stopManager,
+                                    onStartManager = {
+                                        context.startForegroundService(android.content.Intent(context, ManagerService::class.java))
+                                        reload++
+                                    }
                                 )
-                            }
-                        }
-                        4 -> item {
-                            val daemon by produceState<DaemonSnapshot?>(null, reload, live) {
-                                value = withContext(Dispatchers.IO) { probeDaemonSnapshot() }
-                            }
-                            val liveWorkers = VMRuntime.workers.filter { it.busy }.map { it.slot to it.pid }
-                            DaemonStatusCard(
-                                snapshot = daemon,
-                                liveWorkers = liveWorkers,
-                                showGzvm = gz,
-                                onStartManager = {
-                                    context.startForegroundService(android.content.Intent(context, ManagerService::class.java))
-                                    reload++
+                                val module by produceState("", reload, live) {
+                                    value = withContext(Dispatchers.IO) { runCatching { tool("module", "status") }.getOrElse { it.toString() } }
                                 }
-                            )
-                            val module by produceState("", reload, live) {
-                                value = withContext(Dispatchers.IO) { runCatching { tool("module", "status") }.getOrElse { it.toString() } }
-                            }
-                            if (gz && module.isBlank()) SlowProgress() else if (gz) Driver(
-                                module,
-                                !active,
-                                { resultTitle = ""; result = module },
-                                { k -> confirm = context.getString(R.string.manage_driver_switch_confirm) to { inspect("module", k) } }
-                            ) { path -> inspect("module", "import", path) }
+                                if (gz && module.isBlank()) SlowProgress() else if (gz) Driver(
+                                    module,
+                                    !active,
+                                    { resultTitle = ""; result = module },
+                                    { k -> confirm = context.getString(R.string.manage_driver_switch_confirm) to { inspect("module", k) } }
+                                ) { path -> inspect("module", "import", path) }
 
-                            LanguageCard()
-
-                            Caption(stringResource(R.string.manage_help_section))
-                            val guideTitle = stringResource(R.string.manage_cli_guide_title)
-                            Panel {
-                                Entry(R.drawable.terminal, guideTitle, stringResource(R.string.manage_cli_guide_sub)) {
-                                    run(guideTitle) {
-                                        context.assets.open(LocaleHelper.cliGuideAsset(context)).bufferedReader().use { it.readText() }
-                                    }
-                                }
+                                Panel { LanguageRow() }
+                                if (gz && "gunyah" in backends) TextButton(onQemuGunyah) { Text("Gunyah") }
                             }
-                            if (gz && "gunyah" in backends) TextButton(onQemuGunyah) { Text("Gunyah") }
                         }
                     }
                 }
@@ -354,39 +372,27 @@ fun App(
 }
 
 @Composable
-private fun LanguageCard() {
+private fun LanguageRow() {
     val ctx = LocalContext.current
-    var expanded by rememberSaveable { mutableStateOf(false) }
     val current = remember(ctx) { LocaleHelper.current(ctx) }
     val currentLabel = if (current == AppLanguage.System) stringResource(R.string.lang_follow_system) else current.nativeName
-    Caption(stringResource(R.string.lang_section))
-    Panel {
-        Line(
-            title = stringResource(R.string.lang_title),
-            note = stringResource(R.string.lang_desc),
-            click = { expanded = !expanded }
-        ) {
-            Text(currentLabel, color = MaterialTheme.colorScheme.primary)
-            Icon(painterResource(R.drawable.expand_more), null)
-        }
-        if (expanded) {
-            AppLanguage.entries.forEach { lang ->
-                val label = if (lang == AppLanguage.System) stringResource(R.string.lang_follow_system) else lang.nativeName
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            expanded = false
-                            LocaleHelper.apply(ctx, lang)
-                        },
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RadioButton(current == lang, {
-                        expanded = false
+    DisclosureRow(R.drawable.lu_languages, stringResource(R.string.lang_title), currentLabel) { close ->
+        AppLanguage.entries.forEach { lang ->
+            val label = if (lang == AppLanguage.System) stringResource(R.string.lang_follow_system) else lang.nativeName
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        close()
                         LocaleHelper.apply(ctx, lang)
-                    })
-                    Text(label)
-                }
+                    },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RadioButton(current == lang, {
+                    close()
+                    LocaleHelper.apply(ctx, lang)
+                })
+                Text(label)
             }
         }
     }

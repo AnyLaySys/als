@@ -1,6 +1,8 @@
 package sui.k.als
 
 import android.content.Context
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
@@ -8,8 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.*
@@ -22,9 +23,9 @@ import kotlinx.coroutines.*
 @Composable
 internal fun Panel(content: @Composable ColumnScope.() -> Unit) {
     Column(
-        Modifier.fillMaxWidth().padding(bottom = 12.dp)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(20.dp))
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().padding(bottom = 8.dp)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(8.dp))
+            .padding(horizontal = 12.dp, vertical = 4.dp),
         content = content
     )
 }
@@ -33,7 +34,7 @@ internal fun Panel(content: @Composable ColumnScope.() -> Unit) {
 internal fun Caption(label: String) {
     Text(
         label,
-        Modifier.padding(top = 8.dp, bottom = 12.dp),
+        Modifier.padding(top = 6.dp, bottom = 6.dp),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.labelLarge,
         fontWeight = FontWeight.Medium
@@ -42,24 +43,41 @@ internal fun Caption(label: String) {
 
 @Composable
 internal fun Glyph(icon: Int, tint: Color = MaterialTheme.colorScheme.primary) {
-    Box(Modifier.size(40.dp).background(tint.copy(alpha = .13f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-        Icon(painterResource(icon), null, Modifier.size(22.dp), tint = tint)
+    Icon(painterResource(icon), null, Modifier.size(21.dp), tint = tint)
+}
+
+@Composable
+internal fun Entry(icon: Int, title: String, detail: String = "", go: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = go).heightIn(min = 54.dp).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Glyph(icon, MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+        if (detail.isNotBlank()) Text(
+            detail, Modifier.widthIn(max = 130.dp), style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis
+        )
+        Icon(painterResource(R.drawable.next_vm), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
-internal fun Entry(icon: Int, title: String, detail: String, go: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = go).padding(vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Glyph(icon)
-        Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.SemiBold)
-            Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        Icon(painterResource(R.drawable.next_vm), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+internal fun PageTitle(label: String, action: @Composable () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 12.dp).heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+        action()
+    }
+}
+
+@Composable
+internal fun NewButton(enabled: Boolean = true, onClick: () -> Unit) {
+    Button(onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = 16.dp)) {
+        Icon(painterResource(R.drawable.lu_plus), null, Modifier.size(18.dp))
+        Spacer(Modifier.width(5.dp))
+        Text(stringResource(R.string.action_new))
     }
 }
 
@@ -68,83 +86,108 @@ internal fun Machine(
     name: String,
     status: String,
     c: QemuGzvmConfig?,
+    networkLabel: String?,
     files: List<String>,
     running: Boolean,
     failed: Boolean,
+    transitioning: Boolean,
     open: () -> Unit,
-    menu: @Composable () -> Unit,
+    shortcuts: @Composable () -> Unit,
     launch: @Composable () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
     val os by produceState("", c) {
         value = if (c == null) "" else withContext(Dispatchers.IO) { runCatching { guestSystem(c) }.getOrDefault("") }
     }
+    val dark = isSystemInDarkTheme()
+    val signal = when {
+        failed -> scheme.error
+        transitioning -> scheme.pendingColor
+        running -> scheme.runningColor
+        else -> scheme.onSurfaceVariant
+    }
+    val color by animateColorAsState(signal, label = "power")
     val badge = systemBadges[os]
-    Panel {
-        Row(Modifier.fillMaxWidth().clickable(onClick = open).padding(top = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (badge != null) Box(Modifier.size(44.dp).background(badge.second, RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
-                Icon(painterResource(badge.first), os, Modifier.size(28.dp), tint = Color.White)
-            } else if (os.isNotEmpty()) Box(Modifier.size(44.dp).background(scheme.primaryContainer, RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
-                if (os == "Windows") Canvas(Modifier.size(24.dp)) {
-                    val cell = size.width / 2
-                    for (i in 0..3) drawRect(
-                        scheme.primary,
-                        androidx.compose.ui.geometry.Offset(i % 2 * cell, i / 2 * cell),
-                        androidx.compose.ui.geometry.Size(cell - 2.dp.toPx(), cell - 2.dp.toPx())
-                    )
-                } else Text(os.take(2), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = scheme.onPrimaryContainer)
-            } else Glyph(R.drawable.machines)
-            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text(name, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    "●  " + status + if (os.isBlank()) "" else "  ·  $os",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = when {
-                        running -> scheme.primary
-                        failed -> scheme.error
-                        else -> scheme.onSurfaceVariant
+    Surface(
+        Modifier.fillMaxWidth().padding(bottom = 16.dp),
+        color = scheme.surfaceContainerLow, shape = RoundedCornerShape(14.dp),
+        border = if (dark) null else BorderStroke(1.dp, scheme.outlineVariant),
+        tonalElevation = 0.dp
+    ) {
+        Column {
+            Column(Modifier.fillMaxWidth().background(if (dark) Color(0xFF1C222B) else scheme.surfaceContainerLow).clickable(onClick = open)
+                .padding(horizontal = 18.dp, vertical = 16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(painterResource(badge?.first ?: R.drawable.lu_server), null, Modifier.size(32.dp),
+                        tint = badge?.second?.let { if (dark && it.luminance() < .18f) lerp(it, Color.White, .5f) else it } ?: scheme.onSurface)
+                    Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                        Text(name, color = scheme.onSurface, fontSize = 23.sp, lineHeight = 29.sp,
+                            fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (os.isNotBlank() && !name.contains(os, ignoreCase = true))
+                            Text(os, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
                     }
-                )
-            }
-            menu()
-        }
-        Text(
-            files.joinToString(" · ") { it.substringAfterLast('/') }.ifEmpty {
-                if (c?.extraArgs?.contains("-kernel") == true) stringResource(R.string.ed_linux_kernel)
-                else stringResource(R.string.machine_no_boot_media)
-            },
-            Modifier.fillMaxWidth().clickable(onClick = open).padding(vertical = 12.dp),
-            style = MaterialTheme.typography.bodyMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = scheme.onSurfaceVariant
-        )
-        HorizontalDivider(color = scheme.outlineVariant)
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 58.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            if (c != null) {
-                Icon(painterResource(R.drawable.chip_vm), null, Modifier.size(17.dp), tint = scheme.onSurfaceVariant)
-                Text(stringResource(R.string.machine_cores, c.cpuCores), style = MaterialTheme.typography.labelLarge)
-                Spacer(Modifier.width(6.dp))
-                Icon(painterResource(R.drawable.memory_vm), null, Modifier.size(17.dp), tint = scheme.onSurfaceVariant)
-                Text(if (c.memMiB % 1024 == 0) "${c.memMiB / 1024} GiB" else "${c.memMiB} MiB", style = MaterialTheme.typography.labelLarge)
-                val gpuTag = when (c.displayDevice) {
-                    "virtio-gpu-kbase-pci" -> if (c.kbaseVramMiB <= 0) "Mali" else if (c.kbaseVramMiB % 1024 == 0) "Mali ${c.kbaseVramMiB / 1024}G" else "Mali ${c.kbaseVramMiB}M"
-                    "virtio-gpu-gl-pci" -> "VirGL"
-                    "ramfb" -> "ramfb"
-                    else -> ""
-                }
-                if (gpuTag.isNotEmpty()) {
+                    Box(Modifier.size(8.dp).background(color, CircleShape))
                     Spacer(Modifier.width(6.dp))
-                    Text(gpuTag, style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+                    AnimatedContent(status, label = "power state") { state ->
+                        Text(state, color = color, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+                if (c != null) {
+                    val ram = if (c.memMiB % 1024 == 0) "${c.memMiB / 1024} GiB" else "${c.memMiB} MiB"
+                    val gpu = when (c.displayDevice) {
+                        "virtio-gpu-kbase-pci" -> if (c.kbaseVramMiB <= 0) "Mali" else "Mali ${c.kbaseVramMiB}M"
+                        "virtio-gpu-gl-pci" -> "VirGL"
+                        "ramfb" -> "ramfb"
+                        "off" -> "—"
+                        else -> "VirtIO"
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 14.dp), color = scheme.outlineVariant)
+                    Row(Modifier.fillMaxWidth()) {
+                        listOf("vCPU" to c.cpuCores.toString(), "RAM" to ram, "GPU" to gpu).forEach { (label, value) ->
+                            Column(Modifier.weight(1f)) {
+                                Text(label, color = scheme.onSurfaceVariant, fontSize = 12.sp, lineHeight = 16.sp)
+                                Text(value, color = scheme.onSurface, fontFamily = FontFamily.Monospace, fontSize = 16.sp,
+                                    lineHeight = 24.sp, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
                 }
             }
-            Spacer(Modifier.weight(1f))
-            launch()
+            @Composable fun detail(icon: Int, value: String, extra: String? = null) {
+                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(painterResource(icon), null, Modifier.size(18.dp), tint = scheme.onSurfaceVariant)
+                    Text(value, Modifier.padding(start = 10.dp).weight(1f), style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (extra != null) Text(extra, Modifier.padding(start = 6.dp), color = scheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                }
+            }
+            Column(Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = 18.dp, vertical = 10.dp)) {
+                detail(R.drawable.lu_hard_drive, files.joinToString(" · ") { it.substringAfterLast('/') }.ifEmpty {
+                    stringResource(if (c?.extraArgs?.contains("-kernel") == true) R.string.ed_linux_kernel else R.string.machine_no_boot_media)
+                })
+                if (c != null) detail(R.drawable.lu_network, when {
+                    !c.network -> stringResource(R.string.ed_net_disconnected)
+                    else -> networkLabel ?: c.networks.joinToString(" / ") { it.uppercase() }
+                }, c.netPrefix.takeIf { c.network && it.isNotBlank() }?.plus(".0/24"))
+            }
+            HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = scheme.outlineVariant)
+            FlowRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row { shortcuts() }
+                launch()
+            }
         }
+    }
+}
+
+@Composable
+internal fun Shortcut(icon: Int, label: Int, go: () -> Unit) {
+    TextButton(go, contentPadding = PaddingValues(horizontal = 9.dp),
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)) {
+        Icon(painterResource(icon), null, Modifier.size(17.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(stringResource(label), style = MaterialTheme.typography.labelMedium)
     }
 }
 
@@ -154,126 +197,62 @@ internal fun networkName(k: String, ctx: Context = ALSApplication.instance) = wh
     else -> ctx.getString(R.string.net_mode_isolated_full)
 }
 
-internal data class DaemonSnapshot(
-    val managerRunning: Boolean = false,
-    val managerPid: Int = 0,
-    val socketReady: Boolean = false,
-    val powerdPid: Int = 0,
-    val gpuFreqMhz: Int = 0,
-    val gpuOpp: Int = -1,
-    val haltPollNs: Int = -1
-)
-
-internal fun probeDaemonSnapshot(): DaemonSnapshot {
-    val managerUp = ManagerService.running
-    val managerPid = android.os.Process.myPid()
-    val script = """
-        echo "SOCK=$(grep -q 'sui.k.als.manager.v1' /proc/net/unix 2>/dev/null && echo 1 || echo 0)"
-        PPID_VAL=$(pidof panvk-kbase-powerd 2>/dev/null | awk '{print $1}')
-        if [ -z "${'$'}PPID_VAL" ]; then
-            PPID_VAL=$(ps -ef 2>/dev/null | awk '/panvk-kbase-powerd/ && !/awk/ {print $2; exit}')
-        fi
-        echo "POWERD=${'$'}{PPID_VAL:-0}"
-        if [ -r /sys/kernel/gzvm/halt_poll_ns ]; then
-            echo "HALT_POLL=$(cat /sys/kernel/gzvm/halt_poll_ns 2>/dev/null || echo -1)"
-        fi
-        if [ -r /proc/gpufreqv2/gpufreq_status ]; then
-            grep -m1 '\[GPU   OPP\]' /proc/gpufreqv2/gpufreq_status 2>/dev/null || true
-        fi
-    """.trimIndent()
-    var sockReady = false
-    var powerdPid = 0
-    var freqMhz = 0
-    var opp = -1
-    var haltPollNs = -1
-    runCatching {
-        val out = rootRead(script)
-        for (line in out.lines()) {
-            when {
-                line.startsWith("SOCK=") -> sockReady = line.removePrefix("SOCK=").trim() == "1"
-                line.startsWith("POWERD=") -> powerdPid = line.removePrefix("POWERD=").trim().toIntOrNull() ?: 0
-                line.startsWith("HALT_POLL=") -> haltPollNs = line.removePrefix("HALT_POLL=").trim().toIntOrNull() ?: -1
-                line.contains("Freq:") -> {
-                    Regex("""Index:\s*(\d+)""").find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { opp = it }
-                    Regex("""Freq:\s*(\d+)""").find(line)?.groupValues?.get(1)?.toIntOrNull()?.let { freqMhz = it / 1000 }
-                }
-            }
-        }
-    }
-    return DaemonSnapshot(managerUp, managerPid, sockReady || managerUp, powerdPid, freqMhz, opp, haltPollNs)
-}
-
 @Composable
 internal fun DaemonStatusCard(
-    snapshot: DaemonSnapshot?,
-    liveWorkers: List<Pair<Int, Int>>,
-    showGzvm: Boolean,
+    liveWorkers: List<sui.k.als.qemu.vm.VMInstance>,
+    onStopManager: () -> Unit,
     onStartManager: () -> Unit
 ) {
-    val ctx = LocalContext.current
+    val state by ManagerService.status.collectAsState()
     val scheme = MaterialTheme.colorScheme
-    Caption(stringResource(R.string.daemon_section))
-    Panel {
-        if (snapshot == null) {
-            Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.daemon_probing), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+    val starting = state == ManagerService.Status.Starting
+    val pid by ManagerService.pid.collectAsState()
+    val ready = state == ManagerService.Status.Ready
+    Surface(color = if (isSystemInDarkTheme()) Color(0xFF192128) else scheme.surfaceContainerLow,
+        contentColor = scheme.onSurface, shape = RoundedCornerShape(14.dp),
+        border = if (isSystemInDarkTheme()) null else BorderStroke(1.dp, scheme.outlineVariant)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                Glyph(R.drawable.lu_server, scheme.onSurfaceVariant)
+                Text(stringResource(R.string.daemon_manager_title), Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                if (ready || starting) {
+                    val tint = if (ready) scheme.runningColor else scheme.pendingColor
+                    Box(Modifier.size(8.dp).background(tint, CircleShape))
+                    Text(if (ready) "root · UID 0" else stringResource(R.string.vm_status_starting),
+                        color = tint, style = MaterialTheme.typography.labelLarge)
+                    TextButton(onStopManager) {
+                        Text(stringResource(R.string.daemon_stop), color = scheme.error)
+                    }
+                } else FilledTonalButton(onStartManager) { Text(stringResource(R.string.start)) }
             }
-            return@Panel
-        }
-        val workerDetail = if (liveWorkers.isEmpty()) {
-            stringResource(R.string.daemon_workers_idle)
-        } else {
-            val items = liveWorkers.joinToString(", ") { (slot, pid) ->
-                ctx.getString(R.string.daemon_worker_item, slot + 1, pid)
-            }
-            stringResource(R.string.daemon_workers_active, liveWorkers.size, items)
-        }
-        Line(
-            title = stringResource(R.string.daemon_manager_title),
-            note = (if (snapshot.managerRunning) stringResource(R.string.daemon_running_pid, snapshot.managerPid) else stringResource(R.string.daemon_not_running)) +
-                (if (snapshot.socketReady) stringResource(R.string.daemon_rpc_ready) else "") +
-                "\n$workerDetail"
-        ) {
-            if (!snapshot.managerRunning) {
-                TextButton(onStartManager) { Text(stringResource(R.string.start)) }
-            } else {
-                Text(stringResource(R.string.vm_status_running), style = MaterialTheme.typography.labelMedium, color = scheme.primary, fontWeight = FontWeight.SemiBold)
-            }
-        }
-        if (showGzvm && snapshot.haltPollNs >= 0) {
-            Line(
-                title = stringResource(R.string.daemon_gzvm_poll),
-                note = if (snapshot.haltPollNs > 0) stringResource(R.string.daemon_gzvm_poll_on, snapshot.haltPollNs / 1000) else stringResource(R.string.daemon_off)
-            ) {
-                Text(
-                    if (snapshot.haltPollNs > 0) "${snapshot.haltPollNs / 1000} µs" else stringResource(R.string.daemon_off_short),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (snapshot.haltPollNs > 0) scheme.primary else scheme.onSurfaceVariant,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-        }
-        if (snapshot.powerdPid > 0) {
-            val powerdNote = buildString {
-                append("PID ${snapshot.powerdPid}")
-                if (snapshot.gpuFreqMhz > 0) {
-                    append(" · ${snapshot.gpuFreqMhz} MHz")
-                    if (snapshot.gpuOpp >= 0) append(" (OPP ${snapshot.gpuOpp})")
+            HorizontalDivider(Modifier.padding(vertical = 13.dp), color = scheme.outlineVariant)
+            Row {
+                @Composable fun RowScope.cell(key: String, value: String, tint: Color = scheme.onSurface) {
+                    Column(Modifier.weight(1f)) {
+                        Text(key, color = scheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                        Text(value, style = MaterialTheme.typography.titleSmall, color = tint, modifier = Modifier.padding(top = 3.dp))
+                    }
                 }
+                cell("PID", if (ready && pid > 0) pid.toString() else "—")
+                cell("RPC", stringResource(if (ready) R.string.manage_ready else R.string.manage_pending),
+                    if (ready) scheme.runningColor else if (starting) scheme.pendingColor else scheme.error)
+                cell(stringResource(R.string.manage_workers), "${liveWorkers.size} / 2")
             }
-            Line(
-                title = stringResource(R.string.daemon_powerd_title),
-                note = powerdNote
-            ) {
-                Text(stringResource(R.string.vm_status_running), style = MaterialTheme.typography.labelMedium, color = scheme.primary, fontWeight = FontWeight.SemiBold)
+            liveWorkers.forEach { worker ->
+                val uid = worker.verifiedUid
+                if (uid != null && worker.pid > 0) {
+                    Text(stringResource(R.string.daemon_worker_item, worker.slot + 1, worker.pid) + " · UID $uid",
+                        style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp))
+                }
             }
         }
     }
+    Spacer(Modifier.height(12.dp))
 }
 
 @Composable
 internal fun Driver(status: String, enabled: Boolean, details: () -> Unit, change: (String) -> Unit, importFile: (String) -> Unit) {
-    val ctx = LocalContext.current
     val fields = status.split(" ").associate { it.substringBefore("=") to it.substringAfter("=") }
     val choices = mapOf(
         "auto" to stringResource(R.string.driver_policy_auto),
@@ -281,31 +260,27 @@ internal fun Driver(status: String, enabled: Boolean, details: () -> Unit, chang
         "builtin" to stringResource(R.string.driver_policy_builtin),
         "imported" to stringResource(R.string.driver_policy_imported)
     )
-    var choosing by rememberSaveable { mutableStateOf(false) }
-    var importing by rememberSaveable { mutableStateOf(false) }
     var path by rememberSaveable { mutableStateOf("") }
-    Caption(stringResource(R.string.driver_section))
     Panel {
-        Entry(
-            R.drawable.chip_vm,
-            stringResource(R.string.driver_title),
-            if ("source" in fields) moduleSummary(status, ctx).substringBefore("\n") else stringResource(R.string.driver_read_error),
-            details
-        )
+        Entry(R.drawable.lu_cpu, stringResource(R.string.driver_title), go = details)
+        if ("source" !in fields) Text(stringResource(R.string.driver_read_error), color = MaterialTheme.colorScheme.error)
         if (fields["blocked"] == "yes") Text(stringResource(R.string.driver_auto_blocked), color = MaterialTheme.colorScheme.error)
         if (enabled) {
-            Line(stringResource(R.string.driver_policy), click = { choosing = !choosing }) {
-                Text(choices[fields["policy"]] ?: stringResource(R.string.action_select), color = MaterialTheme.colorScheme.primary)
-                Icon(painterResource(R.drawable.expand_more), null)
-            }
-            if (choosing) choices.forEach { (key, title) ->
-                Row(Modifier.fillMaxWidth().clickable { choosing = false; if (key != fields["policy"]) change(key) }, verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(fields["policy"] == key, { choosing = false; if (key != fields["policy"]) change(key) })
-                    Text(title)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            DisclosureRow(R.drawable.lu_sliders_horizontal, stringResource(R.string.driver_policy),
+                choices[fields["policy"]] ?: stringResource(R.string.action_select)) { close ->
+                choices.forEach { (key, title) ->
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
+                        close()
+                        if (key != fields["policy"]) change(key)
+                    }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(fields["policy"] == key, null, Modifier.padding(horizontal = 12.dp))
+                        Text(title)
+                    }
                 }
             }
-            TextButton({ importing = !importing }) { Text(stringResource(if (importing) R.string.driver_import_cancel else R.string.driver_import_open)) }
-            if (importing) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            DisclosureRow(R.drawable.lu_plus, stringResource(R.string.driver_import_open)) {
                 ALSTextField(
                     stringResource(R.string.driver_module_path),
                     path,
@@ -317,7 +292,7 @@ internal fun Driver(status: String, enabled: Boolean, details: () -> Unit, chang
                     Text(stringResource(R.string.driver_import_btn))
                 }
             }
-        } else Text(stringResource(R.string.driver_stop_vms_hint), Modifier.padding(bottom = 12.dp))
+        } else Text(stringResource(R.string.driver_stop_vms_hint), Modifier.padding(bottom = 8.dp))
     }
 }
 

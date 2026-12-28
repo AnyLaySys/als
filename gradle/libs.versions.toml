@@ -12,7 +12,7 @@ androidx-activity-compose = { group = "androidx.activity", name = "activity-comp
 androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version = "2026.08.00" }
 androidx-compose-ui = { group = "androidx.compose.ui", name = "ui" }
 androidx-compose-ui-graphics = { group = "androidx.compose.ui", name = "ui-graphics" }
-androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
+androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3", version = "1.5.0" }
 androidx-preference = { module = "androidx.preference:preference", version.ref = "preference" }
 material = { module = "com.google.android.material:material", version.ref = "material" }
 termux-app = { module = "com.github.termux:termux-app", version.ref = "termuxApp" }

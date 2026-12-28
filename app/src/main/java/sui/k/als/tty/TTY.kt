@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.viewinterop.*
 import com.termux.terminal.*
 import com.termux.view.*
@@ -29,24 +31,19 @@ fun TTYScreen(instance: TTYInstance, content: @Composable () -> Unit = {}) {
         instance.view.onScreenUpdated()
     }
     CompositionLocalProvider(LocalSession provides instance.session) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .background(Color.Black)
-        ) {
-            AndroidView(
-                factory = { instance.view },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .imePadding(),
-                update = { view -> view.onScreenUpdated() })
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .imePadding()
-            ) {
-                content()
+        Layout(
+            modifier = Modifier.fillMaxSize().background(Color.Black).systemBarsPadding().imePadding(),
+            content = {
+                AndroidView(factory = { instance.view }, update = { it.onScreenUpdated() })
+                Box { content() }
+            }
+        ) { children, bounds ->
+            val keys = children[1].measure(bounds.copy(minWidth = 0, minHeight = 0))
+            val reserved = if (IMEState.isFloating) 0 else keys.height
+            val terminal = children[0].measure(Constraints.fixed(bounds.maxWidth, bounds.maxHeight - reserved))
+            layout(bounds.maxWidth, bounds.maxHeight) {
+                terminal.place(0, 0)
+                keys.place((bounds.maxWidth - keys.width) / 2, bounds.maxHeight - keys.height)
             }
         }
     }
@@ -194,7 +191,13 @@ open class TTYViewStub : TerminalViewClient {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent, session: TerminalSession) = false
     override fun onKeyUp(keyCode: Int, event: KeyEvent) = false
-    override fun onSingleTapUp(event: MotionEvent) {}
+    override fun onSingleTapUp(event: MotionEvent) {
+        view?.run {
+            requestFocus()
+            context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                ?.showSoftInput(this, 0)
+        }
+    }
     override fun onLongPress(event: MotionEvent) = false
     override fun onScale(factor: Float): Float {
         val next = (size * factor).coerceIn(minimumSize, 270f)

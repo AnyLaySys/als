@@ -42,3 +42,18 @@ internal fun VMBackend.prepare(configuration: String, allowCapture: Boolean = tr
     }
 
 }
+// Only the VM's original launch data crosses the process boundary. UI PTYs and Surfaces expire.
+internal fun VMLaunch.encode() = org.json.JSONObject()
+    .put("width", width).put("height", height).put("workDir", workDir)
+    .put("backend", backend.name).put("configuration", configuration)
+    .put("hideKeyboard", hideKeyboard).put("softKeyboard", softKeyboard)
+    .put("profileId", profileId).put("runId", runId)
+
+internal fun decodeLaunch(data: org.json.JSONObject) = VMLaunch(
+    width = data.getInt("width"), height = data.getInt("height"),
+    workDir = data.getString("workDir"), backend = VMBackend.valueOf(data.getString("backend")),
+    configuration = data.getString("configuration"), hideKeyboard = data.getBoolean("hideKeyboard"),
+    softKeyboard = data.getBoolean("softKeyboard"),
+    profileId = data.optString("profileId").takeIf { it.isNotEmpty() },
+    runId = java.util.UUID.fromString(data.getString("runId")).toString()
+)

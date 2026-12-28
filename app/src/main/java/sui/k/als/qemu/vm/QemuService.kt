@@ -1,6 +1,5 @@
 package sui.k.als.qemu.vm
 
-import android.app.*
 import android.content.*
 import android.os.*
 import android.system.*
@@ -8,14 +7,11 @@ import android.view.*
 import sui.k.als.*
 import java.io.*
 
-class SecondQemuService : QemuService()
-
-open class QemuService : Service() {
+internal class QemuService(context: Context, private val ownerUid: Int) : ContextWrapper(context) {
     private val lock = Any()
     private val main = Handler(Looper.getMainLooper())
     private var request: Request? = null
-    private var surface: Surface? = null
-    private var refreshRate = 0f
+    private var pendingSurface: SurfaceState? = null
     private var callback: QemuCallback? = null
     private var token = 0L
     private var started = false
@@ -25,61 +21,70 @@ open class QemuService : Service() {
     private var nextUsbKey = 0L
     private var stopping = false
     private var finished = false
-    private var restartPending = false
+    private lateinit var vm: VMLaunch
+    private var consolePid = -1
+    private var consoleReady = false
+    private var announced = false
+    private val journal get() = RunFiles.forVM(vm)
 
-    private val binder = object : Qemu.Stub() {
-        override fun start(
-            token: Long,
-            backend: String,
-            workDir: String,
-            configuration: String,
-            consolePid: Int,
-            surface: Surface?,
-            refreshRate: Float,
-            callback: QemuCallback?,
-        ) {
-            val value = runCatching {
-                Request(VMBackend.valueOf(backend), workDir, configuration, consolePid)
-            }.getOrElse {
-                replyFailure(callback, token, it)
-                return
-            }
-            val accepted = synchronized(lock) {
-                if (request != null || finished) {
-                    false
-                } else {
-                    request = value
-                    this@QemuService.surface = surface?.takeIf(Surface::isValid)
-                    this@QemuService.refreshRate = refreshRate
-                    this@QemuService.callback = callback
-                    this@QemuService.token = token
-                    true
+    fun launch(value: VMLaunch) {
+        vm = value
+        val config = org.json.JSONObject(value.configuration)
+            .put("_run", value.runId).put("_profile", value.profileId ?: "local")
+        request = Request(value.backend, value.workDir, config.toString())
+        startWhenReady()
+    }
+
+    fun requestStop() { main.post { stop() } }
+
+    private fun connectTerminal(pid: Int) {
+        Thread({
+            runCatching {
+                awaitConsole(pid)
+                synchronized(lock) {
+                    if (pid == consolePid && !finished && consoleReady) {
+                        val error = VMNative.attachConsole(pid, ownerUid)
+                        check(error == 0) { Os.strerror(error) }
+                    }
                 }
+            }.onFailure { Log.error("VM", "Serial attachment failed", it) }
+        }, "als-serial-attach").start()
+    }
+
+    val binder: Qemu.Stub = object : Qemu.Stub() {
+        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+            check(Binder.getCallingUid() == ownerUid) { "Unexpected QEMU controller" }
+            return super.onTransact(code, data, reply, flags)
+        }
+
+        override fun bindConsole(token: Long, run: String, consolePid: Int, surface: Surface?,
+                                 refreshRate: Float, callback: QemuCallback) {
+            val running = synchronized(lock) {
+                if (vm.runId != run || stopping || finished) {
+                    surface?.release()
+                    callback.failed(token, "VM run changed or stopped")
+                    return
+                }
+                this@QemuService.callback = callback
+                this@QemuService.token = token
+                this@QemuService.consolePid = consolePid
+                if (consoleReady) connectTerminal(consolePid)
+                replaceSurfaceLocked(surface, refreshRate)
+                if (loaded) publishSurfaceLocked()
+                announced
             }
-            if (!accepted) {
-                replyFailure(
-                    callback, token, IllegalStateException("QEMU process is already in use")
-                )
-                return
-            }
-            startWhenReady()
+            if (running) replyRunning()
         }
 
         override fun setSurface(token: Long, surface: Surface?, refreshRate: Float) {
-            val update = synchronized(lock) {
-                if (token != this@QemuService.token || finished) {
-                    null
-                } else {
-                    this@QemuService.surface = surface?.takeIf(Surface::isValid)
-                    this@QemuService.refreshRate = refreshRate
-                    if (loaded && !stopping) {
-                        SurfaceState(this@QemuService.surface, refreshRate)
-                    } else {
-                        null
-                    }
+            synchronized(lock) {
+                if (token != this@QemuService.token || stopping || finished) {
+                    surface?.release()
+                    return
                 }
+                replaceSurfaceLocked(surface, refreshRate)
+                if (loaded) publishSurfaceLocked()
             }
-            update?.let { AGL.setSurface(it.surface, it.refreshRate); Log.info("Display","surface=${it.surface != null} refresh=${it.refreshRate}") }
             startWhenReady()
         }
 
@@ -117,29 +122,41 @@ open class QemuService : Service() {
             }
         }
 
-        override fun restart(token: Long) {
-            if (synchronized(lock) {
-                    token == this@QemuService.token && restartPending
-                }) {
-                end()
-            }
+    }
+
+    // Losing the Android controller only detaches its display and terminal.
+    fun disconnect() = synchronized(lock) {
+        callback = null
+        consolePid = -1
+        if (consoleReady) VMNative.attachConsole(-1, ownerUid)
+        if (!finished) {
+            replaceSurfaceLocked(null, 0f)
+            if (loaded) publishSurfaceLocked()
         }
     }
 
-    override fun onBind(intent: Intent): IBinder = binder
-
-    override fun onUnbind(intent: Intent): Boolean {
-        if (synchronized(lock) { finished }) {
-            end()
-        } else {
-            stop()
-        }
-        return false
+    // Both workers receive their own parcelled Surface in a separate process.
+    private fun replaceSurfaceLocked(surface: Surface?, refreshRate: Float) {
+        pendingSurface?.surface?.release()
+        val valid = surface?.takeIf { it.isValid }
+        if (valid == null) surface?.release()
+        pendingSurface = SurfaceState(valid, refreshRate)
     }
 
-    override fun onDestroy() {
-        stop()
-        super.onDestroy()
+    private fun clearSurfaceLocked() {
+        pendingSurface?.surface?.release()
+        pendingSurface = null
+    }
+
+    private fun publishSurfaceLocked() {
+        val update = pendingSurface ?: return
+        try {
+            // agl_set_window takes its own ANativeWindow reference before returning.
+            AGL.setSurface(update.surface, update.refreshRate)
+        } finally {
+            clearSurfaceLocked()
+        }
+        Log.info("Display", "surface=${update.surface != null} refresh=${update.refreshRate}")
     }
 
     private fun startWhenReady() {
@@ -156,6 +173,7 @@ open class QemuService : Service() {
         var binder: Thread? = null
         var status: Int? = null
         var error: Throwable? = null
+        var wakeLock: PowerManager.WakeLock? = null
         var capture:RunCapture?=null
         var dtb: java.io.File? = null
         try {
@@ -166,15 +184,16 @@ open class QemuService : Service() {
             Log.info("VM", "run=$run backend=${value.backend}")
             VMNative.load(value.backend)
             var prepared = value.backend.prepare(value.configuration)
-            val initialSurface = synchronized(lock) {
-                loaded = true
-                if (stopping || finished) null else SurfaceState(surface, refreshRate)
+            synchronized(lock) {
+                if (!stopping && !finished) {
+                    loaded = true
+                    publishSurfaceLocked()
+                }
             }
-            initialSurface?.let { AGL.setSurface(it.surface, it.refreshRate); Log.info("Display","surface=${it.surface != null} refresh=${it.refreshRate}") }
             if (!stopped()) {
                 if (prepared.capture) {
                     audioInput = runCatching {
-                        check(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) ==
+                        check(packageManager.checkPermission(android.Manifest.permission.RECORD_AUDIO, packageName) ==
                             android.content.pm.PackageManager.PERMISSION_GRANTED) {
                             "Microphone permission unavailable"
                         }
@@ -202,15 +221,18 @@ open class QemuService : Service() {
                 Log.info("VM", "Preflight passed")
             }
             if (!stopped()) {
-                awaitConsole(value.consolePid)
-                val redirectError = VMNative.redirectStdio(value.consolePid)
+                val redirectError = VMNative.redirectStdio(0)
                 check(redirectError == 0) {
                     "QEMU console connection failed: ${Os.strerror(redirectError)}"
+                }
+                synchronized(lock) {
+                    consoleReady = true
+                    if (consolePid > 0) connectTerminal(consolePid)
                 }
                 binder = Thread({
                     val deadline = SystemClock.uptimeMillis() + 270
                     while (!Thread.currentThread().isInterrupted && SystemClock.uptimeMillis() < deadline) {
-                        VMNative.rebindOutput(value.consolePid)
+                        VMNative.rebindOutput(0)
                         try {
                             Thread.sleep(3)
                         } catch (_: InterruptedException) {
@@ -225,7 +247,19 @@ open class QemuService : Service() {
                     usbKeyboard = "-usb" in prepared.args
                     nativeRunning = true
                 }
-                Log.info("VM","Starting QEMU")
+                // One lock per worker. Normal exits, restart and JNI errors all pass
+                // through finally. Android releases the Binder token on process death.
+                wakeLock = runCatching {
+                    getSystemService(PowerManager::class.java)
+                        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ALS:VirtualMachine")
+                        .apply { acquire() }
+                }.onFailure { Log.error("VM", "CPU wake lock unavailable", it) }.getOrNull()
+                RootHost.requireRoot()
+                Log.info("VM", "Starting QEMU pid=${Os.getpid()} uid=${Os.getuid()} euid=${Os.geteuid()}")
+                journal.update {
+                    put("state", "running").put("pid", Os.getpid()).put("uid", Os.geteuid())
+                }
+                synchronized(lock) { announced = true }
                 replyRunning()
                 status = VMNative.run(value.workDir, prepared.args, audioInput?.readFd ?: -1)
                 if (status == qemuRestartStatus && "-no-reboot" in prepared.args) status = 0
@@ -233,8 +267,13 @@ open class QemuService : Service() {
         } catch (value: Throwable) {
             error = value
         } finally {
+            runCatching { wakeLock?.release() }
+                .onFailure { Log.error("VM", "Cannot release CPU wake lock", it) }
             synchronized(lock) {
+                consoleReady = false
                 nativeRunning = false
+                loaded = false
+                clearSurfaceLocked()
             }
             runCatching { VMNetwork.current.close() }.onFailure { Log.error("Network", "Network cleanup failed", it) }
             binder?.interrupt()
@@ -263,6 +302,7 @@ open class QemuService : Service() {
                 0
             } else {
                 stopping = true
+                clearSurfaceLocked()
                 when {
                     nativeRunning -> 1
                     started -> 2
@@ -288,7 +328,7 @@ open class QemuService : Service() {
 
     private fun replyRunning() {
         val value = synchronized(lock) {
-            if (finished || stopping) null else Finish(callback, request, token)
+            if (finished || stopping) null else Finish(callback, token)
         } ?: return
         runCatching { value.callback?.running(value.token, android.os.Process.myPid()) }
     }
@@ -302,28 +342,20 @@ open class QemuService : Service() {
             Log.info("VM", "QEMU restarting")
         } else {
             Log.info("VM", "QEMU returned $status")
-            value.request?.let { writeConsole(it, "QEMU exited with status $status") }
         }
-        if (restart) {
-            synchronized(lock) { restartPending = true }
-        }
+        val result = if (restart) "Restarting" else if (status == 0) "Stopped" else "QEMU exited with status $status"
+        runCatching { journal.finish(result) }
         runCatching { value.callback?.exited(value.token, status) }
-        if (!restart) {
-            end()
-        }
+        end()
     }
 
     private fun finishFailure(error: Throwable) {
         val value = takeFinish() ?: return
         val message = error.message ?: error.javaClass.simpleName
         Log.error("VM", "QEMU launch failed", error)
-        value.request?.let { writeConsole(it, "QEMU launch failed: $message") }
+        runCatching { journal.finish(message) }
         runCatching { value.callback?.failed(value.token, message) }
         end()
-    }
-
-    private fun replyFailure(callback: QemuCallback?, token: Long, error: Throwable) {
-        runCatching { callback?.failed(token, error.message ?: error.javaClass.simpleName) }
     }
 
     private fun takeFinish(): Finish? = synchronized(lock) {
@@ -331,23 +363,13 @@ open class QemuService : Service() {
             null
         } else {
             finished = true
-            Finish(callback, request, token)
+            clearSurfaceLocked()
+            Finish(callback, token)
         }
     }
 
     private fun end() {
         main.postDelayed({ Process.killProcess(Process.myPid()) }, 100)
-    }
-
-    private fun writeConsole(value: Request, message: String) {
-        if (value.consolePid <= 0) {
-            return
-        }
-        runCatching {
-            FileOutputStream("/proc/${value.consolePid}/fd/0").use {
-                it.write("\r\n$message\r\n".toByteArray())
-            }
-        }
     }
 
     private fun awaitConsole(pid: Int) {
@@ -367,14 +389,12 @@ open class QemuService : Service() {
         val backend: VMBackend,
         val workDir: String,
         val configuration: String,
-        val consolePid: Int,
     )
 
     private data class SurfaceState(val surface: Surface?, val refreshRate: Float)
 
     private data class Finish(
         val callback: QemuCallback?,
-        val request: Request?,
         val token: Long,
     )
 }

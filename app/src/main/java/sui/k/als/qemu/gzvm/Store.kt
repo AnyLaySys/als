@@ -17,14 +17,19 @@ internal class GzvmProfile(val id: String) : QemuConfigStore<QemuGzvmConfig> {
     private fun file(context: Context) = AtomicFile(File(sui.k.als.AppPaths.gzvmConfigDir(context), "$id.json"))
     fun exists(context: Context) = id == "config" || file(context).baseFile.isFile
 
-    override fun load(context: Context): QemuGzvmConfig = synchronized(profileRevision) {
+    internal fun raw(context: Context): QemuGzvmConfig {
         val source = file(context)
-        if (!source.baseFile.exists() && !File(source.baseFile.path + ".bak").exists()) {
+        return if (!source.baseFile.exists() && !File(source.baseFile.path + ".bak").exists()) {
             QemuGzvmConfig()
         } else parseQemuGzvmConfigJson(source.readFully().decodeToString())
     }
 
+    override fun load(context: Context): QemuGzvmConfig = synchronized(profileRevision) {
+        NetworkProfiles.resolve(context, raw(context), id)
+    }
+
     override fun save(context: Context, config: QemuGzvmConfig) = synchronized(profileRevision) {
+        NetworkProfiles.pinLegacy(context, config.networkId)
         val target = file(context)
         val out = target.startWrite()
         try {
@@ -46,10 +51,32 @@ internal class GzvmProfile(val id: String) : QemuConfigStore<QemuGzvmConfig> {
     }
 }
 
-internal fun profiles(context: Context): List<Pair<GzvmProfile, QemuGzvmConfig?>> {
+internal fun profileFiles(context: Context): List<GzvmProfile> {
     val saved = sui.k.als.AppPaths.gzvmConfigDir(context).listFiles().orEmpty()
         .filter { it.name.matches(Regex("[0-9a-f-]{36}[.]json")) }
         .sortedByDescending { it.lastModified() }
         .map { GzvmProfile(it.nameWithoutExtension) }
-    return (listOf(defaultProfile) + saved).map { it to runCatching { it.load(context) }.getOrNull() }
+    return listOf(defaultProfile) + saved
+}
+
+internal data class VmLibrary(
+    val machines: List<Pair<GzvmProfile, QemuGzvmConfig?>> = emptyList(),
+    val links: Result<List<NetworkProfile>>? = null
+) {
+    val networks = links?.getOrNull().orEmpty().associate { it.id to it.name }
+}
+
+internal fun rawProfiles(context: Context) = profileFiles(context).map { profile ->
+    profile to runCatching { profile.raw(context) }.getOrNull()
+}
+
+internal fun profiles(context: Context) = vmLibrary(context).machines
+
+internal fun vmLibrary(context: Context): VmLibrary = synchronized(profileRevision) {
+    val raw = rawProfiles(context)
+    val links = runCatching { NetworkProfiles.readWithProfiles(context, raw) }
+    val machines = raw.map { (profile, cfg) ->
+        profile to cfg?.let { runCatching { NetworkProfiles.bind(links.getOrThrow(), it, profile.id) }.getOrNull() }
+    }
+    VmLibrary(machines, links)
 }

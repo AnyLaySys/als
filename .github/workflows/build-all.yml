@@ -221,6 +221,10 @@ jobs:
           python3 scripts/gzvm-capabilities.py _artifacts/android-gzvm.tar.gz
           install -m 644 docs/als-mapping.tsv app/src/main/assets/als-mapping.tsv
           rm -f app/src/main/assets/module.lock
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+          cache: false
       - name: Build Debug & Release APKs
         env:
           ALS_STORE_PASS: ${{ secrets.ALS_STORE_PASS }}
