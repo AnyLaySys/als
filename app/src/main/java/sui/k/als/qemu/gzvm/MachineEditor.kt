@@ -120,7 +120,7 @@ internal fun MachineEditor(profile: GzvmProfile, start: (QemuGzvmConfig) -> Unit
         runCatching {
             fun positive(s: String, label: String) =
                 s.toIntOrNull()?.takeIf { it > 0 } ?: error(context.getString(R.string.ed_err_positive, label))
-            val vramVal = if (vram.isBlank() || vram.trim() == "0") 0 else positive(vram, context.getString(R.string.ed_vram_limit)).also {
+            val vramVal = if (cfg.windowsArm64) cfg.kbaseVramMiB else if (vram.isBlank() || vram.trim() == "0") 0 else positive(vram, context.getString(R.string.ed_vram_limit)).also {
                 require(it in 512..16384) { context.getString(R.string.ed_err_vram_range) }
             }
             val extra = if (args == original) base.extraArgs else args.toSortedMap().flatMap { (k, v) ->
@@ -138,7 +138,7 @@ internal fun MachineEditor(profile: GzvmProfile, start: (QemuGzvmConfig) -> Unit
             require(c.media().distinct().size == c.media().size) { context.getString(R.string.ed_err_dup_media) }
             require(c.name.isNotEmpty()) { context.getString(R.string.ed_err_empty_name) }
             require(c.validPaths()) { context.getString(R.string.ed_err_abs_path) }
-            val checked = parseQemuGzvmConfigJson(c.toQemuGzvmJson())
+            val checked = NetworkProfiles.resolve(context, parseQemuGzvmConfigJson(c.toQemuGzvmJson()), profile.id)
             if (mode == 2) {
                 preview = checked.toQemuGzvmArgs(profile = profile.id).joinToString("\n"); return
             }
@@ -206,6 +206,7 @@ internal fun MachineEditor(profile: GzvmProfile, start: (QemuGzvmConfig) -> Unit
                                 ALSSwitchRow(stringResource(R.string.ed_windows_arm64), checked = cfg.windowsArm64) {
                                     cfg = cfg.copy(windowsArm64 = it)
                                 }
+                                if (cfg.windowsArm64) Text(stringResource(R.string.win_ram_hint), style = MaterialTheme.typography.bodySmall)
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     ALSTextField(stringResource(R.string.ed_vcpu), cpu, Modifier.weight(1f), numeric = true) { cpu = it }
                                     ALSTextField(stringResource(R.string.ed_ram_mib), ram, Modifier.weight(1f), numeric = true) { ram = it }
@@ -274,14 +275,14 @@ internal fun MachineEditor(profile: GzvmProfile, start: (QemuGzvmConfig) -> Unit
                                             if (i < files.lastIndex) TextButton({ replace(files.toMutableList().apply { add(i + 1, removeAt(i)) }) }) { Text(stringResource(R.string.action_move_down)) }
                                             TextButton({ replace(files.filterIndexed { j, _ -> i != j }) }) { Text(stringResource(R.string.ed_unmount)) }
                                         }
-                                        if (!cd && v.isNotBlank()) DiskSettings(v, cfg.options(i), cfg.iothread) { o ->
+                                        if (!cd && v.isNotBlank()) DiskSettings(v, cfg.options(i), cfg.iothread, cfg.windowsArm64) { o ->
                                             cfg = cfg.copy(diskOptions = files.indices.map { if (it == i) o else cfg.options(it) })
                                         }
                                     }
                                     TextButton({ replace(files + "") }) { Text(stringResource(if (cd) R.string.ed_add_iso else R.string.ed_add_disk)) }
                                 }
                             }
-                            if (cfg.disk || cfg.cdrom) ALSSwitchRow(stringResource(R.string.ed_iothread), checked = cfg.iothread) { cfg = cfg.copy(iothread = it) }
+                            if ((!cfg.windowsArm64 && cfg.disk) || cfg.cdrom) ALSSwitchRow(stringResource(R.string.ed_iothread), checked = cfg.iothread) { cfg = cfg.copy(iothread = it) }
                         }
                         group("boot", stringResource(R.string.ed_sec_boot)) {
                             val order = cfg.priority()
@@ -329,10 +330,7 @@ internal fun MachineEditor(profile: GzvmProfile, start: (QemuGzvmConfig) -> Unit
                             ALSSwitchRow(stringResource(R.string.ed_no_reboot), checked = "-no-reboot" in args) { set("-no-reboot", if (it) "1" else "") }
                         }
                         group("network", stringResource(R.string.ed_sec_network)) {
-                            ALSSwitchRow(stringResource(R.string.ed_net_enable), checked = cfg.network) { cfg = cfg.copy(network = it) }
-                            if (cfg.network) {
-                                NetworkFields(cfg) { cfg = it }
-                            }
+                            NetworkFields(cfg) { cfg = it }
                         }
                         val vramInt = vram.toIntOrNull() ?: 0
                         group("display", stringResource(R.string.ed_sec_display)) {

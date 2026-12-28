@@ -102,7 +102,7 @@ fun App(
         }
     }
     fun inspect(vararg args: String) {
-        if (ManagerService.status.value == ManagerService.Status.Stopped) {
+        if (ManagerService.status.value != ManagerService.Status.Ready) {
             result = context.getString(R.string.daemon_start_first)
             return
         }
@@ -117,14 +117,7 @@ fun App(
         }
     }
     fun stopManager() {
-        if (VMRuntime.busy) {
-            result = context.getString(R.string.daemon_stop_active)
-            return
-        }
-        confirm = context.getString(R.string.daemon_stop_confirm) to {
-            if (VMRuntime.busy) result = context.getString(R.string.daemon_stop_active)
-            else context.stopService(android.content.Intent(context, ManagerService::class.java))
-        }
+        confirm = context.getString(R.string.daemon_stop_confirm) to { ManagerService.stop(context) }
     }
     fun new(source: String) {
         creating = false
@@ -134,6 +127,16 @@ fun App(
                 .putExtra("profile", UUID.randomUUID().toString())
                 .putExtra("source", source)
         )
+    }
+    val service by ManagerService.status.collectAsState()
+    LaunchedEffect(service) {
+        if (service == ManagerService.Status.Stopped || service == ManagerService.Status.Disconnected) tab = tabRes.lastIndex
+        val intent = (context as? android.app.Activity)?.intent
+        if (service == ManagerService.Status.Ready && intent?.getBooleanExtra("confirmManagerStop", false) == true) {
+            intent.removeExtra("confirmManagerStop")
+            tab = tabRes.lastIndex
+            stopManager()
+        }
     }
     BackHandler(active || tab != 0) {
         if (tab != 0) tab = 0 else (context as android.app.Activity).moveTaskToBack(true)
@@ -293,14 +296,15 @@ fun App(
                                     liveWorkers = liveWorkers,
                                     onStopManager = ::stopManager,
                                     onStartManager = {
-                                        context.startForegroundService(android.content.Intent(context, ManagerService::class.java))
+                                        ManagerService.start(context)
                                         reload++
                                     }
                                 )
-                                val module by produceState("", reload, live) {
+                                val module by produceState("", reload, live, service) {
+                                    if (service != ManagerService.Status.Ready) return@produceState
                                     value = withContext(Dispatchers.IO) { runCatching { tool("module", "status") }.getOrElse { it.toString() } }
                                 }
-                                if (gz && module.isBlank()) SlowProgress() else if (gz) Driver(
+                                if (gz && service == ManagerService.Status.Ready && module.isBlank()) SlowProgress() else if (gz && service == ManagerService.Status.Ready) Driver(
                                     module,
                                     !active,
                                     { resultTitle = ""; result = module },

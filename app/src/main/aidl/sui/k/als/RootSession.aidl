@@ -9,4 +9,5 @@ interface RootSession {
     void stopWorker(int slot, String run);
     String switchStats(int slot);
     oneway void detach(RootClient client);
+    void stopManager();
 }

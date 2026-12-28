@@ -36,7 +36,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Log.info("ALS", "MainActivity created")
         val destination = destination
-        startForegroundService(Intent(this, ManagerService::class.java))
+        ManagerService.autoStart(this)
         setContent {
             val font = remember {
                 runCatching {
@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
                     val manager by ManagerService.status.collectAsState()
                     if (showSplash) {
                         Splash { showSplash = false }
-                    } else if (manager == ManagerService.Status.Starting || manager == ManagerService.Status.Stopped) {
+                    } else if (manager == ManagerService.Status.Starting) {
                         androidx.compose.material3.LinearProgressIndicator()
                     } else {
                         Hub(destination) {

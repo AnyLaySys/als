@@ -116,6 +116,17 @@ internal object RootHost {
             check(Binder.getCallingUid() == uid && client != null)
             return checkNotNull(guests)
         }
+        override fun stopManager() {
+            val owner = manager()
+            owner.drain()
+            handler.postDelayed(object : Runnable {
+                override fun run() {
+                    if (owner.idle()) return UserSwitch.afterCleanup { exitProcess(0) }
+                    handler.postDelayed(this, 100)
+                }
+            }, 100)
+        }
+
         override fun inventory() = manager().inventory()
         override fun launch(slot: Int, ticket: String, launch: String) =
             manager().launch(slot, ticket, decodeLaunch(JSONObject(launch)))

@@ -1,6 +1,8 @@
 ﻿package sui.k.als.ui
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.*
@@ -113,7 +115,7 @@ fun ALSSwitchRow(
     Row(Modifier
         .fillMaxWidth()
         .defaultMinSize(minHeight = 54.dp)
-        .clickable { onChange(!checked) }
+        .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
         .padding(horizontal = 3.dp),
         horizontalArrangement = Arrangement.spacedBy(9.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -129,7 +131,7 @@ fun ALSSwitchRow(
                 )
             }
         }
-        Switch(checked = checked, onCheckedChange = onChange)
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
 

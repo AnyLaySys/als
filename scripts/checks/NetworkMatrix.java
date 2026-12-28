@@ -1,6 +1,7 @@
 import sui.k.als.qemu.gzvm.NetworkUplink;
 import sui.k.als.qemu.gzvm.QemuGzvmConfig;
 import java.util.List;
+import sui.k.als.qemu.gzvm.NetworkProfiles;
 import java.util.Map;
 import sui.k.als.qemu.gzvm.NetworkProfile;
 
@@ -42,6 +43,24 @@ public class NetworkMatrix {
                 1280, 720, false, true, false, true, List.of(), "", 10, 200, "", false,
                 "", NetworkUplink.AUTO, List.of("nat"), 1500, Map.of(), false, false,
                 true, false, "none", 256, 0, false, false, List.of(), null, false, true, false);
+        var store = NetworkProfiles.INSTANCE;
+        var builtin = new NetworkProfile("default", "NAT", List.of("nat"), 1500, "10.0.2",
+                10, 200, "", Map.of(), true, NetworkUplink.AUTO);
+        var other = new NetworkProfile("second", "LAN", List.of("nat"), 1500, "10.0.3",
+                10, 200, "", Map.of(), true, NetworkUplink.AUTO);
+        var bound = store.bind(List.of(builtin, other), cfg, "config");
+        if (!bound.getNetworkId().equals("default")) throw new AssertionError();
+        for (List<NetworkProfile> remaining : List.of(store.without(List.of(builtin, other), builtin), store.without(List.of(builtin), builtin))) {
+            var detached = store.bind(remaining, bound, "config");
+            if (detached.getNetwork() || !detached.getNetworkId().isEmpty() ||
+                !detached.getNetPrefix().isEmpty() || !detached.getTcpForwards().isEmpty())
+                throw new AssertionError("Removed network still attached");
+            if (store.bind(List.of(other), detached, "config").getNetwork()) throw new AssertionError();
+            cases++;
+        }
+        if (store.bind(List.of(), cfg, "config").getNetwork() ||
+            !store.bind(List.of(other), cfg, "config").getNetworkId().equals("second"))
+            throw new AssertionError("Empty or replacement default");
         for (var mode : NetworkUplink.values()) {
             for (boolean switched : List.of(false, true)) {
                 var link = new NetworkProfile("net", "Test", List.of("nat"), 1500, "10.0.2",

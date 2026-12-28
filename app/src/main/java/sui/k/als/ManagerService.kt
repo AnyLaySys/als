@@ -16,8 +16,26 @@ import java.util.UUID
 internal const val managementSocket = "sui.k.als.manager.v1"
 
 class ManagerService : Service() {
-    internal enum class Status { Stopped, Starting, Ready, Disconnected }
+    internal enum class Status {
+        Stopped, Starting, Ready, Stopping, Disconnected;
+        fun autoStart(paused: Boolean) = this == Stopped && !paused
+        fun requestStop() = if (this == Ready) Stopping else this
+        fun afterLoss() = if (this == Stopping) Stopping else Disconnected
+    }
     companion object {
+        private const val STOP = "sui.k.als.STOP"
+        private fun prefs(c: android.content.Context) = c.getSharedPreferences("manager", 0)
+        fun autoStart(c: android.content.Context) {
+            if (status.value.autoStart(prefs(c).getBoolean("paused", false))) start(c)
+        }
+        fun start(c: android.content.Context) {
+            if (status.value != Status.Stopped && status.value != Status.Disconnected) return
+            prefs(c).edit().putBoolean("paused", false).apply()
+            c.startForegroundService(Intent(c, ManagerService::class.java))
+        }
+        fun stop(c: android.content.Context) {
+            if (status.value == Status.Ready) c.startService(Intent(c, ManagerService::class.java).setAction(STOP))
+        }
         private val serviceStatus = MutableStateFlow(Status.Stopped)
         internal val status = serviceStatus.asStateFlow()
         private val managerPid = MutableStateFlow(0)
@@ -25,7 +43,7 @@ class ManagerService : Service() {
         private val host = MutableStateFlow<RootSession?>(null)
 
         internal suspend fun connectWorker(slot: Int, ticket: String, vm: VMLaunch, reconnect: Boolean) {
-            status.first { it != Status.Starting && it != Status.Stopped }
+            status.first { it != Status.Starting }
             check(status.value == Status.Ready) { "Root manager unavailable" }
             val endpoint = checkNotNull(host.value)
             if (reconnect) endpoint.reconnect(slot, ticket, vm.runId)
@@ -54,14 +72,46 @@ class ManagerService : Service() {
             NotificationChannel("manager", "ALS", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val confirm = PendingIntent.getActivity(this, 1,
+            Intent(this, MainActivity::class.java).putExtra("confirmManagerStop", true),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         startForeground(1, Notification.Builder(this, "manager").setSmallIcon(R.drawable.preview)
-            .setContentTitle("ALS").setContentText("VM manager").setContentIntent(open).setOngoing(true).build())
+            .setContentTitle("ALS").setContentText(getString(R.string.daemon_manager_title)).setContentIntent(open)
+            .addAction(Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, R.drawable.lu_server),
+                getString(R.string.daemon_stop), confirm).build())
+            .setOngoing(true).build())
         scope.launch(Dispatchers.Main.immediate) { VmStatusWindow(applicationContext).monitor() }
     }
 
     override fun onBind(intent: Intent) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == STOP) {
+            val manager = host.value ?: run { if (connection == null) stopSelf(); return START_NOT_STICKY }
+            if (status.value != Status.Ready) return START_NOT_STICKY
+            serviceStatus.value = status.value.requestStop()
+            prefs(this).edit().putBoolean("paused", true).apply()
+            VMRuntime.workers.filter { it.busy }.forEach { it.stop() }
+            scope.launch {
+                val result = runCatching {
+                    manager.stopManager()
+                    withTimeout(30000) {
+                        while (manager.asBinder().isBinderAlive) delay(100)
+                    }
+                }
+                withContext(Dispatchers.Main) {
+                    if (result.isSuccess) {
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                    } else {
+                        Log.error("Manager", "Shutdown not confirmed", result.exceptionOrNull()!!)
+                        clearManager(Status.Disconnected)
+                    }
+                }
+            }
+            return START_NOT_STICKY
+        }
+        if (status.value == Status.Stopping) return START_NOT_STICKY
         if (connection == null) {
             serviceStatus.value = Status.Starting
             val link = RootConnection(RootHost.MANAGER, ready = { endpoint, process ->
@@ -81,8 +131,10 @@ class ManagerService : Service() {
                     }
                 }
             }, lost = { reason ->
-                clearManager(Status.Disconnected)
-                Log.error("Manager", reason)
+                if (status.value.afterLoss() == Status.Disconnected) {
+                    clearManager(Status.Disconnected)
+                    Log.error("Manager", reason)
+                }
             }, dispatch = { request ->
                 runCatching {
                     val result = runBlocking(Dispatchers.IO) { execute(JSONObject(request)) }
@@ -92,7 +144,7 @@ class ManagerService : Service() {
             connection = link
             link.start()
         }
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun clearManager(state: Status) {
@@ -101,10 +153,14 @@ class ManagerService : Service() {
         host.value = null
         connection?.close()
         connection = null
+        if (state == Status.Disconnected) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
     }
 
     override fun onDestroy() {
-        clearManager(Status.Stopped)
+        if (status.value != Status.Disconnected) clearManager(Status.Stopped)
         scope.cancel()
         super.onDestroy()
     }

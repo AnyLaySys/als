@@ -631,11 +631,11 @@
     <string name="link_builtin">默认</string>
     <string name="link_delete_title">删除网络「%1$s」？</string>
     <string name="link_delete_detach">下列虚拟机将关闭网络，磁盘保持不变。\n\n%1$s</string>
-    <string name="link_delete_active">请先关闭使用此网络的虚拟机。\n\n%1$s</string>
+    <string name="link_delete_active">以下运行中的虚拟机将在关机前保留当前连接：\n%1$s</string>
     <string name="link_changed">网络或实例配置已更改，请重新选择。</string>
     <string name="daemon_stop">停止</string>
     <string name="daemon_stop_active">请先关闭所有虚拟机，再停止守护进程。</string>
-    <string name="daemon_stop_confirm">停止守护进程并关闭管理接口？</string>
+    <string name="daemon_stop_confirm">停止所有虚拟机并关闭管理服务？未保存的数据可能丢失。之后需手动启动服务。</string>
     <string name="daemon_start_first">请先在管理页启动守护进程。</string>
     <string name="link_edit">编辑网络</string>
     <string name="link_create">新建网络</string>
@@ -653,4 +653,8 @@
     <string name="manage_pending">未就绪</string>
     <string name="manage_ready">已就绪</string>
     <string name="ed_windows_arm64">Windows 11 ARM64 兼容模式（ramfb、单队列）</string>
+    <string name="service_stopping">正在停止…</string>
+    <string name="service_disconnected">连接已断开</string>
+    <string name="links_empty">暂无网络。点按 + 新建网络，也可以离线运行虚拟机。</string>
+    <string name="win_ram_hint">12 GB 设备建议分配 2560–3072 MiB，为 Android 留出内存，避免耗尽交换空间。</string>
 </resources>

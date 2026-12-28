@@ -8,8 +8,6 @@ import sui.k.als.AppConfig
 import sui.k.als.AppPaths
 import sui.k.als.AppSettings
 import sui.k.als.R
-import sui.k.als.qemu.vm.VMBackend
-import sui.k.als.qemu.vm.VMRuntime
 import java.io.File
 
 internal const val DEFAULT_LINK = "default"
@@ -67,11 +65,12 @@ internal object NetworkProfiles {
     fun readWithProfiles(ctx: Context, raw: List<Pair<GzvmProfile, QemuGzvmConfig?>>): List<NetworkProfile> {
         val source = file(ctx)
         val legacy = AppSettings.load(ctx)
-        val array = if (source.baseFile.exists() || File(source.baseFile.path + ".bak").exists())
+        val persisted = source.baseFile.exists() || File(source.baseFile.path + ".bak").exists()
+        val array = if (persisted)
             JSONArray(source.readFully().decodeToString()) else JSONArray()
         val rows = mutableListOf<NetworkProfile>()
         val dns = legacy.netCustomDns.takeIf(::validDns).orEmpty()
-        if ((0 until array.length()).none { array.getJSONObject(it).optString("id") == DEFAULT_LINK }) {
+        if (!persisted) {
             rows.add(NetworkProfile(DEFAULT_LINK, "ALS NAT", listOf("nat"), 1500, legacy.netSubnetBase,
                 legacy.netDhcpStart, legacy.netDhcpEnd, dns))
         }
@@ -121,27 +120,32 @@ internal object NetworkProfiles {
         bind(read(ctx), cfg, profileId)
 
     fun bind(rows: List<NetworkProfile>, cfg: QemuGzvmConfig, profileId: String?): QemuGzvmConfig {
+        if (!cfg.network && cfg.networkId.isEmpty()) return cfg
         val id = cfg.networkId.ifEmpty {
             if (cfg.networks != listOf("nat")) return cfg
-            if (cfg.customNat) "legacy-$profileId" else DEFAULT_LINK
+            if (cfg.customNat) "legacy-$profileId" else rows.firstOrNull { it.id == DEFAULT_LINK }?.id ?: rows.firstOrNull()?.id ?: return disconnected(cfg)
         }
         // Never boot from cached DHCP/forwarding rules after a named network was removed.
-        return rows.find { it.id == id }?.bind(cfg) ?: if (cfg.networkId.isBlank()) cfg else disconnected(cfg)
+        return rows.find { it.id == id }?.bind(cfg) ?: disconnected(cfg)
     }
 
     fun save(ctx: Context, item: NetworkProfile) = synchronized(profileRevision) {
         val rows = read(ctx)
         require(rows.none { it.id != item.id && (it.name.equals(item.name, true) || it.ranges.any(item.ranges::contains)) })
-        write(ctx, rows.filterNot { it.id == item.id } + item)
+        write(ctx, if (rows.any { it.id == item.id }) rows.map { if (it.id == item.id) item else it } else rows + item)
     }
 
-    private fun disconnected(cfg: QemuGzvmConfig) = cfg.copy(
-        network = false, networkId = DEFAULT_LINK, uplink = NetworkUplink.AUTO, networks = listOf("nat"), networkMtu = 1500,
+    fun disconnected(cfg: QemuGzvmConfig) = cfg.copy(
+        network = false, networkId = "", uplink = NetworkUplink.AUTO, networks = listOf("nat"), networkMtu = 1500,
         netPrefix = "", poolStart = 10, poolEnd = 200, dnsServers = "", tcpForwards = emptyMap(), userSwitch = true
     )
 
+    fun without(rows: List<NetworkProfile>, target: NetworkProfile): List<NetworkProfile> {
+        require(target in rows)
+        return rows.filterNot { it.id == target.id }
+    }
+
     fun remove(ctx: Context, target: NetworkProfile, confirmed: Set<String>) = synchronized(profileRevision) {
-        require(target.id != DEFAULT_LINK)
         val raw = rawProfiles(ctx)
         val rows = readWithProfiles(ctx, raw)
         val affected = raw.mapNotNull { (profile, cfg) ->
@@ -150,14 +154,8 @@ internal object NetworkProfiles {
         check(target in rows && affected.map { it.first.id }.toSet() == confirmed) {
             ctx.getString(R.string.link_changed)
         }
-        // A one-time launch can use a different network from the saved profile.
-        val active = VMRuntime.workers.mapNotNull { worker ->
-            if (!worker.busy) return@mapNotNull null
-            val vm = worker.currentLaunch?.takeIf { it.backend == VMBackend.Gzvm } ?: return@mapNotNull null
-            val cfg = parseQemuGzvmConfigJson(vm.configuration)
-            cfg.name.takeIf { cfg.network && cfg.networkId == target.id }
-        }
-        check(active.isEmpty()) { ctx.getString(R.string.link_delete_active, active.joinToString("\n")) }
+        // Running guests retain their launch snapshot until exit. Only edit saved profiles.
+        check(raw.none { it.second == null }) { ctx.getString(R.string.link_changed) }
 
         // Detach before removing the row, including derived legacy networks. Never touch disks.
         val changed = mutableListOf<Pair<GzvmProfile, QemuGzvmConfig>>()
@@ -166,7 +164,7 @@ internal object NetworkProfiles {
                 profile.save(ctx, disconnected(cfg))
                 changed += profile to cfg
             }
-            write(ctx, rows.filterNot { it.id == target.id })
+            write(ctx, without(rows, target))
         } catch (failure: Exception) {
             for ((profile, cfg) in changed.asReversed()) {
                 runCatching { profile.save(ctx, cfg) }.onFailure(failure::addSuppressed)

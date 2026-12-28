@@ -631,11 +631,11 @@
     <string name="link_builtin">預設</string>
     <string name="link_delete_title">刪除網路「%1$s」？</string>
     <string name="link_delete_detach">下列虛擬機將關閉網路，磁碟保持不變。\n\n%1$s</string>
-    <string name="link_delete_active">請先關閉使用此網路的虛擬機。\n\n%1$s</string>
+    <string name="link_delete_active">以下執行中的虛擬機器將在關機前保留目前連線：\n%1$s</string>
     <string name="link_changed">網路或執行個體設定已變更，請重新選擇。</string>
     <string name="daemon_stop">停止</string>
     <string name="daemon_stop_active">請先關閉所有虛擬機，再停止守護程序。</string>
-    <string name="daemon_stop_confirm">停止守護程序並關閉管理介面？</string>
+    <string name="daemon_stop_confirm">停止所有虛擬機器並關閉管理服務？未儲存的資料可能遺失。之後需手動啟動服務。</string>
     <string name="daemon_start_first">請先在管理頁啟動守護程序。</string>
     <string name="link_edit">編輯網路</string>
     <string name="link_create">新增網路</string>
@@ -653,4 +653,8 @@
     <string name="manage_pending">未就緒</string>
     <string name="manage_ready">已就緒</string>
     <string name="ed_windows_arm64">Windows 11 ARM64 相容模式（ramfb、單一佇列）</string>
+    <string name="service_stopping">正在停止…</string>
+    <string name="service_disconnected">連線已中斷</string>
+    <string name="links_empty">尚無網路。點選 + 新增網路，也可以離線執行虛擬機器。</string>
+    <string name="win_ram_hint">12 GB 裝置建議分配 2560–3072 MiB，為 Android 保留記憶體，避免耗盡交換空間。</string>
 </resources>

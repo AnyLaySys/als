@@ -44,22 +44,22 @@ data class DiskOptions(
 internal fun QemuGzvmConfig.options(i: Int) = diskOptions.getOrNull(i) ?: DiskOptions()
 
 @Composable
-internal fun DiskSettings(path: String, opt: DiskOptions, iothread: Boolean, change: (DiskOptions) -> Unit) {
+internal fun DiskSettings(path: String, opt: DiskOptions, iothread: Boolean, windows: Boolean, change: (DiskOptions) -> Unit) {
     var expanded by remember(path) { mutableStateOf(false) }
-    val ctrlName = stringResource(if (opt.scsi) R.string.disk_opt_scsi_name else R.string.disk_opt_blk_name)
+    val ctrlName = stringResource(if (!windows && opt.scsi) R.string.disk_opt_scsi_name else R.string.disk_opt_blk_name)
     TextButton({ expanded = !expanded }) {
         Text(if (expanded) stringResource(R.string.disk_opt_collapse) else stringResource(R.string.disk_opt_expand, ctrlName))
     }
     if (!expanded) return
-    ALSSwitchRow(stringResource(R.string.disk_opt_scsi), checked = opt.scsi) { change(opt.copy(scsi = it)) }
-    if (opt.scsi) Caption(stringResource(R.string.disk_opt_scsi_hint))
+    if (!windows) ALSSwitchRow(stringResource(R.string.disk_opt_scsi), checked = opt.scsi) { change(opt.copy(scsi = it)) }
+    if (!windows && opt.scsi) Caption(stringResource(R.string.disk_opt_scsi_hint))
     if (path.gzvmReadOnlyDisk()) Caption(stringResource(R.string.disk_opt_ro_only))
     else ALSSwitchRow(stringResource(R.string.disk_opt_ro), checked = opt.readOnly) { change(opt.copy(readOnly = it)) }
     ALSChoiceField(stringResource(R.string.disk_opt_cache), opt.cache, caches) { change(opt.copy(cache = it)) }
-    ALSChoiceField(stringResource(R.string.disk_opt_aio), opt.aio, asyncModes) { change(opt.copy(aio = it)) }
-    ALSChoiceField(stringResource(R.string.disk_opt_discard), opt.discard, discards) { change(opt.copy(discard = it)) }
-    ALSChoiceField(stringResource(R.string.disk_opt_queues), opt.queues.toString(), listOf("0", "1", "2", "4", "8", "16", "32", "64")) { change(opt.copy(queues = it.toInt())) }
-    if (iothread && !opt.scsi) {
+    if (!windows) ALSChoiceField(stringResource(R.string.disk_opt_aio), opt.aio, asyncModes) { change(opt.copy(aio = it)) }
+    if (!windows) ALSChoiceField(stringResource(R.string.disk_opt_discard), opt.discard, discards) { change(opt.copy(discard = it)) }
+    if (!windows) ALSChoiceField(stringResource(R.string.disk_opt_queues), opt.queues.toString(), listOf("0", "1", "2", "4", "8", "16", "32", "64")) { change(opt.copy(queues = it.toInt())) }
+    if (!windows && iothread && !opt.scsi) {
         ALSChoiceField(stringResource(R.string.disk_opt_iothreads), opt.ioThreads.toString(), listOf("1", "2", "4")) { change(opt.copy(ioThreads = it.toInt())) }
         Caption(stringResource(R.string.disk_opt_iothreads_hint))
     }

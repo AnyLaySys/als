@@ -215,12 +215,13 @@ internal fun DaemonStatusCard(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 Glyph(R.drawable.lu_server, scheme.onSurfaceVariant)
                 Text(stringResource(R.string.daemon_manager_title), Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                if (ready || starting) {
+                if (state == ManagerService.Status.Stopping) Text(stringResource(R.string.service_stopping))
+                else if (ready || starting) {
                     val tint = if (ready) scheme.runningColor else scheme.pendingColor
                     Box(Modifier.size(8.dp).background(tint, CircleShape))
                     Text(if (ready) "root · UID 0" else stringResource(R.string.vm_status_starting),
                         color = tint, style = MaterialTheme.typography.labelLarge)
-                    TextButton(onStopManager) {
+                    TextButton(onStopManager, enabled = ready) {
                         Text(stringResource(R.string.daemon_stop), color = scheme.error)
                     }
                 } else FilledTonalButton(onStartManager) { Text(stringResource(R.string.start)) }
@@ -234,7 +235,13 @@ internal fun DaemonStatusCard(
                     }
                 }
                 cell("PID", if (ready && pid > 0) pid.toString() else "—")
-                cell("RPC", stringResource(if (ready) R.string.manage_ready else R.string.manage_pending),
+                cell("RPC", stringResource(when (state) {
+                    ManagerService.Status.Stopped -> R.string.daemon_not_running
+                    ManagerService.Status.Stopping -> R.string.service_stopping
+                    ManagerService.Status.Disconnected -> R.string.service_disconnected
+                    ManagerService.Status.Ready -> R.string.manage_ready
+                    else -> R.string.manage_pending
+                }),
                     if (ready) scheme.runningColor else if (starting) scheme.pendingColor else scheme.error)
                 cell(stringResource(R.string.manage_workers), "${liveWorkers.size} / 2")
             }

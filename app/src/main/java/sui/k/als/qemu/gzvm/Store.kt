@@ -29,11 +29,12 @@ internal class GzvmProfile(val id: String) : QemuConfigStore<QemuGzvmConfig> {
     }
 
     override fun save(context: Context, config: QemuGzvmConfig) = synchronized(profileRevision) {
-        NetworkProfiles.pinLegacy(context, config.networkId)
+        val resolved = NetworkProfiles.resolve(context, config, id)
+        NetworkProfiles.pinLegacy(context, resolved.networkId)
         val target = file(context)
         val out = target.startWrite()
         try {
-            out.write(config.toQemuGzvmJson().encodeToByteArray())
+            out.write(resolved.toQemuGzvmJson().encodeToByteArray())
             target.finishWrite(out)
         } catch (e: Exception) {
             target.failWrite(out)

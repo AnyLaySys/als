@@ -205,6 +205,8 @@ internal object UserSwitch {
         }
     }
 
+    fun afterCleanup(action: () -> Unit) { executor.execute { action() } }
+
     fun detach(slot: Int) {
         executor.execute {
             val session = slots.remove(slot) ?: return@execute

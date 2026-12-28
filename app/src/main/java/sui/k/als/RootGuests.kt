@@ -22,6 +22,20 @@ internal class RootGuests(private val uid: Int) {
     private val active = mutableMapOf<Int, Guest>()
     private val lastExit = mutableMapOf<Int, JSONObject>()
 
+    private var draining = false
+    fun drain() {
+        val pending = synchronized(this) {
+            draining = true
+            active.values.toList()
+        }
+        pending.forEach { guest ->
+            synchronized(guest) {
+                guest.stopping = true
+                runCatching { guest.control?.apply { write("stop\n"); flush() } }
+            }
+        }
+    }
+
     @Synchronized fun idle() = active.isEmpty()
     @Synchronized fun inventory() = JSONArray(active.values.map {
         it.vm.encode().put("slot", it.slot)
@@ -42,6 +56,7 @@ internal class RootGuests(private val uid: Int) {
             check(slot !in active && active.values.none { it.vm.profileId == vm.profileId ||
                 it.vm.backend != vm.backend || vm.backend != VMBackend.Gzvm }) { "VM already active" }
             lastExit.remove(slot)
+            check(!draining)
             active[slot] = guest
         }
         thread(name = "als-slot-$slot") { supervise(guest) }

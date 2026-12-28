@@ -70,11 +70,32 @@ private fun copyText(ctx: Context, label: String, text: String) {
 internal fun NetworkFields(cfg: QemuGzvmConfig, change: (QemuGzvmConfig) -> Unit) {
     val ctx = LocalContext.current
     val rev by profileRevision.collectAsState()
-    val choices by produceState<List<NetworkProfile>>(emptyList(), rev) {
-        value = withContext(Dispatchers.IO) { runCatching { NetworkProfiles.read(ctx) }.getOrDefault(emptyList()) }
+    val loaded by produceState<Result<List<NetworkProfile>>?>(null, rev) {
+        value = withContext(Dispatchers.IO) { runCatching { NetworkProfiles.read(ctx) } }
+    }
+    val result = loaded ?: return SlowProgress()
+    val choices = result.getOrNull()
+    if (choices == null) {
+        Text(stringResource(R.string.link_changed), color = MaterialTheme.colorScheme.error)
+        return
+    }
+    if (choices.isEmpty()) {
+        LaunchedEffect(cfg.network, cfg.networkId) {
+            if (cfg.network || cfg.networkId.isNotEmpty()) change(NetworkProfiles.disconnected(cfg))
+        }
+        Text(stringResource(R.string.links_empty))
+        return
+    }
+    val current = choices.find { it.id == cfg.networkId }
+    val fallback = choices.firstOrNull { it.id == DEFAULT_LINK } ?: choices.first()
+    ALSSwitchRow(stringResource(R.string.ed_net_enable), checked = cfg.network) { enabled ->
+        change(if (enabled) (current ?: fallback).bind(cfg.copy(network = true)) else cfg.copy(network = false))
+    }
+    if (!cfg.network) return
+    LaunchedEffect(choices, cfg.networkId) {
+        if (cfg.networkId.isNotEmpty() && current == null) change(NetworkProfiles.disconnected(cfg))
     }
     fun label(n: NetworkProfile) = n.name + "  ·  " + n.subnet + ".0/24"
-    val current = choices.find { it.id == cfg.networkId }
     ALSChoiceField(stringResource(R.string.link_network),
         current?.let(::label) ?: stringResource(R.string.link_legacy), choices.map(::label)) { value ->
         val n = choices.first { label(it) == value }
@@ -192,15 +213,13 @@ private fun NetworkRow(n: NetworkProfile, count: Int, edit: () -> Unit, remove: 
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(n.name, Modifier.weight(1f), style = type.titleLarge, fontWeight = FontWeight.Bold)
                 Text(stringResource(R.string.link_count, count), style = type.labelMedium, color = colors.onSurfaceVariant)
-                if (n.id == DEFAULT_LINK) {
-                    Text(stringResource(R.string.link_builtin), style = type.labelMedium, color = colors.onSurfaceVariant)
-                } else {
-                    IconButton(onClick = remove) {
-                        Icon(painterResource(R.drawable.lu_trash_2), stringResource(R.string.link_delete_title, n.name),
-                            Modifier.size(20.dp), tint = colors.error)
-                    }
+                IconButton(onClick = remove) {
+                    Icon(painterResource(R.drawable.lu_trash_2), stringResource(R.string.link_delete_title, n.name),
+                        Modifier.size(20.dp), tint = colors.error)
                 }
-                Icon(painterResource(R.drawable.lu_chevron_right), stringResource(R.string.link_edit), Modifier.size(18.dp))
+                IconButton(onClick = edit) {
+                    Icon(painterResource(R.drawable.lu_chevron_right), stringResource(R.string.link_edit), Modifier.size(18.dp))
+                }
             }
             val ranges = n.ranges
             n.modes.forEachIndexed { i, mode ->
@@ -286,7 +305,7 @@ private fun NetworkEditor(library: VmLibrary, id: String, remove: (NetworkProfil
         saved.getOrNull()?.none { it.id != id && it.name.equals(name.trim(), true) } == true &&
         modes.none { networkName(it, ctx).equals(name.trim(), true) }
     fun close() { if (!writing) dismiss() }
-    ModalBottomSheet(onDismissRequest = ::close, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ModalBottomSheet(onDismissRequest = ::close, sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)),
         containerColor = colors.surfaceContainerLow) {
         Column(Modifier.fillMaxWidth().imePadding().padding(horizontal = 18.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -329,7 +348,7 @@ private fun NetworkEditor(library: VmLibrary, id: String, remove: (NetworkProfil
                 if (!userMode && "nat" in activeModes) Text(stringResource(R.string.tap_hint), color = colors.primary, style = MaterialTheme.typography.labelMedium)
                 if (userMode && ports.isNotBlank()) Text(stringResource(R.string.switch_ports), color = colors.primary, style = MaterialTheme.typography.labelMedium)
                 if (warning != 0) Text(stringResource(warning), color = MaterialTheme.colorScheme.error)
-                if (old != null && id != DEFAULT_LINK) {
+                if (old != null) {
                     TextButton({ remove(old) }, enabled = !writing) { Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error) }
                 }
                 if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
@@ -364,6 +383,7 @@ internal fun Networks(library: VmLibrary, shutdown: (String) -> Unit) {
             }
             saved?.exceptionOrNull()?.let { Text(it.toString(), color = MaterialTheme.colorScheme.error) }
             if (saved == null) SlowProgress()
+            if (saved?.isSuccess == true && links.isEmpty()) Text(stringResource(R.string.links_empty), style = MaterialTheme.typography.bodyMedium)
         }
         items(links, key = { "net:" + it.id }, contentType = { "network" }) { n ->
             NetworkRow(n, counts[n.id] ?: 0, edit = { editing = n.id }, remove = { deleting = n })
@@ -381,20 +401,19 @@ internal fun Networks(library: VmLibrary, shutdown: (String) -> Unit) {
         var writing by remember(target) { mutableStateOf(false) }
         var error by remember(target) { mutableStateOf("") }
         val scope = rememberCoroutineScope()
-        val blocked = active.isNotEmpty()
         AlertDialog(
             onDismissRequest = { if (!writing) deleting = null },
             title = { Text(stringResource(R.string.link_delete_title, target.name)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    if (blocked) Text(stringResource(R.string.link_delete_active, active.joinToString("\n")))
-                    else if (attached.isNotEmpty()) Text(stringResource(R.string.link_delete_detach, attached.values.joinToString("\n")))
+                    if (active.isNotEmpty()) Text(stringResource(R.string.link_delete_active, active.joinToString("\n")))
+                    if (attached.isNotEmpty()) Text(stringResource(R.string.link_delete_detach, attached.values.joinToString("\n")))
                     if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
                     if (writing) SlowProgress()
                 }
             },
             confirmButton = {
-                if (!blocked) TextButton(onClick = {
+                TextButton(onClick = {
                     writing = true
                     scope.launch {
                         val result = withContext(Dispatchers.IO) {
@@ -410,7 +429,7 @@ internal fun Networks(library: VmLibrary, shutdown: (String) -> Unit) {
             },
             dismissButton = {
                 TextButton({ deleting = null }, enabled = !writing) {
-                    Text(stringResource(if (blocked) R.string.action_close else R.string.action_cancel))
+                    Text(stringResource(R.string.action_cancel))
                 }
             }
         )

@@ -631,11 +631,11 @@
     <string name="link_builtin">Default</string>
     <string name="link_delete_title">Delete “%1$s”?</string>
     <string name="link_delete_detach">These VMs will have networking disabled. Their disks will be kept.\n\n%1$s</string>
-    <string name="link_delete_active">Shut down these VMs before deleting this network.\n\n%1$s</string>
+    <string name="link_delete_active">These running VMs keep their connection until they stop:\n%1$s</string>
     <string name="link_changed">Network or VM settings changed. Open the network again.</string>
     <string name="daemon_stop">Stop</string>
     <string name="daemon_stop_active">Shut down all VMs before stopping the daemon.</string>
-    <string name="daemon_stop_confirm">Stop the daemon and close the management socket?</string>
+    <string name="daemon_stop_confirm">Stop all VMs and the management service? Unsaved guest data may be lost. Start the service manually to resume.</string>
     <string name="daemon_start_first">Start the daemon in Manage first.</string>
     <string name="link_edit">Edit network</string>
     <string name="link_create">New network</string>
@@ -653,4 +653,8 @@
     <string name="manage_pending">Unavailable</string>
     <string name="manage_ready">Ready</string>
     <string name="ed_windows_arm64">Windows 11 ARM64 compatibility (ramfb, single queue)</string>
+    <string name="service_stopping">Stopping…</string>
+    <string name="service_disconnected">Disconnected</string>
+    <string name="links_empty">No networks. Use + to create one. VMs can run offline.</string>
+    <string name="win_ram_hint">On a 12 GB device, use 2560–3072 MiB to leave room for Android and avoid exhausting swap.</string>
 </resources>
