@@ -39,10 +39,10 @@ internal suspend fun detect() {
 }
 
 @Composable
-internal fun ImagePicker(iso: Boolean? = null, path: String = "", json: Boolean = false, module: Boolean = false, select: (String) -> Unit) {
+internal fun ImagePicker(iso: Boolean? = null, path: String = "", json: Boolean = false, module: Boolean = false, trigger: (@Composable (() -> Unit) -> Unit)? = null, select: (String) -> Unit) {
     val ctx = LocalContext.current
     var open by rememberSaveable { mutableStateOf(false) }
-    TextButton({ open = true }) { Text(stringResource(if (json) R.string.import_vm else R.string.action_select)) }
+    if (trigger != null) trigger { open = true } else TextButton({ open = true }) { Text(stringResource(if (json) R.string.import_vm else R.string.action_select)) }
     if (!open) return
     val media = iso != null
     val title = stringResource(

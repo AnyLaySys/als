@@ -40,7 +40,6 @@
     <string name="save">保存</string>
     <string name="serial">串口</string>
     <string name="soft_keyboard">软键盘</string>
-    <string name="soft_keyboard_summary">显示软键盘按钮</string>
     <string name="start">启动</string>
     <string name="qemu_start_failed">QEMU 启动失败</string>
     <string name="storage">存储</string>

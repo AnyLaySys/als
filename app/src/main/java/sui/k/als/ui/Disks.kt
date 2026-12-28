@@ -62,8 +62,8 @@ internal fun DiskTools(initial: String = "", back: () -> Unit) {
                 ) { mode = it; result = "" }
                 Panel {
                     if (mode != 0) {
-                        ALSPathField(stringResource(R.string.disk_source), source) { source = it }
-                        ImagePicker(iso = false, path = source) { source = it }
+                        ALSTextField(stringResource(R.string.disk_source), source, path = true,
+                            trailing = { ImagePicker(iso = false, path = source) { source = it } }) { source = it }
                     }
                     if (mode != 1) {
                         ALSTextField(stringResource(R.string.disk_target), name) { name = it }
@@ -95,8 +95,7 @@ internal fun DiskTools(initial: String = "", back: () -> Unit) {
                                 }
                             }
                         }
-                        Text("$images/$name.$fmt", style = MaterialTheme.typography.bodySmall)
-                        Text(stringResource(R.string.disk_help), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (name.isNotBlank()) Text("$images/$name.$fmt", style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 val done = stringResource(R.string.disk_done)

@@ -40,7 +40,6 @@
     <string name="save">Save</string>
     <string name="serial">Serial</string>
     <string name="soft_keyboard">Soft keyboard</string>
-    <string name="soft_keyboard_summary">Show soft keyboard button</string>
     <string name="start">Start</string>
     <string name="qemu_start_failed">QEMU failed to start</string>
     <string name="storage">Storage</string>

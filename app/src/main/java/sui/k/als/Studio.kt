@@ -293,7 +293,7 @@ internal fun Driver(status: String, enabled: Boolean, details: () -> Unit, chang
                     path,
                     path = true,
                     trailing = { ImagePicker(path = path, module = true) { path = it } },
-                    supporting = stringResource(R.string.driver_module_hint)
+                    supporting = null
                 ) { path = it }
                 Button({ importFile(path) }, enabled = path.startsWith("/") && path.endsWith(".ko")) {
                     Text(stringResource(R.string.driver_import_btn))

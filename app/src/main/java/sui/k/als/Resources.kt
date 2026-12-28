@@ -345,8 +345,6 @@ private fun NetworkEditor(library: VmLibrary, id: String, remove: (NetworkProfil
                 if ("nat" in activeModes) ALSTextField(stringResource(R.string.net_custom_dns), dns) { dns = it }
                 if (userMode) ALSTextField(stringResource(R.string.net_editor_mtu), mtu, numeric = true) { mtu = it }
                 if (activeModes.first() == "nat") ForwardFields(ports) { ports = it }
-                if (!userMode && "nat" in activeModes) Text(stringResource(R.string.tap_hint), color = colors.primary, style = MaterialTheme.typography.labelMedium)
-                if (userMode && ports.isNotBlank()) Text(stringResource(R.string.switch_ports), color = colors.primary, style = MaterialTheme.typography.labelMedium)
                 if (warning != 0) Text(stringResource(warning), color = MaterialTheme.colorScheme.error)
                 if (old != null) {
                     TextButton({ remove(old) }, enabled = !writing) { Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error) }
@@ -968,7 +966,6 @@ private fun Snapshots(path: String, head: JSONObject, refresh: () -> Unit) {
         }
     }
     Panel {
-        Caption(stringResource(R.string.disk_snap_caption))
         ALSTextField(stringResource(R.string.disk_snap_name), name) { name = it }
         TextButton({ runOp("snapshot", name) }, enabled = !busy && name.isNotBlank()) { Text(stringResource(R.string.disk_snap_create)) }
         if (busy) SlowProgress()
@@ -1013,7 +1010,6 @@ internal fun RestoreDialog(close: () -> Unit, restore: (String) -> Unit) {
     }
     AlertDialog(close, title = { Text(stringResource(R.string.restore_title)) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            Caption(stringResource(R.string.restore_hint))
             backups.forEach { (dir, title) -> Line(title, File(dir).name, { path = dir }) }
             ALSTextField(stringResource(R.string.restore_dir_label), path, path = true) { path = it }
         }

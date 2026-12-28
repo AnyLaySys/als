@@ -12,10 +12,9 @@
     <string name="disk_info">Inspect</string>
     <string name="disk_copy">Convert or clone</string>
     <string name="disk_overlay">Create overlay</string>
-    <string name="disk_target">New name in Images</string>
+    <string name="disk_target">File name</string>
     <string name="disk_size">Size (GiB)</string>
     <string name="disk_run">Run</string>
-    <string name="disk_help">Outputs are new files. Keep the backing disk unchanged and in place when using overlays.</string>
     <string name="general_tab">General</string>
     <string name="storage_tab">Storage</string>
     <string name="display_tab">Input</string>

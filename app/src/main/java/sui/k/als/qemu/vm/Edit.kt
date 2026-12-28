@@ -142,12 +142,11 @@ internal fun QemuEditor(
                     if (state.cdrom) {
                         state.isoPaths.forEachIndexed { index, path ->
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                ALSPathField(
+                                ALSTextField(
                                     "${stringResource(R.string.iso_image)} ${index + 1}",
-                                    path,
-                                    Modifier.weight(1f)
+                                    path, Modifier.weight(1f), path = true,
+                                    trailing = { ImagePicker(iso = true, path = path) { onChange(QemuEditorChange.IsoPath(index, it)) } }
                                 ) { onChange(QemuEditorChange.IsoPath(index, it)) }
-                                ImagePicker(iso = true, path = path) { onChange(QemuEditorChange.IsoPath(index, it)) }
                                 if (state.isoPaths.size > 1) {
                                     ALSIconAction(
                                         R.drawable.delete, stringResource(R.string.remove_cdrom)
@@ -167,12 +166,11 @@ internal fun QemuEditor(
                     if (state.disk) {
                         state.diskPaths.forEachIndexed { index, path ->
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                ALSPathField(
+                                ALSTextField(
                                     "${stringResource(R.string.disk)} ${index + 1}",
-                                    path,
-                                    Modifier.weight(1f)
+                                    path, Modifier.weight(1f), path = true,
+                                    trailing = { ImagePicker(iso = false, path = path) { onChange(QemuEditorChange.DiskPath(index, it)) } }
                                 ) { onChange(QemuEditorChange.DiskPath(index, it)) }
-                                ImagePicker(iso = false, path = path) { onChange(QemuEditorChange.DiskPath(index, it)) }
                                 if (state.diskPaths.size > 1) {
                                     ALSIconAction(
                                         R.drawable.delete, stringResource(R.string.remove_disk)
@@ -232,7 +230,7 @@ internal fun QemuEditor(
                     }
                     ALSSwitchRow(
                         stringResource(R.string.soft_keyboard),
-                        stringResource(R.string.soft_keyboard_summary),
+                        null,
                         state.softKeyboard
                     ) {
                         onChange(QemuEditorChange.SoftKeyboard(it))
@@ -262,16 +260,12 @@ internal fun QemuEditor(
                 }
                 if (page == 3) {
                 ALSSection("UEFI") {
-                    ALSPathField(stringResource(R.string.uefi_path), state.uefiPath) {
-                        onChange(QemuEditorChange.UefiPath(it))
-                    }
-                    ImagePicker(path = state.uefiPath) { onChange(QemuEditorChange.UefiPath(it)) }
-                    ALSPathField(
-                        stringResource(R.string.efi_virtio_rom_path), state.efiVirtioRomPath
-                    ) {
-                        onChange(QemuEditorChange.EfiVirtioRomPath(it))
-                    }
-                    ImagePicker(path = state.efiVirtioRomPath) { onChange(QemuEditorChange.EfiVirtioRomPath(it)) }
+                    ALSTextField(stringResource(R.string.uefi_path), state.uefiPath, path = true,
+                        trailing = { ImagePicker(path = state.uefiPath) { onChange(QemuEditorChange.UefiPath(it)) } }
+                    ) { onChange(QemuEditorChange.UefiPath(it)) }
+                    ALSTextField(stringResource(R.string.efi_virtio_rom_path), state.efiVirtioRomPath, path = true,
+                        trailing = { ImagePicker(path = state.efiVirtioRomPath) { onChange(QemuEditorChange.EfiVirtioRomPath(it)) } }
+                    ) { onChange(QemuEditorChange.EfiVirtioRomPath(it)) }
                 }
                 ALSSection(stringResource(R.string.devices)) {
                     ALSSwitchRow(

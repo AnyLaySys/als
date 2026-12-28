@@ -52,7 +52,6 @@ internal fun DiskSettings(path: String, opt: DiskOptions, iothread: Boolean, win
     }
     if (!expanded) return
     if (!windows) ALSSwitchRow(stringResource(R.string.disk_opt_scsi), checked = opt.scsi) { change(opt.copy(scsi = it)) }
-    if (!windows && opt.scsi) Caption(stringResource(R.string.disk_opt_scsi_hint))
     if (path.gzvmReadOnlyDisk()) Caption(stringResource(R.string.disk_opt_ro_only))
     else ALSSwitchRow(stringResource(R.string.disk_opt_ro), checked = opt.readOnly) { change(opt.copy(readOnly = it)) }
     ALSChoiceField(stringResource(R.string.disk_opt_cache), opt.cache, caches) { change(opt.copy(cache = it)) }
@@ -61,7 +60,6 @@ internal fun DiskSettings(path: String, opt: DiskOptions, iothread: Boolean, win
     if (!windows) ALSChoiceField(stringResource(R.string.disk_opt_queues), opt.queues.toString(), listOf("0", "1", "2", "4", "8", "16", "32", "64")) { change(opt.copy(queues = it.toInt())) }
     if (!windows && iothread && !opt.scsi) {
         ALSChoiceField(stringResource(R.string.disk_opt_iothreads), opt.ioThreads.toString(), listOf("1", "2", "4")) { change(opt.copy(ioThreads = it.toInt())) }
-        Caption(stringResource(R.string.disk_opt_iothreads_hint))
     }
     ALSTextField(stringResource(R.string.disk_opt_limit), if (opt.limitMiB == 0) "" else opt.limitMiB.toString(), numeric = true) {
         if (it.isBlank()) change(opt.copy(limitMiB = 0)) else it.toIntOrNull()?.takeIf { v -> v > 0 }?.let { v -> change(opt.copy(limitMiB = v)) }

@@ -789,7 +789,6 @@ private fun CaptureMenu(owner: String, reload: Int, exec: (Array<String>) -> Uni
             val key = modeKeys.getOrElse(modeLabels.indexOf(v)) { "off" }
             exec(arrayOf("logs", "capture", owner, key))
         }
-        Caption(stringResource(R.string.log_capture_hint))
     }
 }
 
@@ -822,7 +821,6 @@ private fun LogTools(list: List<JSONObject>, reload: Int, exec: (Array<String>) 
                     scope.launch { updateSettings(ALSApplication.instance) { it.copy(autoPruneLogs = enabled) } }
                 }
             }
-            Caption(stringResource(R.string.log_retention_hint))
             TextButton({ confirm = arrayOf("prune") }) { Text(stringResource(R.string.log_prune_now)) }
             ALSTextField(stringResource(R.string.log_before_date), date) { date = it }
             TextButton(onClick = { confirm = arrayOf("before", date) }, enabled = runCatching { java.time.LocalDate.parse(date) }.isSuccess) {

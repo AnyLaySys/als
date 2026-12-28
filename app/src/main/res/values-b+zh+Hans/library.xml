@@ -12,10 +12,9 @@
     <string name="disk_info">查看信息</string>
     <string name="disk_copy">转换或克隆</string>
     <string name="disk_overlay">创建覆盖盘</string>
-    <string name="disk_target">新文件名（保存在镜像库）</string>
+    <string name="disk_target">文件名</string>
     <string name="disk_size">容量（GiB）</string>
     <string name="disk_run">执行</string>
-    <string name="disk_help">只生成新文件，保留原盘。覆盖盘依赖原盘，请勿移动或写入原盘。</string>
     <string name="general_tab">常规</string>
     <string name="storage_tab">存储</string>
     <string name="display_tab">交互</string>

@@ -338,8 +338,10 @@ fun App(
                 ).forEach { (key, label) ->
                     Line(label, click = { new(key) }) { Icon(painterResource(R.drawable.arrow_forward), null) }
                 }
-                Line(stringResource(R.string.vm_source_restore), click = { creating = false; restoring = true })
-                ImagePicker(json = true) { new("json:" + it) }
+                Line(stringResource(R.string.vm_source_restore), click = { creating = false; restoring = true }) { Icon(painterResource(R.drawable.arrow_forward), null) }
+                ImagePicker(json = true, trigger = { open ->
+                    Line(stringResource(R.string.import_vm), click = open) { Icon(painterResource(R.drawable.arrow_forward), null) }
+                }) { new("json:" + it) }
             }
         },
         confirmButton = { TextButton({ creating = false }) { Text(stringResource(R.string.action_cancel)) } }

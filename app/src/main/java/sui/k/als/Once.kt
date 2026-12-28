@@ -46,7 +46,7 @@ internal fun OnceDialog(id: String, c: QemuGzvmConfig, close: () -> Unit, start:
                 Line(stringResource(R.string.once_bg)) { Switch(background, { background = it }) }
                 Line(stringResource(R.string.serial)) { Switch(serial, { serial = it }) }
                 if (c.disk && c.diskPaths.any { it.isNotBlank() }) {
-                    Line(stringResource(R.string.once_temp_overlay), stringResource(R.string.once_temp_overlay_sub)) { Switch(overlay, { overlay = it }) }
+                    Line(stringResource(R.string.once_temp_overlay)) { Switch(overlay, { overlay = it }) }
                 }
                 ALSTextField(stringResource(R.string.once_extra_args), extra, singleLine = false) { extra = it }
                 TextButton({

@@ -93,14 +93,13 @@ internal fun MachineEditor(profile: GzvmProfile, start: (QemuGzvmConfig) -> Unit
     }
     var discard by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf("") }
-    var section by rememberSaveable {
-        mutableStateOf(
-            context.intent.getStringExtra("section") ?: when (source) {
-                "kernel" -> "boot"
-                "iso", "disk" -> "storage"
-                else -> ""
-            }
-        )
+    val explicit = context.intent.getStringExtra("section")
+    var section by rememberSaveable { mutableStateOf(editorSection(explicit)) }
+    val revision by profileRevision.collectAsState()
+    val networkName by produceState("", cfg.networkId, revision) {
+        value = withContext(Dispatchers.IO) {
+            runCatching { NetworkProfiles.read(context).find { it.id == cfg.networkId }?.name }.getOrNull().orEmpty()
+        }
     }
     val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         cfg = cfg.copy(audioInput = ok, audioOutput = ok || cfg.audioOutput)
@@ -112,7 +111,7 @@ internal fun MachineEditor(profile: GzvmProfile, start: (QemuGzvmConfig) -> Unit
         ) discard = true else back()
     }
     fun up() {
-        if (section.isNotEmpty() && !context.intent.hasExtra("section")) section = "" else leave()
+        if (finishOnly(section, explicit)) section = "" else leave()
     }
     BackHandler { up() }
     fun commit(mode: Int) {
@@ -199,14 +198,41 @@ internal fun MachineEditor(profile: GzvmProfile, start: (QemuGzvmConfig) -> Unit
                             color = MaterialTheme.colorScheme.onErrorContainer
                         )
                     }
+                    @Composable fun path(t: String, v: String, iso: Boolean? = null, suggestName: Boolean = iso != null, f: (String) -> Unit) {
+                        ALSTextField(t, v, path = true, trailing = { ImagePicker(iso, v, select = { selected ->
+                            f(selected)
+                            if (suggestName) {
+                                cfg = cfg.copy(name = mediaName(cfg.name, selected))
+                            }
+                        }) }, onValueChange = f)
+                    }
+                    fun changeDevices(next: QemuGzvmConfig) {
+                        val before = cfg.devices()
+                        val after = next.devices()
+                        val order = cfg.priority().mapNotNull { key ->
+                            after.entries.firstOrNull { it.value == before[key] }?.key ?: key.takeIf { it in after && before.size == after.size }
+                        }.distinct()
+                        cfg = next.copy(bootOrder = if (order.isEmpty() && cfg.bootOrder != emptyList<String>()) null else order)
+                    }
                     if (visible.isEmpty()) {
                         Panel {
                             Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 ALSTextField(stringResource(R.string.ed_vm_name), cfg.name) { cfg = cfg.copy(name = it) }
+                                when (source) {
+                                    "disk", "iso" -> {
+                                        val cd = source == "iso"
+                                        val files = if (cd) cfg.isoPaths else cfg.diskPaths
+                                        val enabled = if (cd) cfg.cdrom else cfg.disk
+                                        path(stringResource(if (cd) R.string.ed_iso_ro else R.string.ed_vdisk),
+                                            if (enabled) files.firstOrNull().orEmpty() else "", cd) {
+                                            changeDevices(cfg.primaryMedia(cd, it))
+                                        }
+                                    }
+                                    "kernel" -> path(stringResource(R.string.ed_linux_kernel), args["-kernel"].orEmpty(), suggestName = true) { set("-kernel", it) }
+                                }
                                 ALSSwitchRow(stringResource(R.string.ed_windows_arm64), checked = cfg.windowsArm64) {
                                     cfg = cfg.copy(windowsArm64 = it)
                                 }
-                                if (cfg.windowsArm64) Text(stringResource(R.string.win_ram_hint), style = MaterialTheme.typography.bodySmall)
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     ALSTextField(stringResource(R.string.ed_vcpu), cpu, Modifier.weight(1f), numeric = true) { cpu = it }
                                     ALSTextField(stringResource(R.string.ed_ram_mib), ram, Modifier.weight(1f), numeric = true) { ram = it }
@@ -219,6 +245,27 @@ internal fun MachineEditor(profile: GzvmProfile, start: (QemuGzvmConfig) -> Unit
                             Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { body() }
                         } else if (visible.isEmpty()) {
                             if (key != "storage") HorizontalDivider(Modifier.padding(start = 34.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                            val detail = when (key) {
+                                "storage" -> cfg.devices().let { devices ->
+                                    (cfg.priority().firstNotNullOfOrNull { devices[it] } ?: devices.values.firstOrNull())
+                                        ?.substringAfterLast('/') ?: stringResource(R.string.ed_no_media)
+                                }
+                                "boot" -> if ("-kernel" in args) stringResource(R.string.ed_linux_kernel) else "UEFI"
+                                "network" -> if (!cfg.network) stringResource(R.string.net_transport_none)
+                                    else networkName.ifBlank { stringResource(R.string.link_legacy) }
+                                "display" -> when (cfg.launchDisplay) {
+                                    "virtio-gpu-kbase-pci" -> "Mali"
+                                    "virtio-gpu-gl-pci" -> "VirGL"
+                                    "ramfb" -> "ramfb"
+                                    else -> stringResource(R.string.choice_off)
+                                }
+                                "audio" -> stringResource(when {
+                                    cfg.audioInput -> R.string.ed_audio_mic
+                                    cfg.audioOutput -> R.string.ed_audio_play
+                                    else -> R.string.choice_off
+                                })
+                                else -> if ("-usb" in args) "USB" else "VirtIO"
+                            }
                             Entry(when (key) {
                                 "storage" -> R.drawable.lu_hard_drive
                                 "boot" -> R.drawable.lu_power
@@ -226,21 +273,10 @@ internal fun MachineEditor(profile: GzvmProfile, start: (QemuGzvmConfig) -> Unit
                                 "audio" -> R.drawable.lu_volume_2
                                 "display" -> R.drawable.lu_monitor
                                 else -> R.drawable.lu_sliders_horizontal
-                            }, title) { section = key }
+                            }, title, detail) { section = key }
                         }
-                    }
-                    @Composable fun path(t: String, v: String, iso: Boolean? = null, f: (String) -> Unit) {
-                        ALSTextField(t, v, path = true, trailing = { ImagePicker(iso, v, select = f) }, onValueChange = f)
                     }
                     Panel {
-                        fun changeDevices(next: QemuGzvmConfig) {
-                            val before = cfg.devices()
-                            val after = next.devices()
-                            val order = cfg.priority().mapNotNull { key ->
-                                after.entries.firstOrNull { it.value == before[key] }?.key ?: key.takeIf { it in after && before.size == after.size }
-                            }.distinct()
-                            cfg = next.copy(bootOrder = if (order.isEmpty() && cfg.bootOrder != emptyList<String>()) null else order)
-                        }
                         group("storage", stringResource(R.string.ed_sec_storage)) {
                             for (cd in listOf(false, true)) {
                                 val t = stringResource(if (cd) R.string.ed_iso_ro else R.string.ed_vdisk)
@@ -320,7 +356,7 @@ internal fun MachineEditor(profile: GzvmProfile, start: (QemuGzvmConfig) -> Unit
                             TextButton({ cfg = cfg.copy(bootOrder = null, cdromFirst = false) }) { Text(stringResource(R.string.ed_boot_reset)) }
                             path(stringResource(R.string.ed_firmware), cfg.uefiPath) { cfg = cfg.copy(uefiPath = it) }
                             path(stringResource(R.string.ed_virtio_rom), cfg.efiVirtioRomPath) { cfg = cfg.copy(efiVirtioRomPath = it) }
-                            path(stringResource(R.string.ed_linux_kernel), args["-kernel"].orEmpty()) { set("-kernel", it) }
+                            path(stringResource(R.string.ed_linux_kernel), args["-kernel"].orEmpty(), suggestName = true) { set("-kernel", it) }
                             if ("-kernel" in args || args.keys.any { it in listOf("-initrd", "-dtb", "-append") }) {
                                 for (k in listOf("-initrd", "-dtb")) path(k, args[k].orEmpty()) { set(k, it) }
                                 ALSTextField(stringResource(R.string.ed_kernel_args), args["-append"].orEmpty()) { set("-append", it) }
@@ -391,7 +427,7 @@ internal fun MachineEditor(profile: GzvmProfile, start: (QemuGzvmConfig) -> Unit
                             }
                         }
                         group("advanced", stringResource(R.string.ed_sec_advanced)) {
-                            ALSSwitchRow(stringResource(R.string.ed_usb_bus), stringResource(R.string.ed_usb_bus_sub), "-usb" in args) { set("-usb", if (it) "1" else "") }
+                            ALSSwitchRow(stringResource(R.string.ed_usb_bus), null, "-usb" in args) { set("-usb", if (it) "1" else "") }
                             for ((k, resId) in listOf(
                                 "-mem-prealloc" to R.string.ed_mem_prealloc,
                                 "-nodefaults" to R.string.ed_nodefaults,
@@ -420,8 +456,14 @@ internal fun MachineEditor(profile: GzvmProfile, start: (QemuGzvmConfig) -> Unit
                 }
             }
             Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedButton({ commit(0) }, Modifier.weight(1f).heightIn(min = 48.dp), enabled = !isRunning) { Text(stringResource(R.string.action_save)) }
-                Button({ commit(1) }, Modifier.weight(1.5f).heightIn(min = 48.dp), enabled = !isRunning) { Text(stringResource(R.string.ed_save_and_start)) }
+                if (finishOnly(section, explicit)) {
+                    Button({ section = "" }, Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text(stringResource(R.string.action_finish))
+                    }
+                } else {
+                    OutlinedButton({ commit(0) }, Modifier.weight(1f).heightIn(min = 48.dp), enabled = !isRunning) { Text(stringResource(R.string.action_save)) }
+                    Button({ commit(1) }, Modifier.weight(1.5f).heightIn(min = 48.dp), enabled = !isRunning) { Text(stringResource(R.string.ed_save_and_start)) }
+                }
             }
         }
     }

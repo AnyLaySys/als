@@ -113,7 +113,6 @@
     <string name="driver_import_cancel">取消匯入</string>
     <string name="driver_import_open">匯入模組檔案</string>
     <string name="driver_module_path">模組路徑</string>
-    <string name="driver_module_hint">僅接受與目前版本雜湊值相符的 .ko</string>
     <string name="driver_import_btn">驗證並匯入</string>
     <string name="driver_stop_vms_hint">請先關閉所有虛擬機再切換模組</string>
     <string name="driver_src_auto">自動匹配</string>
@@ -198,7 +197,6 @@
     <string name="net_editor_fwd_delete">刪除轉發</string>
     <string name="net_editor_fwd_add">＋ 新增轉發</string>
     <string name="disk_shelf_title">磁碟</string>
-    <string name="disk_shelf_sub">資源庫與外部參照</string>
     <string name="disk_tab_virtual">虛擬磁碟</string>
     <string name="disk_tab_iso">ISO 映像</string>
     <string name="disk_ref_add_toggle">＋ 參照現有檔案</string>
@@ -228,7 +226,6 @@
     <string name="disk_tree_unreferenced">未直接掛載</string>
     <string name="disk_tree_current">目前  </string>
     <string name="disk_snap_need_qcow2">內部快照需要 QCOW2 格式，請先轉換或建立差異磁碟</string>
-    <string name="disk_snap_caption">關機磁碟快照 · 不儲存記憶體與 CPU 狀態</string>
     <string name="disk_snap_name">快照名稱</string>
     <string name="disk_snap_create">建立快照</string>
     <string name="disk_snap_none">尚無快照</string>
@@ -237,7 +234,6 @@
     <string name="disk_snap_delete_title">刪除快照 %1$s？</string>
     <string name="disk_snap_delete_msg">此操作無法復原，目前磁碟內容保持不變。</string>
     <string name="restore_title">從備份還原複本</string>
-    <string name="restore_hint">僅還原可信備份。驗證檔案後將建立新虛擬機，磁碟複本會放入 images，不覆蓋原機。進度請見監控 › 工作。</string>
     <string name="restore_media_count">%1$s · %2$d 個媒體</string>
     <string name="restore_dir_label">包含 manifest.json 的目錄</string>
     <string name="restore_btn">還原複本</string>
@@ -423,12 +419,10 @@
     <string name="log_diagnose">診斷</string>
     <string name="log_capture_btn">下次啟動診斷 · %1$s ›</string>
     <string name="log_capture_label">僅於下一次啟動生效</string>
-    <string name="log_capture_hint">追蹤會影響效能，上限 16 MiB。EL2 內部不可見；序列埠需啟用主控台且可能包含敏感內容；核心紀錄包含同時段全機 GZVM 訊息。</string>
     <string name="log_mgmt_title">日誌管理</string>
     <string name="log_mgmt_summary">一般 %1$s / 256 MiB · 置頂 %2$s</string>
     <string name="log_low_space">儲存空間不足，請清理歷史紀錄或匯出檔案</string>
     <string name="log_auto_prune">結束後自動清理</string>
-    <string name="log_retention_hint">保留 7 天，每台最多 20 次，合計 256 MiB。會略過已置頂與執行中的紀錄。</string>
     <string name="log_prune_now">依保留規則清理</string>
     <string name="log_before_date">清理此日期之前 · YYYY-MM-DD</string>
     <string name="log_prune_by_date">依日期清理</string>
@@ -508,11 +502,10 @@
     <string name="ed_audio_play">播放</string>
     <string name="ed_audio_mic">麥克風</string>
     <string name="ed_usb_bus">USB 輸入匯流排</string>
-    <string name="ed_usb_bus_sub">xHCI · 關閉後改用 VirtIO</string>
     <string name="ed_mem_prealloc">預先分配記憶體</string>
     <string name="ed_nodefaults">不建立預設裝置</string>
     <string name="ed_numa">單一 NUMA 節點</string>
-    <string name="ed_watchdog">看門狗 · 需客體啟用 SBSA 驅動</string>
+    <string name="ed_watchdog">看門狗</string>
     <string name="ed_qemu_name">QEMU 名稱</string>
     <string name="ed_rtc">即時時鐘</string>
     <string name="ed_seed">隨機種子</string>
@@ -536,7 +529,6 @@
     <string name="disk_opt_scsi_name">虛擬 SCSI 控制器</string>
     <string name="disk_opt_blk_name">虛擬區塊裝置</string>
     <string name="disk_opt_scsi">VirtIO SCSI 控制器</string>
-    <string name="disk_opt_scsi_hint">客體系統需要 virtio_scsi 驅動程式</string>
     <string name="disk_opt_ro_only">此格式僅支援唯讀</string>
     <string name="disk_opt_ro">唯讀</string>
     <string name="disk_opt_cache">快取</string>
@@ -544,7 +536,6 @@
     <string name="disk_opt_discard">釋放閒置空間</string>
     <string name="disk_opt_queues">佇列數 · 0 自動</string>
     <string name="disk_opt_iothreads">I/O 執行緒上限</string>
-    <string name="disk_opt_iothreads_hint">預設 1 個。並行寫入可嘗試 2 或 4 個，實際數量受佇列數與 CPU 核心數限制。</string>
     <string name="disk_opt_limit">讀寫合計 MiB/s · 留空不限</string>
     <string name="disk_opt_reset">恢復磁碟預設值</string>
     <string name="ses_screenshot_ok">已儲存至 Pictures/ALS</string>
@@ -576,7 +567,7 @@
     <string name="ses_clip_copy_first">請先在桌面複製文字</string>
     <string name="ses_clip_ready">桌面文字可用</string>
     <string name="ses_switch_slot">切換至執行個體 %1$d</string>
-    <string name="ses_scale_caption">縮放 · 保持畫面比例</string>
+    <string name="ses_scale_caption">縮放</string>
     <string name="ses_scale_fit">符合螢幕</string>
     <string name="ses_scale_native">原始大小</string>
     <string name="ses_exit_full">結束全螢幕</string>
@@ -586,7 +577,7 @@
     <string name="ses_hide_handle">隱藏把手</string>
     <string name="ses_hide_handle_toast">從原位置向內滑動或按返回鍵即可重新開啟</string>
     <string name="ses_onscreen_keys">螢幕功能鍵</string>
-    <string name="ses_pointer_caption">指標 · 觸控板輕觸左鍵、長按右鍵</string>
+    <string name="ses_pointer_caption">指標</string>
     <string name="ses_pointer_touch">直接觸控</string>
     <string name="ses_pointer_trackpad">相對觸控板</string>
     <string name="ses_capture_kbd">擷取實體鍵盤</string>
@@ -604,7 +595,6 @@
     <string name="once_default_order">使用原啟動順序</string>
     <string name="once_bg">背景啟動</string>
     <string name="once_temp_overlay">暫時差異磁碟</string>
-    <string name="once_temp_overlay_sub">關機後可在磁碟頁選擇保留或捨棄</string>
     <string name="once_extra_args">本次附加參數 · JSON 陣列</string>
     <string name="once_preparing">準備中</string>
     <string name="pending_overlay">暫時差異磁碟 · %1$s</string>
@@ -619,12 +609,11 @@
     <string name="link_network">虛擬網路</string>
     <string name="link_policy">每個網路獨立設定 /24 網段、DHCP 和 DNS，下次啟動生效。</string>
     <string name="link_count">%1$d 台</string>
-    <string name="link_name">名稱（不可重複，1–48 字）</string>
+    <string name="link_name">網路名稱</string>
     <string name="link_legacy">保留舊設定 · 選取網路</string>
     <string name="link_dns_error">請輸入 1–3 個上游 IPv4 位址，不可填寫本網路閘道。</string>
     <string name="link_overlap">網段與其他網路重疊，請更換。</string>
     <string name="link_port_error">本機連接埠 1024–65535，不可重複。客體連接埠 1–65535。</string>
-    <string name="tap_hint">TAP NAT 會修改主機路由與轉送規則</string>
     <string name="switch_label">使用者空間</string>
     <string name="tap_label">主機 TAP</string>
     <string name="tap_advanced">TAP 進階選項</string>
@@ -639,7 +628,6 @@
     <string name="daemon_start_first">請先在管理頁啟動守護程序。</string>
     <string name="link_edit">編輯網路</string>
     <string name="link_create">新增網路</string>
-    <string name="switch_ports">首個 DHCP 位址已預留 · 同一網路限執行一台</string>
     <string name="disk_delete_file">刪除檔案</string>
     <string name="disk_delete_confirm">永久刪除此映像及其內部快照？無法檢查未登記的外部相依性。</string>
     <string name="disk_deleted">檔案已刪除</string>
@@ -652,9 +640,9 @@
     <string name="manage_workers">虛擬機器插槽</string>
     <string name="manage_pending">未就緒</string>
     <string name="manage_ready">已就緒</string>
-    <string name="ed_windows_arm64">Windows 11 ARM64 相容模式（ramfb、單一佇列）</string>
+    <string name="ed_windows_arm64">Windows 11 ARM64 模式</string>
     <string name="service_stopping">正在停止…</string>
     <string name="service_disconnected">連線已中斷</string>
-    <string name="links_empty">尚無網路。點選 + 新增網路，也可以離線執行虛擬機器。</string>
-    <string name="win_ram_hint">12 GB 裝置建議分配 2560–3072 MiB，為 Android 保留記憶體，避免耗盡交換空間。</string>
+    <string name="links_empty">暫無網路</string>
+    <string name="action_finish">完成</string>
 </resources>

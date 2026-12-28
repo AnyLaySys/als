@@ -12,10 +12,9 @@
     <string name="disk_info">檢視資訊</string>
     <string name="disk_copy">轉換或複製</string>
     <string name="disk_overlay">建立差異磁碟</string>
-    <string name="disk_target">新檔案名稱（儲存在映像庫）</string>
+    <string name="disk_target">檔案名稱</string>
     <string name="disk_size">容量（GiB）</string>
     <string name="disk_run">執行</string>
-    <string name="disk_help">只會產生新檔案並保留原磁碟。差異磁碟依賴原磁碟，請勿移動或寫入原磁碟。</string>
     <string name="general_tab">一般</string>
     <string name="storage_tab">儲存空間</string>
     <string name="display_tab">互動</string>

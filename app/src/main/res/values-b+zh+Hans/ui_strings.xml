@@ -113,7 +113,6 @@
     <string name="driver_import_cancel">取消导入</string>
     <string name="driver_import_open">导入模块文件</string>
     <string name="driver_module_path">模块路径</string>
-    <string name="driver_module_hint">仅接受与当前版本校验值匹配的 .ko</string>
     <string name="driver_import_btn">校验并导入</string>
     <string name="driver_stop_vms_hint">关闭全部虚拟机后可切换模块</string>
     <string name="driver_src_auto">自动匹配</string>
@@ -198,7 +197,6 @@
     <string name="net_editor_fwd_delete">删除转发</string>
     <string name="net_editor_fwd_add">＋ 添加转发</string>
     <string name="disk_shelf_title">磁盘</string>
-    <string name="disk_shelf_sub">资源库与外部引用</string>
     <string name="disk_tab_virtual">虚拟磁盘</string>
     <string name="disk_tab_iso">ISO 介质</string>
     <string name="disk_ref_add_toggle">＋ 引用已有文件</string>
@@ -228,7 +226,6 @@
     <string name="disk_tree_unreferenced">未直接引用</string>
     <string name="disk_tree_current">当前  </string>
     <string name="disk_snap_need_qcow2">内部快照需要 QCOW2，可先转换或创建差分盘</string>
-    <string name="disk_snap_caption">关机磁盘快照 · 不保存内存和 CPU 状态</string>
     <string name="disk_snap_name">快照名称</string>
     <string name="disk_snap_create">创建快照</string>
     <string name="disk_snap_none">尚无快照</string>
@@ -237,7 +234,6 @@
     <string name="disk_snap_delete_title">删除快照 %1$s？</string>
     <string name="disk_snap_delete_msg">无法撤销。当前磁盘内容保持不变。</string>
     <string name="restore_title">从备份恢复副本</string>
-    <string name="restore_hint">仅恢复可信备份。校验文件后新建虚拟机，磁盘副本放入 images，不覆盖原机。进度见监控 › 任务。</string>
     <string name="restore_media_count">%1$s · %2$d 个介质</string>
     <string name="restore_dir_label">包含 manifest.json 的目录</string>
     <string name="restore_btn">恢复副本</string>
@@ -423,12 +419,10 @@
     <string name="log_diagnose">诊断</string>
     <string name="log_capture_btn">下次启动诊断 · %1$s ›</string>
     <string name="log_capture_label">仅下一次启动生效</string>
-    <string name="log_capture_hint">跟踪会影响性能，最多 16 MiB。EL2 内部不可见，注入不代表 EOI。串口需启用控制台，可能包含敏感内容。内核记录为同一时段全机 GZVM 消息。</string>
     <string name="log_mgmt_title">日志管理</string>
     <string name="log_mgmt_summary">普通 %1$s / 256 MiB · 收藏 %2$s</string>
     <string name="log_low_space">空间紧张，请清理历史记录或导出文件</string>
     <string name="log_auto_prune">退出后自动清理</string>
-    <string name="log_retention_hint">保留 7 天，每台最多 20 次，合计 256 MiB。跳过收藏与运行中记录。</string>
     <string name="log_prune_now">按保留规则清理</string>
     <string name="log_before_date">清理此日期之前 · YYYY-MM-DD</string>
     <string name="log_prune_by_date">按日期清理</string>
@@ -508,11 +502,10 @@
     <string name="ed_audio_play">播放</string>
     <string name="ed_audio_mic">麦克风</string>
     <string name="ed_usb_bus">USB 输入总线</string>
-    <string name="ed_usb_bus_sub">xHCI · 关闭后使用 VirtIO</string>
     <string name="ed_mem_prealloc">预分配内存</string>
     <string name="ed_nodefaults">不创建设备默认项</string>
     <string name="ed_numa">单 NUMA 节点</string>
-    <string name="ed_watchdog">看门狗 · 需客户机启用 SBSA 驱动</string>
+    <string name="ed_watchdog">看门狗</string>
     <string name="ed_qemu_name">QEMU 名称</string>
     <string name="ed_rtc">实时时钟</string>
     <string name="ed_seed">随机种子</string>
@@ -536,7 +529,6 @@
     <string name="disk_opt_scsi_name">虚拟 SCSI 控制器</string>
     <string name="disk_opt_blk_name">虚拟块设备</string>
     <string name="disk_opt_scsi">VirtIO SCSI 控制器</string>
-    <string name="disk_opt_scsi_hint">客户机需要 virtio_scsi 驱动</string>
     <string name="disk_opt_ro_only">格式仅支持只读</string>
     <string name="disk_opt_ro">只读</string>
     <string name="disk_opt_cache">缓存</string>
@@ -544,7 +536,6 @@
     <string name="disk_opt_discard">释放闲置空间</string>
     <string name="disk_opt_queues">队列数 · 0 自动</string>
     <string name="disk_opt_iothreads">I/O 线程上限</string>
-    <string name="disk_opt_iothreads_hint">默认 1 个。并发写入可试用 2 或 4 个，实际数量受队列数和 CPU 数限制。</string>
     <string name="disk_opt_limit">读写合计 MiB/s · 空白不限</string>
     <string name="disk_opt_reset">恢复磁盘默认值</string>
     <string name="ses_screenshot_ok">已保存至 Pictures/ALS</string>
@@ -576,7 +567,7 @@
     <string name="ses_clip_copy_first">请先在桌面复制文本</string>
     <string name="ses_clip_ready">桌面文本可用</string>
     <string name="ses_switch_slot">切换至实例 %1$d</string>
-    <string name="ses_scale_caption">缩放 · 保持画面比例</string>
+    <string name="ses_scale_caption">缩放</string>
     <string name="ses_scale_fit">适应屏幕</string>
     <string name="ses_scale_native">原始大小</string>
     <string name="ses_exit_full">退出全屏</string>
@@ -586,7 +577,7 @@
     <string name="ses_hide_handle">隐藏手柄</string>
     <string name="ses_hide_handle_toast">从原位置向内滑或按返回唤出</string>
     <string name="ses_onscreen_keys">屏幕功能键</string>
-    <string name="ses_pointer_caption">指针 · 触控板轻点左键，长按右键</string>
+    <string name="ses_pointer_caption">指针</string>
     <string name="ses_pointer_touch">直接触控</string>
     <string name="ses_pointer_trackpad">相对触控板</string>
     <string name="ses_capture_kbd">捕获实体键盘</string>
@@ -604,7 +595,6 @@
     <string name="once_default_order">使用原启动顺序</string>
     <string name="once_bg">后台启动</string>
     <string name="once_temp_overlay">临时差分盘</string>
-    <string name="once_temp_overlay_sub">关机后到磁盘页保留或丢弃</string>
     <string name="once_extra_args">本次附加参数 · JSON 数组</string>
     <string name="once_preparing">准备中</string>
     <string name="pending_overlay">临时差分盘 · %1$s</string>
@@ -619,12 +609,11 @@
     <string name="link_network">虚拟网络</string>
     <string name="link_policy">每个网络独立配置 /24 网段、DHCP 和 DNS，下次启动生效。</string>
     <string name="link_count">%1$d 台</string>
-    <string name="link_name">名称（不可重复，1–48 字）</string>
+    <string name="link_name">网络名称</string>
     <string name="link_legacy">保留旧配置 · 选择网络</string>
     <string name="link_dns_error">请输入 1–3 个上游 IPv4 地址，不能填写本网络网关。</string>
     <string name="link_overlap">网段与其他网络重叠，请更换。</string>
     <string name="link_port_error">本机端口 1024–65535，不可重复。客户机端口 1–65535。</string>
-    <string name="tap_hint">TAP NAT 会修改宿主路由与转发规则</string>
     <string name="switch_label">用户态</string>
     <string name="tap_label">宿主 TAP</string>
     <string name="tap_advanced">TAP 高级选项</string>
@@ -639,7 +628,6 @@
     <string name="daemon_start_first">请先在管理页启动守护进程。</string>
     <string name="link_edit">编辑网络</string>
     <string name="link_create">新建网络</string>
-    <string name="switch_ports">首个 DHCP 地址已预留 · 同一网络限运行一台</string>
     <string name="disk_delete_file">删除文件</string>
     <string name="disk_delete_confirm">永久删除此镜像及其内部快照？未登记的外部依赖无法检查。</string>
     <string name="disk_deleted">文件已删除</string>
@@ -652,9 +640,9 @@
     <string name="manage_workers">虚拟机槽位</string>
     <string name="manage_pending">未就绪</string>
     <string name="manage_ready">已就绪</string>
-    <string name="ed_windows_arm64">Windows 11 ARM64 兼容模式（ramfb、单队列）</string>
+    <string name="ed_windows_arm64">Windows 11 ARM64 模式</string>
     <string name="service_stopping">正在停止…</string>
     <string name="service_disconnected">连接已断开</string>
-    <string name="links_empty">暂无网络。点按 + 新建网络，也可以离线运行虚拟机。</string>
-    <string name="win_ram_hint">12 GB 设备建议分配 2560–3072 MiB，为 Android 留出内存，避免耗尽交换空间。</string>
+    <string name="links_empty">暂无网络</string>
+    <string name="action_finish">完成</string>
 </resources>

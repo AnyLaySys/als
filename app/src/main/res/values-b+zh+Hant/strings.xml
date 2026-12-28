@@ -40,7 +40,6 @@
     <string name="save">儲存</string>
     <string name="serial">序列埠</string>
     <string name="soft_keyboard">軟鍵盤</string>
-    <string name="soft_keyboard_summary">顯示軟鍵盤按鈕</string>
     <string name="start">啟動</string>
     <string name="qemu_start_failed">QEMU 啟動失敗</string>
     <string name="storage">儲存空間</string>
