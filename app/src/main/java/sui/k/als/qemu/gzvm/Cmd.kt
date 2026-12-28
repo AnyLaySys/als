@@ -16,7 +16,7 @@ internal fun preallocFits(memMiB: Int): Boolean = runCatching {
     kb / 1024 >= memMiB.toLong() + 1024
 }.getOrDefault(true)
 
-fun QemuGzvmConfig.qemuDisplayDeviceArgument(): String? = when (displayDevice.toQemuGzvmDisplayDevice()) {
+fun QemuGzvmConfig.qemuDisplayDeviceArgument(): String? = when (launchDisplay) {
     "virtio-gpu-kbase-pci" -> buildString {
         append("virtio-gpu-kbase-pci,xres=$width,yres=$height,hostmem=${kbaseHostMemMiB}M")
         if (kbaseVramMiB > 0) append(",vram=${kbaseVramMiB}M")
@@ -41,6 +41,7 @@ internal fun String.gzvmReadOnlyDisk(): Boolean = when (gzvmDiskFormat()) {
 }
 
 fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Array<String> {
+    val vector = if (windowsArm64) ",vectors=1" else ""
     val queueCount = Runtime.getRuntime().availableProcessors()
     val args = mutableListOf(
         "./qemu-system-aarch64",
@@ -64,11 +65,11 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
             val opt=options(i)
             val id="dr${index++}"
             val format=path.gzvmDiskFormat()
-            val aio=if(opt.aio!="auto")opt.aio else if(format=="raw" || format=="qcow2")"io_uring" else "threads"
-            val discard=if(opt.discard!="auto")opt.discard else if(format=="raw" || format=="qcow2")"unmap" else "ignore"
+            val aio=if(windowsArm64) "threads" else if(opt.aio!="auto")opt.aio else if(format=="raw" || format=="qcow2")"io_uring" else "threads"
+            val discard=if(windowsArm64) "off" else if(opt.discard!="auto")opt.discard else if(format=="raw" || format=="qcow2")"unmap" else "ignore"
             val queues=if(opt.queues>0)opt.queues else if(format=="raw")queueCount else if(format=="qcow2")minOf(4, queueCount) else 1
             val mapCount = when {
-                !iothread -> 0
+                windowsArm64 || !iothread -> 0
                 opt.scsi -> 1
                 else -> minOf(opt.ioThreads, queues, queueCount, cpuCores.coerceAtLeast(1))
             }
@@ -83,7 +84,9 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
             }
             args+=listOf("-drive",drive)
             val bootIdx = priority.indexOf(id).let { if (it < 0) -1 else it + 1 }
-            if(opt.scsi){
+            if (windowsArm64) {
+                args += listOf("-device", "virtio-blk-pci,drive=$id,num-queues=1,disable-legacy=on,disable-modern=off$vector${boot(id)}")
+            } else if(opt.scsi){
                 val thread=if(iothread)",iothread=io0" else ""
                 val common="num_queues=$queues$thread,disable-legacy=on,disable-modern=off"
                 args+=listOf("-device","virtio-scsi-pci,id=sc$id,$common",
@@ -115,7 +118,7 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
             )
             args += listOf(
                 "-device",
-                "virtio-blk-pci,drive=$id,num-queues=1${if (iothread) ",iothread=$cdThread" else ""},disable-legacy=on,disable-modern=off${boot(id)}"
+                "virtio-blk-pci,drive=$id,num-queues=1${if (iothread) ",iothread=$cdThread" else ""},disable-legacy=on,disable-modern=off$vector${boot(id)}"
             )
         }
     }
@@ -141,19 +144,19 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
                 "stream,id=net$index,server=off,addr.type=unix,addr.path=${sui.k.als.qemu.vm.UserSwitch.socket(netPrefix, slot).path}"
             else "tap,id=net$index,ifname=tap$index,script=no,downscript=no")
             val mtu = if (networkMtu != 1500) ",host_mtu=$networkMtu" else ""
-            args += listOf("-device", "virtio-net-pci,netdev=net$index,mac=$mac$mtu,disable-legacy=on,disable-modern=off,romfile=")
+            args += listOf("-device", "virtio-net-pci,netdev=net$index,mac=$mac$mtu,disable-legacy=on,disable-modern=off,romfile=$vector")
         }
     } else args += listOf("-nic", "none")
     // Select one input transport. Some guests enumerate virtio-input without initializing its queues.
     val usb = "-usb" in extraArgs
     if (usb) args += listOf("-device", "qemu-xhci,id=alsusb")
-    if (tablet) args += listOf("-device", if (usb) "usb-tablet,bus=alsusb.0" else "virtio-tablet-pci")
-    if (keyboard) args += listOf("-device", if (usb) "usb-kbd,bus=alsusb.0" else "virtio-keyboard-pci")
+    if (tablet) args += listOf("-device", if (usb) "usb-tablet,bus=alsusb.0" else "virtio-tablet-pci$vector")
+    if (keyboard) args += listOf("-device", if (usb) "usb-kbd,bus=alsusb.0" else "virtio-keyboard-pci$vector")
     val displayDeviceArgument = qemuDisplayDeviceArgument()
     displayDeviceArgument?.let { args += listOf("-device", it) }
     if (audioOutput) {
         args += listOf("-audiodev", "aaudio,id=aa,in.fixed-settings=on,in.frequency=48000,in.channels=1,in.format=s16")
-        args += listOf("-device", "virtio-snd-pci,audiodev=aa,streams=${if (audioInput) 2 else 1}")
+        args += listOf("-device", "virtio-snd-pci,audiodev=aa,streams=${if (audioInput) 2 else 1}$vector")
     }
     args += listOf(
         "-display", if (displayDeviceArgument == null) "none" else "agl"
@@ -182,7 +185,7 @@ internal fun QemuGzvmConfig.toVMLaunch() = VMLaunch(
     height = height,
     workDir = sui.k.als.ALSApplication.instance.filesDir.path,
     backend = VMBackend.Gzvm,
-    configuration = toQemuGzvmJson(),
+    configuration = copy(displayDevice = launchDisplay).toQemuGzvmJson(),
     hideKeyboard = hideKeyboard,
     softKeyboard = softKeyboard
 )

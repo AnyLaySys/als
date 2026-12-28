@@ -652,4 +652,5 @@
     <string name="manage_workers">虛擬機器插槽</string>
     <string name="manage_pending">未就緒</string>
     <string name="manage_ready">已就緒</string>
+    <string name="ed_windows_arm64">Windows 11 ARM64 相容模式（ramfb、單一佇列）</string>
 </resources>

@@ -203,6 +203,9 @@ internal fun MachineEditor(profile: GzvmProfile, start: (QemuGzvmConfig) -> Unit
                         Panel {
                             Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 ALSTextField(stringResource(R.string.ed_vm_name), cfg.name) { cfg = cfg.copy(name = it) }
+                                ALSSwitchRow(stringResource(R.string.ed_windows_arm64), checked = cfg.windowsArm64) {
+                                    cfg = cfg.copy(windowsArm64 = it)
+                                }
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     ALSTextField(stringResource(R.string.ed_vcpu), cpu, Modifier.weight(1f), numeric = true) { cpu = it }
                                     ALSTextField(stringResource(R.string.ed_ram_mib), ram, Modifier.weight(1f), numeric = true) { ram = it }
@@ -333,10 +336,10 @@ internal fun MachineEditor(profile: GzvmProfile, start: (QemuGzvmConfig) -> Unit
                         }
                         val vramInt = vram.toIntOrNull() ?: 0
                         group("display", stringResource(R.string.ed_sec_display)) {
-                            ALSChoiceField(stringResource(R.string.display_device), cfg.displayDevice, listOf("virtio-gpu-kbase-pci", "virtio-gpu-gl-pci", "ramfb", "off")) {
+                            ALSChoiceField(stringResource(R.string.display_device), cfg.launchDisplay, if (cfg.windowsArm64) listOf("ramfb", "off") else listOf("virtio-gpu-kbase-pci", "virtio-gpu-gl-pci", "ramfb", "off")) {
                                 cfg = cfg.copy(displayDevice = it)
                             }
-                            if (cfg.displayDevice == "virtio-gpu-kbase-pci") {
+                            if (cfg.launchDisplay == "virtio-gpu-kbase-pci") {
                                 val autoLabel = stringResource(R.string.choice_auto)
                                 val customLabel = stringResource(R.string.ed_vram_custom)
                                 val vramPreset = if (customVram) customLabel else when (vramInt) {
@@ -369,7 +372,7 @@ internal fun MachineEditor(profile: GzvmProfile, start: (QemuGzvmConfig) -> Unit
                                     cfg = cfg.copy(kbaseHostMemMiB = it.removeSuffix("M").toIntOrNull() ?: 256)
                                 }
                             }
-                            if (cfg.displayDevice == "virtio-gpu-kbase-pci" || cfg.displayDevice == "virtio-gpu-gl-pci") {
+                            if (cfg.launchDisplay == "virtio-gpu-kbase-pci" || cfg.launchDisplay == "virtio-gpu-gl-pci") {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     ALSTextField(stringResource(R.string.width), width, Modifier.weight(1f), numeric = true) { width = it }
                                     ALSTextField(stringResource(R.string.height), height, Modifier.weight(1f), numeric = true) { height = it }

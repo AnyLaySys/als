@@ -652,4 +652,5 @@
     <string name="manage_workers">VM slots</string>
     <string name="manage_pending">Unavailable</string>
     <string name="manage_ready">Ready</string>
+    <string name="ed_windows_arm64">Windows 11 ARM64 compatibility (ramfb, single queue)</string>
 </resources>

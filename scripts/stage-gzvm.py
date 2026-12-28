@@ -43,6 +43,9 @@ with tempfile.TemporaryDirectory() as tmp:
         raise SystemExit("Missing GZVM JNI entry point")
 if args.apk:
     with zipfile.ZipFile(args.apk) as apk:
+        firmware = root / "app/src/main/assets/edk2-aarch64-gzvm.fd"
+        if not firmware.stat().st_size or apk.read("assets/" + firmware.name) != firmware.read_bytes():
+            raise SystemExit("APK firmware differs from staged GZVM firmware")
         for name, data in libs.items():
             packed = apk.read("lib/arm64-v8a/" + name)
             if packed == data:

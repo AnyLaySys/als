@@ -8,7 +8,7 @@ public class QueueMatrix {
     static List<String> config(int cpu, boolean io, boolean cd, List<String> paths, List<DiskOptions> disks) {
         var cfg = new QemuGzvmConfig("test", "", "", List.of("test.iso"), paths,
             cpu, 1536, 1360, 768, cd, true, io, false, List.of(), "", 10, 200, "", false, "", NetworkUplink.AUTO, List.of(), 1500, Map.of(),
-            false, false, true, false, "none", 256, 0, false, false, disks, null, false, false);
+            false, false, true, false, "none", 256, 0, false, false, disks, null, false, false, false);
         return Arrays.asList(CmdKt.toQemuGzvmArgs(cfg, 0, "test"));
     }
 
@@ -36,6 +36,15 @@ public class QueueMatrix {
     }
 
     public static void main(String[] args) {
+        var win = new QemuGzvmConfig("test", "", "", List.of("setup.iso"), List.of("os.qcow2"),
+            8, 2560, 1280, 800, true, true, true, false, List.of(), "", 10, 200, "", false, "",
+            NetworkUplink.AUTO, List.of(), 1500, Map.of(), true, true, true, false, "virtio-gpu-kbase-pci",
+            256, 0, true, false, List.of(new DiskOptions()), null, false, true, true);
+        var winArgs = Arrays.asList(CmdKt.toQemuGzvmArgs(win, 0, "test"));
+        if (!winArgs.contains("ramfb") || winArgs.stream().noneMatch(a -> a.contains("discard=off"))
+            || winArgs.stream().filter(a -> a.startsWith("virtio-") && a.contains("vectors=1")).count() != 5
+            || winArgs.stream().filter(a -> a.startsWith("virtio-blk-pci") && a.contains("num-queues=1")).count() != 2)
+            throw new AssertionError(winArgs);
         int tests = 0;
         int host = Runtime.getRuntime().availableProcessors();
         if (new DiskOptions().getIoThreads() != 1) throw new AssertionError();

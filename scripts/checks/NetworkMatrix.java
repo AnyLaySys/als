@@ -41,7 +41,7 @@ public class NetworkMatrix {
         var cfg = new QemuGzvmConfig("test", "", "", List.of(), List.of(), 2, 1024,
                 1280, 720, false, true, false, true, List.of(), "", 10, 200, "", false,
                 "", NetworkUplink.AUTO, List.of("nat"), 1500, Map.of(), false, false,
-                true, false, "none", 256, 0, false, false, List.of(), null, false, true);
+                true, false, "none", 256, 0, false, false, List.of(), null, false, true, false);
         for (var mode : NetworkUplink.values()) {
             for (boolean switched : List.of(false, true)) {
                 var link = new NetworkProfile("net", "Test", List.of("nat"), 1500, "10.0.2",

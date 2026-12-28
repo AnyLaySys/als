@@ -232,7 +232,7 @@ jobs:
           ALS_KEY_PASS: ${{ secrets.ALS_KEY_PASS }}
         run: |
           chmod +x gradlew build-all.sh
-          ./build-all.sh --apk-only --out "$GITHUB_WORKSPACE/dist"
+          BUNDLE="$GITHUB_WORKSPACE/_artifacts/android-gzvm.tar.gz" ./build-all.sh --apk-only --out "$GITHUB_WORKSPACE/dist"
       - uses: actions/upload-artifact@v7
         with:
           name: als-apks

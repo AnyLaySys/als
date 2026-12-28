@@ -55,6 +55,7 @@ data class QemuGzvmConfig(
     val bootOrder: List<String>? = null,
     val cdromFirst: Boolean = false,
     override val serial: Boolean = true,
+    val windowsArm64: Boolean = false,
 ) : QemuEditorState
 
 fun QemuGzvmConfig.toQemuGzvmJson(): String =
@@ -71,6 +72,7 @@ fun QemuGzvmConfig.toQemuGzvmJson(): String =
         .put("width", width)
         .put("height", height)
         .put("bootOrder", bootOrder?.toJsonArray())
+        .put("windowsArm64", windowsArm64)
         .put("cdromFirst", cdromFirst)
         .put("cdrom", cdrom)
         .put("disk", disk)
@@ -126,6 +128,7 @@ fun parseQemuGzvmConfigJson(text: String): QemuGzvmConfig {
         width = if (version < 2) base.width else json.optInt("width", base.width),
         height = if (version < 2) base.height else json.optInt("height", base.height),
         bootOrder = json.optJSONArray("bootOrder")?.let { array -> List(array.length()) { array.getString(it) } },
+        windowsArm64 = json.optBoolean("windowsArm64", false),
         cdromFirst = json.optBoolean("cdromFirst", false),
         cdrom = json.optBoolean("cdrom", base.cdrom),
         disk = json.optBoolean("disk", base.disk),
@@ -187,6 +190,9 @@ internal fun QemuGzvmConfig.priority(): List<String> {
     return bootOrder ?: if (cdromFirst || "dr0" !in media) listOf("cd0", "dr0").filter { it in media }
     else listOf("dr0")
 }
+
+internal val QemuGzvmConfig.launchDisplay: String
+    get() = if (windowsArm64 && displayDevice != "off") "ramfb" else displayDevice.toQemuGzvmDisplayDevice()
 
 fun String.toQemuGzvmDisplayDevice(): String = when (this) {
     "virtio-gpu-kbase-pci", "virtio-gpu-gl-pci", "ramfb", "off" -> this

@@ -126,7 +126,7 @@ object QemuGzvmPreflight {
             throw e
         }
         verifyDevice("/dev/gzvm")
-        if (config.displayDevice.toQemuGzvmDisplayDevice() == "virtio-gpu-kbase-pci") {
+        if (config.launchDisplay == "virtio-gpu-kbase-pci") {
             // Mali native context forwards Guest kbase ioctls to the host GPU.
             // Fail early with a clear hint instead of an opaque QEMU realize error.
             runCatching { verifyDevice("/dev/mali0") }.onFailure {

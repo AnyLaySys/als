@@ -652,4 +652,5 @@
     <string name="manage_workers">虚拟机槽位</string>
     <string name="manage_pending">未就绪</string>
     <string name="manage_ready">已就绪</string>
+    <string name="ed_windows_arm64">Windows 11 ARM64 兼容模式（ramfb、单队列）</string>
 </resources>

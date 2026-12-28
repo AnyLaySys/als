@@ -135,7 +135,7 @@ if [[ "$APK_ONLY" == 0 ]]; then
     clone_if_missing "$QEMU_DIR" "https://github.com/AnyLaySys/qemu-gzvm.git"
     echo "=== [3/4] Building virtio-kbase + qemu-gzvm ==="
     (cd "$QEMU_DIR" && JOBS="$JOBS" VKBASE_SRC="$VKBASE_DIR" bash ./build.sh)
-    BUNDLE="$QEMU_DIR/build/android-gzvm.tar.gz"
+    BUNDLE="${GZVM_BUILD_DIR:-$QEMU_DIR/build}/android-gzvm.tar.gz"
     python3 "$ALS_DIR/scripts/stage-gzvm.py" "$BUNDLE"
     ROM_TMP="$(mktemp)"
     tar xOf "$BUNDLE" qemu-gzvm/fw/efi-virtio.rom > "$ROM_TMP"
@@ -185,6 +185,12 @@ if [[ -s "$KEYS/release.p12" && -s "$KEYS/release.pass" ]]; then
     --ks-pass "file:$KEYS/release.pass" --out "$REL_OUT" "$UNSIGNED"
 else
   cp -f "$REL_SRC" "$REL_OUT"
+fi
+
+if [[ -n "${BUNDLE:-}" ]]; then
+  for apk in "$DEBUG_OUT" "$REL_OUT"; do
+    python3 scripts/stage-gzvm.py "$BUNDLE" --apk "$apk"
+  done
 fi
 
 if [[ -x "$TOOLS/zipalign" && -x "$TOOLS/apksigner" ]]; then
