@@ -19,6 +19,7 @@ internal fun preallocFits(memMiB: Int): Boolean = runCatching {
 fun QemuGzvmConfig.qemuDisplayDeviceArgument(): String? = when (launchDisplay) {
     "virtio-gpu-kbase-pci" -> buildString {
         append("virtio-gpu-kbase-pci,xres=$width,yres=$height,hostmem=${kbaseHostMemMiB}M")
+        if (windowsArm64) append(",vectors=1")
         if (kbaseVramMiB > 0) append(",vram=${kbaseVramMiB}M")
     }
     "virtio-gpu-gl-pci" -> "virtio-gpu-gl-pci,xres=$width,yres=$height"

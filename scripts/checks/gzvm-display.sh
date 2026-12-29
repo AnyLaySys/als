@@ -16,29 +16,34 @@ import sui.k.als.qemu.gzvm.*;
 public class DisplayCheck {
     public static void main(String[] args) {
         String mali="virtio-gpu-kbase-pci", gl="virtio-gpu-gl-pci";
+        if (!CfgKt.resolveDisplay(mali,true,10).equals("ramfb")
+                || !CfgKt.resolveDisplay("off",true,10).equals("off")
+                || !CfgKt.resolveDisplay(mali,false,10).equals(mali)) throw new AssertionError("migration");
+        for (boolean windows: List.of(false,true))
         for (String device: List.of("OP60EDL1", "op60edl1", "other"))
         for (String requested: List.of(mali, gl, "ramfb", "off"))
         for (int size: List.of(256,512,1024))
         for (int vram: List.of(0, 4096)) {
             android.os.Build.DEVICE=device;
             var cfg = new QemuGzvmConfig("test","","",List.of(),List.of(),4,3072,1200,2600,
-                 false,false,false,false,List.of(),List.of(),Map.of(),Map.of(),
-                 false,true,true,false,requested,size,vram,false,false,List.of(),null,false,false);
+                 false,false,false,false,List.of(),"",10,200,"",false,"",NetworkUplink.AUTO,List.of(),1500,Map.of(),
+                 false,true,true,false,requested,size,vram,false,false,List.of(),null,false,false,windows);
             var cmd = Arrays.asList(CmdKt.toQemuGzvmArgs(cfg,0,"config"));
-            String actual = requested;
+            String actual = windows && requested.equals(gl) ? "ramfb" : requested;
             String expected = actual.startsWith("virtio-") ? actual+",xres=1200,yres=2600" : actual;
             if (actual.equals(mali)) {
                 expected+=",hostmem="+size+"M";
+                if (windows) expected+=",vectors=1";
                 if (vram > 0) expected+=",vram="+vram+"M";
             }
             if (!(actual.equals("off") ? cmd.contains("none") : cmd.contains(expected))
                 || (actual.equals(mali) && cmd.toString().contains(gl))
                 || (!actual.equals(mali) && cmd.toString().contains("kbase"))
-                || !cmd.contains("3072M") || !cmd.contains("virtio-keyboard-pci")
+                || !cmd.contains("3072M") || !cmd.contains(windows ? "virtio-keyboard-pci,vectors=1" : "virtio-keyboard-pci")
                 || cmd.contains("virtio-tablet-pci") || !cfg.getDisplayDevice().equals(requested)
                 || cfg.getKbaseHostMemMiB()!=size || cfg.getKbaseVramMiB()!=vram) throw new AssertionError(cmd);
         }
-        System.out.println("72 offline GZVM display cases passed");
+        System.out.println("144 offline GZVM display cases passed");
     }
 }
 JAVA

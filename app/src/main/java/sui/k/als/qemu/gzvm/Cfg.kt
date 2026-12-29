@@ -7,7 +7,7 @@ import sui.k.als.qemu.vm.QemuResolution
 import sui.k.als.qemu.vm.readPaths
 import sui.k.als.qemu.vm.toJsonArray
 
-internal const val gzvmSchemaVersion = 10
+internal const val gzvmSchemaVersion = 11
 internal const val bundledFirmware = "edk2-aarch64-gzvm.fd"
 internal const val bundledRom = "efi-virtio.rom"
 internal val defaultGzvmRom: String
@@ -106,6 +106,8 @@ fun parseQemuGzvmConfigJson(text: String): QemuGzvmConfig {
     val json = JSONObject(text)
     val version = json.optInt("schemaVersion")
     require(version in 1..gzvmSchemaVersion) { "Unsupported schemaVersion $version" }
+    val windows = json.optBoolean("windowsArm64", false)
+    val display = json.optString("displayDevice", if (windows) "ramfb" else base.displayDevice)
     val prefix = json.optString("netPrefix")
     if (prefix.isNotEmpty()) {
         require(sui.k.als.AppConfig.isValidSubnetBase(prefix) && prefix == sui.k.als.AppConfig.normalizeSubnetBase(prefix))
@@ -128,7 +130,7 @@ fun parseQemuGzvmConfigJson(text: String): QemuGzvmConfig {
         width = if (version < 2) base.width else json.optInt("width", base.width),
         height = if (version < 2) base.height else json.optInt("height", base.height),
         bootOrder = json.optJSONArray("bootOrder")?.let { array -> List(array.length()) { array.getString(it) } },
-        windowsArm64 = json.optBoolean("windowsArm64", false),
+        windowsArm64 = windows,
         cdromFirst = json.optBoolean("cdromFirst", false),
         cdrom = json.optBoolean("cdrom", base.cdrom),
         disk = json.optBoolean("disk", base.disk),
@@ -164,8 +166,8 @@ fun parseQemuGzvmConfigJson(text: String): QemuGzvmConfig {
         keyboard = json.optBoolean("keyboard", base.keyboard),
         hideKeyboard = json.optBoolean("hideKeyboard", base.hideKeyboard),
         softKeyboard = json.optBoolean("softKeyboard", base.softKeyboard),
-        displayDevice = json.optString("displayDevice", base.displayDevice)
-            .toQemuGzvmDisplayDevice(),
+        // Older Windows profiles stored the Linux selection even when running ramfb.
+        displayDevice = resolveDisplay(display, windows, version),
         kbaseHostMemMiB = json.optInt("kbaseHostMemMiB", base.kbaseHostMemMiB)
             .let { if (it in listOf(256, 512, 1024)) it else base.kbaseHostMemMiB },
         kbaseVramMiB = json.optInt("kbaseVramMiB", base.kbaseVramMiB)
@@ -192,7 +194,14 @@ internal fun QemuGzvmConfig.priority(): List<String> {
 }
 
 internal val QemuGzvmConfig.launchDisplay: String
-    get() = if (windowsArm64 && displayDevice != "off") "ramfb" else displayDevice.toQemuGzvmDisplayDevice()
+    get() = resolveDisplay(displayDevice, windowsArm64, gzvmSchemaVersion)
+
+internal fun resolveDisplay(device: String, windows: Boolean, version: Int): String = when {
+    !windows -> device.toQemuGzvmDisplayDevice()
+    device == "off" -> "off"
+    version >= 11 && device == "virtio-gpu-kbase-pci" -> device
+    else -> "ramfb"
+}
 
 fun String.toQemuGzvmDisplayDevice(): String = when (this) {
     "virtio-gpu-kbase-pci", "virtio-gpu-gl-pci", "ramfb", "off" -> this

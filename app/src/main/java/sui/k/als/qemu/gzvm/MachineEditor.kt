@@ -119,7 +119,7 @@ internal fun MachineEditor(profile: GzvmProfile, start: (QemuGzvmConfig) -> Unit
         runCatching {
             fun positive(s: String, label: String) =
                 s.toIntOrNull()?.takeIf { it > 0 } ?: error(context.getString(R.string.ed_err_positive, label))
-            val vramVal = if (cfg.windowsArm64) cfg.kbaseVramMiB else if (vram.isBlank() || vram.trim() == "0") 0 else positive(vram, context.getString(R.string.ed_vram_limit)).also {
+            val vramVal = if (cfg.launchDisplay != "virtio-gpu-kbase-pci") cfg.kbaseVramMiB else if (vram.isBlank() || vram.trim() == "0") 0 else positive(vram, context.getString(R.string.ed_vram_limit)).also {
                 require(it in 512..16384) { context.getString(R.string.ed_err_vram_range) }
             }
             val extra = if (args == original) base.extraArgs else args.toSortedMap().flatMap { (k, v) ->
@@ -231,7 +231,10 @@ internal fun MachineEditor(profile: GzvmProfile, start: (QemuGzvmConfig) -> Unit
                                     "kernel" -> path(stringResource(R.string.ed_linux_kernel), args["-kernel"].orEmpty(), suggestName = true) { set("-kernel", it) }
                                 }
                                 ALSSwitchRow(stringResource(R.string.ed_windows_arm64), checked = cfg.windowsArm64) {
-                                    cfg = cfg.copy(windowsArm64 = it)
+                                    cfg = cfg.copy(
+                                        windowsArm64 = it,
+                                        displayDevice = if (it && cfg.displayDevice != "off") "ramfb" else cfg.displayDevice
+                                    )
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     ALSTextField(stringResource(R.string.ed_vcpu), cpu, Modifier.weight(1f), numeric = true) { cpu = it }
@@ -370,7 +373,7 @@ internal fun MachineEditor(profile: GzvmProfile, start: (QemuGzvmConfig) -> Unit
                         }
                         val vramInt = vram.toIntOrNull() ?: 0
                         group("display", stringResource(R.string.ed_sec_display)) {
-                            ALSChoiceField(stringResource(R.string.display_device), cfg.launchDisplay, if (cfg.windowsArm64) listOf("ramfb", "off") else listOf("virtio-gpu-kbase-pci", "virtio-gpu-gl-pci", "ramfb", "off")) {
+                            ALSChoiceField(stringResource(R.string.display_device), cfg.launchDisplay, if (cfg.windowsArm64) listOf("ramfb", "virtio-gpu-kbase-pci", "off") else listOf("virtio-gpu-kbase-pci", "virtio-gpu-gl-pci", "ramfb", "off")) {
                                 cfg = cfg.copy(displayDevice = it)
                             }
                             if (cfg.launchDisplay == "virtio-gpu-kbase-pci") {
