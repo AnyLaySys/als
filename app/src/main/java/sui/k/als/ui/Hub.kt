@@ -9,17 +9,14 @@ import com.termux.terminal.*
 import kotlinx.coroutines.*
 import sui.k.als.qemu.vm.*
 import sui.k.als.*
-import sui.k.als.qemu.gunyah.QemuGunyah
-import sui.k.als.qemu.gunyah.QemuGunyahConfigStore
 import sui.k.als.qemu.gzvm.QemuGzvm
 import sui.k.als.tty.*
-import sui.k.als.qemu.gunyah.toVMLaunch as toGunyahVMLaunch
 import sui.k.als.qemu.gzvm.toVMLaunch as toGzvmVMLaunch
 
 const val alsDir = "/data/local/als"
 
 enum class Destination {
-    Backends, Gunyah, Gzvm, Sessions, Terminal, Display, Console
+    Backends, Gzvm, Sessions, Terminal, Display, Console
 }
 
 internal object HubState {
@@ -46,8 +43,6 @@ fun Hub(destination: Destination, onNavigate: (Destination) -> Unit) {
     val vmState = VMRuntime.state
     val anyActive = VMRuntime.busy
     val activity = context as? Activity
-    fun defaultLaunch() =
-        VMRuntime.currentLaunch ?: QemuGunyahConfigStore.load(context).toGunyahVMLaunch()
     val create: () -> Unit = {
         val instance = createTTYInstance(context, object : TTYSessionStub() {
             override fun onSessionFinished(session: TerminalSession) {
@@ -82,7 +77,6 @@ fun Hub(destination: Destination, onNavigate: (Destination) -> Unit) {
 
     when (destination) {
         Destination.Backends -> App(
-            onQemuGunyah = { onNavigate(Destination.Gunyah) },
             active = anyActive,
             onDisplay = { onNavigate(Destination.Display) },
             onConsole = { onNavigate(Destination.Console) },
@@ -92,30 +86,6 @@ fun Hub(destination: Destination, onNavigate: (Destination) -> Unit) {
                     .putExtra("destination", Destination.Gzvm.name).putExtra("profile", id))
             })
 
-        Destination.Gunyah -> QemuGunyah(
-            started = vmState.active,
-            onCreate = {
-                val console = createQemuConsole()
-                HubState.vmLaunch = it.toGunyahVMLaunch().copy(consolePid = console.session.pid)
-                VMRuntime.reserve(HubState.vmLaunch!!).prepare(HubState.vmLaunch!!, console)
-                onNavigate(Destination.Display)
-            },
-            onDisplay = { onNavigate(Destination.Display) },
-            onConsole = {
-                if (HubState.qemuConsole == null) HubState.qemuConsole = createQemuConsole()
-                onNavigate(Destination.Console)
-            },
-            onStop = {
-                scope.launch(Dispatchers.IO) {
-                    VMRuntime.stop()
-                }
-            },
-            onBack = { activity?.finish() },
-            onKeyboardSettingsChange = { hide, soft ->
-                HubState.vmLaunch = (HubState.vmLaunch ?: defaultLaunch()).copy(
-                    hideKeyboard = hide, softKeyboard = soft
-                )
-            })
 
         Destination.Gzvm -> QemuGzvm(
             started = vmState.active,
@@ -132,7 +102,7 @@ fun Hub(destination: Destination, onNavigate: (Destination) -> Unit) {
             },
             onBack = { activity?.finish() },
             onKeyboardSettingsChange = { hide, soft ->
-                HubState.vmLaunch = (HubState.vmLaunch ?: defaultLaunch()).copy(
+                HubState.vmLaunch = (HubState.vmLaunch ?: VMRuntime.currentLaunch)?.copy(
                     hideKeyboard = hide, softKeyboard = soft
                 )
             })

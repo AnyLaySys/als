@@ -1,6 +1,5 @@
 package sui.k.als.qemu.vm
 
-import sui.k.als.qemu.gunyah.*
 import sui.k.als.qemu.gzvm.*
 
 internal data class VMLaunch(
@@ -21,10 +20,6 @@ internal data class VMPreparedLaunch(
 )
 
 internal fun VMBackend.prepare(configuration: String, allowCapture: Boolean = true): VMPreparedLaunch = when (this) {
-    VMBackend.Gunyah -> parseQemuGunyahConfigJson(configuration).let {
-        VMPreparedLaunch(it.toQemuGunyahArgs()) { QemuGunyahPreflight.run(it) }
-    }
-
     VMBackend.Gzvm -> parseQemuGzvmConfigJson(configuration).let {
         val config = if (allowCapture) it else it.copy(audioInput = false)
         val run = java.util.UUID.fromString(org.json.JSONObject(configuration).getString("_run"))

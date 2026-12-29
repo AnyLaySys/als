@@ -100,7 +100,16 @@ internal object UserSwitch {
         // Bound repetitive upstream errors on the stats reader thread.
         private var nextWarning = 0L
         private var suppressed = 0
+        private var nextOfflineNotice = 0L
         private fun warn(message: String) {
+            if (message.startsWith("dnsproxy:") && message.contains("network is unreachable", true)) {
+                val time = android.os.SystemClock.elapsedRealtime()
+                if (time >= nextOfflineNotice) {
+                    nextOfflineNotice = time + 60000
+                    journals.values.forEach { Log.switchEvent(it, message) }
+                }
+                return
+            }
             val now = android.os.SystemClock.elapsedRealtime()
             if (now < nextWarning) {
                 suppressed++

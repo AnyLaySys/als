@@ -118,7 +118,7 @@ internal fun Machine(
             Column(Modifier.fillMaxWidth().background(if (dark) Color(0xFF1C222B) else scheme.surfaceContainerLow).clickable(onClick = open)
                 .padding(horizontal = 18.dp, vertical = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(painterResource(badge?.first ?: R.drawable.lu_server), null, Modifier.size(32.dp),
+                    Icon(painterResource(badge?.first ?: R.drawable.lu_server), os.ifBlank { null }, Modifier.size(32.dp),
                         tint = badge?.second?.let { if (dark && it.luminance() < .18f) lerp(it, Color.White, .5f) else it } ?: scheme.onSurface)
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(name, color = scheme.onSurface, fontSize = 23.sp, lineHeight = 29.sp,
@@ -134,7 +134,7 @@ internal fun Machine(
                 }
                 if (c != null) {
                     val ram = if (c.memMiB % 1024 == 0) "${c.memMiB / 1024} GiB" else "${c.memMiB} MiB"
-                    val gpu = when (c.displayDevice) {
+                    val gpu = when (c.launchDisplay) {
                         "virtio-gpu-kbase-pci" -> if (c.kbaseVramMiB <= 0) "Mali" else "Mali ${c.kbaseVramMiB}M"
                         "virtio-gpu-gl-pci" -> "VirGL"
                         "ramfb" -> "ramfb"
@@ -327,6 +327,18 @@ internal fun moduleSummary(status: String, ctx: Context = ALSApplication.instanc
 
 // Simple Icons 13.21.0, CC0-1.0. See docs/guest-icons.md.
 private val systemBadges = mapOf(
+    "Windows" to (R.drawable.os_windows to Color(0xFF0078D4)),
+    "Linux" to (R.drawable.os_linux to Color(0xFF3B4252)),
+    "EndeavourOS" to (R.drawable.os_endeavouros to Color(0xFF7952B3)),
+    "PopOS" to (R.drawable.os_popos to Color(0xFF48B9C7)),
+    "Armbian" to (R.drawable.os_armbian to Color(0xFFD00000)),
+    "OpenWrt" to (R.drawable.os_openwrt to Color(0xFF00B5E2)),
+    "PostmarketOS" to (R.drawable.os_postmarketos to Color(0xFF009900)),
+    "Oracle" to (R.drawable.os_oracle to Color(0xFFC74634)),
+    "Deepin" to (R.drawable.os_deepin to Color(0xFF0081FF)),
+    "Zorin" to (R.drawable.os_zorin to Color(0xFF15A6F0)),
+    "Raspbian" to (R.drawable.os_raspbian to Color(0xFFA22846)),
+    "ChromeOS" to (R.drawable.os_chromeos to Color(0xFF4285F4)),
     "Ubuntu" to (R.drawable.os_ubuntu to Color(0xFFE95420)),
     "Alpine" to (R.drawable.os_alpinelinux to Color(0xFF0D597F)),
     "Debian" to (R.drawable.os_debian to Color(0xFFA81D33)),

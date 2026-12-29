@@ -12,7 +12,6 @@ import java.io.File
  * │   │   ├── .layout-v2
  * │   │   ├── app.json
  * │   │   ├── gzvm/<profileId>.json
- * │   │   └── gunyah/config.json
  * │   └── logs/
  * │       ├── system/{app,service,native,crash}.log
  * │       └── vm/<profileId>/<runId>/...
@@ -49,8 +48,6 @@ internal object AppPaths {
     fun gzvmConfigDir(context: Context? = appContext()): File =
         File(configDir(context), "gzvm")
 
-    fun gunyahConfigFile(context: Context? = appContext()): File =
-        File(configDir(context), "gunyah/config.json")
 
     fun logsRoot(context: Context? = appContext()): File =
         File(filesRoot(context), "logs")
@@ -161,7 +158,6 @@ internal object AppPaths {
         listOf(
             configDir(context),
             gzvmConfigDir(context),
-            gunyahConfigFile(context).parentFile!!,
             systemLogsDir(context),
             vmLogsDir(context),
             socketsDir(context),

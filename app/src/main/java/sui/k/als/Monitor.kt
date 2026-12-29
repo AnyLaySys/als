@@ -2,10 +2,6 @@ package sui.k.als
 
 import android.content.Context
 import androidx.compose.ui.text.style.TextOverflow
-import com.patrykandpatrick.vico.compose.cartesian.*
-import com.patrykandpatrick.vico.compose.cartesian.data.*
-import com.patrykandpatrick.vico.compose.cartesian.layer.*
-import com.patrykandpatrick.vico.compose.common.Fill
 import androidx.activity.compose.BackHandler
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.foundation.*
@@ -116,24 +112,17 @@ private fun Plot(label: String, value: String, values: List<Float>, tint: Color,
             Spacer(Modifier.height(52.dp))
             return@Column
         }
-        // Defer Vico setup until there is a segment to draw.
-        val model = remember(values) {
-            CartesianChartModel(LineCartesianLayerModel.build {
-                series((40 - values.size until 40).toList(), values)
-            })
+        Canvas(Modifier.fillMaxWidth().height(52.dp).padding(vertical = 6.dp)) {
+            val upper = maxOf(minimum, values.maxOrNull() ?: 0f, 0.001f)
+            val step = size.width / 39f
+            fun point(i: Int) = androidx.compose.ui.geometry.Offset(
+                (40 - values.size + i) * step,
+                size.height * (1f - (values[i] / upper).coerceIn(0f, 1f))
+            )
+            for (i in maxOf(1, values.size - 39)..values.lastIndex) {
+                drawLine(tint, point(i - 1), point(i), 2.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
+            }
         }
-        val line = LineCartesianLayer.rememberLine(LineCartesianLayer.LineFill.single(Fill(tint)))
-        val upper = maxOf(minimum, values.maxOrNull() ?: 0f)
-        val bounds = remember(upper) {
-            CartesianLayerRangeProvider.fixed(0.0, 39.0, 0.0, upper.toDouble())
-        }
-        CartesianChartHost(
-            chart = rememberCartesianChart(rememberLineCartesianLayer(
-                lineProvider = LineCartesianLayer.LineProvider.series(line), rangeProvider = bounds)),
-            model = model,
-            modifier = Modifier.fillMaxWidth().height(52.dp).padding(vertical = 6.dp),
-            scrollState = rememberVicoScrollState(scrollEnabled = false)
-        )
     }
 }
 
@@ -154,8 +143,6 @@ private fun Performance(names: Map<String, String?>, target: String, select: (St
     val taps = remember(launch, network, w) {
         when {
             switch || w == null -> emptyList()
-            launch?.backend == VMBackend.Gunyah ->
-                if (JSONObject(launch.configuration).optBoolean("network", true)) listOf("tap0") else emptyList()
             else -> network?.networks.orEmpty().map { "tap" + VMNetwork.index(w.slot, it) }
         }
     }
@@ -491,8 +478,8 @@ internal fun Reader(id: String, title: String, close: () -> Unit) {
                     if (first >= 0) TextButton({ follow = false; scope.launch { state.scrollToItem(first) } }) { Text(stringResource(R.string.log_first_err)) }
                     Spacer(Modifier.weight(1f))
                     TextButton({ wrap = !wrap }) { Text(stringResource(if (wrap) R.string.log_nowrap else R.string.log_wrap)) }
-                    val clipboard = LocalClipboardManager.current
-                    TextButton({ clipboard.setText(androidx.compose.ui.text.AnnotatedString(copyLog(lines))) }) {
+                    val copyContext = LocalContext.current
+                    TextButton({ copyContext.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("ALS", copyLog(lines))) }) {
                         Text(stringResource(if (search.truncated) R.string.log_copy_200k else R.string.log_copy_filtered))
                     }
                 }

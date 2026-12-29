@@ -3,7 +3,7 @@
     <string name="library">虛擬機庫</string>
     <string name="tools">磁碟工具</string>
     <string name="import_vm">匯入 JSON</string>
-    <string name="unsupported">未偵測到 GZVM 或 Gunyah 裝置，請檢查核心模組後重試。</string>
+    <string name="unsupported">未偵測到 GZVM 裝置，請檢查核心模組後重試。</string>
     <string name="browse">瀏覽檔案</string>
     <string name="parent_dir">上一層</string>
     <string name="images_dir">映像庫</string>

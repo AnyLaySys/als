@@ -68,8 +68,8 @@ internal class QemuService(context: Context, private val ownerUid: Int) : Contex
                 this@QemuService.callback = callback
                 this@QemuService.token = token
                 this@QemuService.consolePid = consolePid
-                if (consoleReady) connectTerminal(consolePid)
                 replaceSurfaceLocked(surface, refreshRate)
+                if (consoleReady) connectTerminal(consolePid)
                 if (loaded) publishSurfaceLocked()
                 announced
             }
@@ -78,7 +78,7 @@ internal class QemuService(context: Context, private val ownerUid: Int) : Contex
 
         override fun setSurface(token: Long, surface: Surface?, refreshRate: Float) {
             synchronized(lock) {
-                if (token != this@QemuService.token || stopping || finished) {
+                if (callback == null || token != this@QemuService.token || stopping || finished) {
                     surface?.release()
                     return
                 }
@@ -152,7 +152,7 @@ internal class QemuService(context: Context, private val ownerUid: Int) : Contex
         val update = pendingSurface ?: return
         try {
             // agl_set_window takes its own ANativeWindow reference before returning.
-            AGL.setSurface(update.surface, update.refreshRate)
+            AGL.setSurface(update.surface?.takeIf { it.isValid }, update.refreshRate)
         } finally {
             clearSurfaceLocked()
         }
@@ -303,6 +303,7 @@ internal class QemuService(context: Context, private val ownerUid: Int) : Contex
             } else {
                 stopping = true
                 clearSurfaceLocked()
+                if (loaded) AGL.setSurface(null, 0f)
                 when {
                     nativeRunning -> 1
                     started -> 2

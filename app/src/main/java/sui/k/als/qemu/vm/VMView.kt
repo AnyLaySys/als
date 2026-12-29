@@ -62,8 +62,7 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
-        releaseKeys()
-        worker.detach(refreshRate, holder.surface)
+        try { releaseKeys() } finally { worker.detach(refreshRate, holder.surface) }
     }
 
     private fun applyFrameRate(surface: Surface) {

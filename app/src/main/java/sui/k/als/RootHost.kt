@@ -144,6 +144,7 @@ internal object RootHost {
 
         @Synchronized private fun drop(callback: RootClient) {
             if (client?.asBinder() != callback.asBinder()) return
+            Log.info("Manager", "Client disconnected")
             client = null
             worker?.disconnect()
             if (guests != null) handler.postDelayed(retire, 60000)
@@ -167,7 +168,7 @@ internal object RootHost {
         private fun serve(peer: LocalSocket) {
             peer.soTimeout = 5000
             val reply = runCatching {
-                val request = JSONObject(peer.inputStream.bufferedReader().readLine())
+                val request = JSONObject(peer.inputStream.bufferedReader().readLine() ?: return)
                 if (request.optString("op") == "bind-controller") {
                     offer(request.getString("ticket"))
                     return@runCatching JSONObject().put("result", true).toString()

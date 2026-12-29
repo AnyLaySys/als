@@ -85,18 +85,41 @@ else:
 print(len(libs), "JNI libraries", hashlib.sha256(libs["libqemu-gzvm.so"]).hexdigest())
 
 # Standalone binaries use versioned SONAMEs, unlike the JNI build.
-asset = root / "app/src/main/assets/disk-tools.tar"
-with tempfile.TemporaryDirectory() as tmp:
-    tools = Path(tmp) / asset.name
-    with tarfile.open(args.bundle) as src, tarfile.open(tools, "w") as dst:
-        for entry in src:
-            if entry.name == "qemu-gzvm/qemu-img" or re.fullmatch(r"qemu-gzvm/lib/lib[\w.+-]+", entry.name):
-                if not entry.isfile():
-                    raise SystemExit("Expected regular file " + entry.name)
-                dst.addfile(entry, src.extractfile(entry))
-        dst.getmember("qemu-gzvm/qemu-img")
+import gzip
+import io
+
+asset = root / "app/src/main/assets/disk-tools.tgz"
+with tempfile.TemporaryDirectory() as tmp, tarfile.open(args.bundle) as src:
+    pending = ["qemu-gzvm/qemu-img"]
+    chunks = {}
+    while pending:
+        name = pending.pop()
+        if name in chunks:
+            continue
+        member = src.getmember(name)
+        if not member.isfile():
+            raise SystemExit("Expected regular file " + name)
+        chunks[name] = src.extractfile(member).read()
+        binary = Path(tmp) / "elf"
+        binary.write_bytes(chunks[name])
+        elf = subprocess.check_output(["readelf", "-dW", binary], text=True)
+        for dep in re.findall(r"\(NEEDED\).*?\[(.*?)\]", elf):
+            if dep not in system:
+                if not re.fullmatch(r"lib[\w.+-]+", dep):
+                    raise SystemExit("Invalid SONAME " + dep)
+                pending.append("qemu-gzvm/lib/" + dep)
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w") as dst:
+        for name, data in sorted(chunks.items()):
+            entry = tarfile.TarInfo(name)
+            entry.size = len(data)
+            entry.mode = 0o755
+            dst.addfile(entry, io.BytesIO(data))
     if args.apk:
         with zipfile.ZipFile(args.apk) as apk:
-            assert apk.read("assets/" + asset.name) == tools.read_bytes()
+            if gzip.decompress(apk.read("assets/" + asset.name)) != out.getvalue():
+                raise SystemExit("APK disk tools differ from dependency closure")
     else:
-        asset.write_bytes(tools.read_bytes())
+        asset.with_name("disk-tools.tar").unlink(missing_ok=True)
+        asset.write_bytes(gzip.compress(out.getvalue(), compresslevel=9, mtime=0))
+    print("Disk tools:", sorted(chunks))

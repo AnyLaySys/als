@@ -134,9 +134,7 @@ internal class VMKeyboard @JvmOverloads constructor(
         textSize = TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_SP, 12f, resources.displayMetrics
         )
-        typeface = runCatching {
-            Typeface.createFromAsset(context.assets, UI_FONT_ASSET)
-        }.getOrDefault(Typeface.DEFAULT)
+        typeface = Typeface.DEFAULT
     }
     private val density = resources.displayMetrics.density
     private val handler = Handler.createAsync(Looper.getMainLooper())

@@ -30,7 +30,6 @@
     <string name="lang_follow_system">Follow system</string>
     <string name="lang_desc">Automatically selects Simplified Chinese, Traditional Chinese, or English based on your system.</string>
     <string name="vm_no_backend_retry">No hypervisor detected · Retry</string>
-    <string name="vm_open_gunyah_settings">Open VM settings</string>
     <string name="vm_config_read_error">Failed to read config</string>
     <string name="vm_status_starting">Starting</string>
     <string name="vm_status_running">Running</string>

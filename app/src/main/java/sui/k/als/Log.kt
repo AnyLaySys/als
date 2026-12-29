@@ -51,7 +51,7 @@ internal object Log {
             try {
                 val stat = Os.fstat(fd)
                 check(S_ISREG(stat.st_mode) && stat.st_uid == ALSApplication.instance.applicationInfo.uid)
-                if (stat.st_size < 16L * 1024 * 1024) {
+                if (stat.st_size < 4L * 1024 * 1024) {
                     val line = record(if (error) "E" else "I", "Network", message).toByteArray()
                     Os.write(fd, line, 0, line.size)
                 }
@@ -85,7 +85,7 @@ internal object Log {
         )
         runCatching {
             file.parentFile?.mkdirs()
-            if (file.length() + line.length * 4 > 16L * 1024 * 1024) file.renameTo(File(file.path + ".1"))
+            if (file.length() + line.toByteArray().size > (if (folder == null) 2L else 4L) * 1024 * 1024) file.renameTo(File(file.path + ".1"))
             file.appendText(line)
         }.onFailure { System.err.println(it.message) }
     }

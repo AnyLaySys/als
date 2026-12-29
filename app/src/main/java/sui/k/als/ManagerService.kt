@@ -133,7 +133,8 @@ class ManagerService : Service() {
             }, lost = { reason ->
                 if (status.value.afterLoss() == Status.Disconnected) {
                     clearManager(Status.Disconnected)
-                    Log.error("Manager", reason)
+                    if (reason == "Root process exited" || reason == "Client disconnected") Log.info("Manager", reason)
+                    else Log.error("Manager", reason)
                 }
             }, dispatch = { request ->
                 runCatching {
@@ -185,8 +186,6 @@ class ManagerService : Service() {
                     paths += c.extraArgs.filter { it.startsWith("/") }
                 }
             }
-            val gunyah = AppPaths.gunyahConfigFile(context)
-            if (gunyah.exists()) collect(sui.k.als.qemu.gunyah.parseQemuGunyahConfigJson(gunyah.readText()))
             paths += settings.mediaDisk + settings.mediaIso
             disks += settings.mediaDisk
             JSONObject().put("paths", JSONArray(paths.filter(String::isNotBlank)))

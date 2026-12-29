@@ -1,5 +1,6 @@
 #include <android/log.h>
 #include <errno.h>
+#include <stdbool.h>
 #include <limits.h>
 #include <fcntl.h>
 #include <jni.h>
@@ -63,9 +64,8 @@ static int log_open_locked(void) {
     const char *path = getenv("ALS_PRIVATE_LOG");
     if (!path) return -1;
     do {
-        log_fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+        log_fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | O_NOFOLLOW, 0600);
     } while (log_fd < 0 && errno == EINTR);
-    if (log_fd >= 0 && geteuid() == 0) fchown(log_fd, getuid(), getgid());
     return log_fd < 0 ? -1 : 0;
 }
 
@@ -101,7 +101,7 @@ static int append_record(struct iovec *buffers, int count) {
     struct stat st;
     const char *path = getenv("ALS_PRIVATE_LOG");
     if (!result && !fstat(log_fd, &st) &&
-        st.st_size && st.st_size + size > 16u * 1024 * 1024) {
+        st.st_size && st.st_size + size > (strstr(path, "/qemu.log") ? 4u : 2u) * 1024 * 1024) {
         char previous[PATH_MAX];
         if (snprintf(previous, sizeof(previous), "%s.1", path) < (int)sizeof(previous)
                 && !rename(path, previous)) {
@@ -109,6 +109,7 @@ static int append_record(struct iovec *buffers, int count) {
             log_fd = -1;
             result = log_open_locked();
             if (result) rename(previous, path);
+            else if (geteuid() == 0) fchown(log_fd, st.st_uid, st.st_gid);
         }
     }
     if (!result) {
@@ -143,7 +144,22 @@ static char log_priority(int priority) {
 
 static void log_file_logger(const struct __android_log_message *log_message) {
     const char *tag = log_message->tag ? log_message->tag : "ALS";
-    if (log_message->priority == ANDROID_LOG_VERBOSE && !strcmp(tag, "AudioTrack")) {
+    /* Only filter the process-wide Android logger, never our stdio pipe. */
+    static const char *const noise[] = {
+        "IJank", "SchedAssist", "Oplus", "VRI[", "ImeTracker", "ashmem",
+        "WindowOnBackDispatcher", "DynamicFramerate", "perfctl", "[perfctl]",
+        "InsetsController", "ViewRootImpl", "InputMethodManager",
+        "InteractionJankMonitor", "ExtensionsLoader", "ResourcesManagerExtImpl",
+        "CompatChangeReporter", "InputTransport", "LibMBrainProxy"
+    };
+    bool skip = log_message->priority == ANDROID_LOG_VERBOSE && !strcmp(tag, "AudioTrack");
+    for (size_t i = 0; i < sizeof(noise) / sizeof(noise[0]); i++)
+        skip |= !strncmp(tag, noise[i], strlen(noise[i]));
+    if (log_message->message && (!strncmp(tag, "sui.k.als", 9) || !strcmp(tag, "app_process"))) {
+        skip |= !strncmp(log_message->message, "[perfctl]", 9) ||
+                strstr(log_message->message, "Missing inline cache") != NULL;
+    }
+    if (skip && log_message->priority < ANDROID_LOG_FATAL) {
         __android_log_logd_logger(log_message);
         return;
     }

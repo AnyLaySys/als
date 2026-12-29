@@ -30,7 +30,6 @@
     <string name="lang_follow_system">跟隨系統</string>
     <string name="lang_desc">預設依系統語言自動切換簡體中文、繁體中文或 English。</string>
     <string name="vm_no_backend_retry">未偵測到虛擬化裝置 · 重試</string>
-    <string name="vm_open_gunyah_settings">開啟虛擬機設定</string>
     <string name="vm_config_read_error">設定讀取失敗</string>
     <string name="vm_status_starting">啟動中</string>
     <string name="vm_status_running">執行中</string>

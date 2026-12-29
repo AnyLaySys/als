@@ -12,7 +12,6 @@ import androidx.compose.ui.text.font.*
 import sui.k.als.ui.*
 import sui.k.als.qemu.vm.visibleActivities
 
-const val UI_FONT_ASSET = "GoogleSansFlex.ttf"
 const val CODE_FONT_ASSET = "GoogleSansCode.ttf"
 
 val localFont = staticCompositionLocalOf<FontFamily> { FontFamily.Default }
@@ -38,11 +37,7 @@ class MainActivity : ComponentActivity() {
         val destination = destination
         ManagerService.autoStart(this)
         setContent {
-            val font = remember {
-                runCatching {
-                    FontFamily(Font(UI_FONT_ASSET, assets))
-                }.getOrDefault(FontFamily.Default)
-            }
+            val font = FontFamily.Default
             var showSplash by rememberSaveable { mutableStateOf(destination == Destination.Backends) }
             CompositionLocalProvider(localFont provides font) {
                 ALSTheme {

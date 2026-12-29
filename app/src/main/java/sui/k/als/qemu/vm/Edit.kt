@@ -401,7 +401,7 @@ internal data class QemuDeviceCommands(
             iothread = "-object iothread,id=io0",
             tablet = "-device virtio-tablet-pci",
             keyboard = "-device virtio-keyboard-pci",
-            network = "-netdev tap,id=net,ifname=tap0,script=no,downscript=no -device virtio-net-pci,netdev=net",
+            network = "-netdev tap,id=net,ifname=tap0,script=,downscript= -device virtio-net-pci,netdev=net",
             audio = "-audiodev aaudio,id=aa -device virtio-snd-pci,audiodev=aa"
         )
     }

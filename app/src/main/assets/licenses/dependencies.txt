@@ -1610,5 +1610,3 @@ Some files carry the "BSD" license, noted at the top of each file:
    CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
    ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
    POSSIBILITY OF SUCH DAMAGE.
-
-Vico Compose 3.4.0, Patryk Goworowski and Patrick Michalik. Apache License 2.0 (see gvisor-vswitch.txt for license text).

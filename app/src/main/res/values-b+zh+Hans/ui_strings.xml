@@ -30,7 +30,6 @@
     <string name="lang_follow_system">跟随系统</string>
     <string name="lang_desc">默认根据系统语言自动切换简体中文、繁體中文或 English。</string>
     <string name="vm_no_backend_retry">未检测到设备 · 重试</string>
-    <string name="vm_open_gunyah_settings">打开虚拟机设置</string>
     <string name="vm_config_read_error">配置读取失败</string>
     <string name="vm_status_starting">启动中</string>
     <string name="vm_status_running">运行中</string>

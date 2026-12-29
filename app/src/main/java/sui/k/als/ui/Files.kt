@@ -33,7 +33,7 @@ internal suspend fun detect() {
     backends = withContext(Dispatchers.IO) {
         sui.k.als.qemu.gzvm.GzvmModule.stage()
         rootRead("id -u | grep -qx 0 || exit 1; mkdir -p $alsDir/{images,iso,shared,backups,tmp} || exit 1; " +
-            "for b in gzvm gunyah; do if [ -c /dev/\$b ]; then echo \$b; fi; done")
+            "for b in gzvm; do if [ -c /dev/\$b ]; then echo \$b; fi; done")
             .lines().filter(String::isNotBlank).toSet()
     }
 }

@@ -74,6 +74,7 @@ internal class RunCli(private val rpc: (JSONObject) -> Any) {
             }
             return "Next boot · " + RunFiles.modes[mode]
         }
+        if (args[1] == "prune") return JSONArray(LogRetention.prune(vmLogs, busy, System.currentTimeMillis()))
         val logs = RunFiles.all(vmLogs).sortedByDescending { it.started }
         fun delete(log: RunFiles) {
             check(log.run !in busy) { "Run active" }
@@ -86,25 +87,6 @@ internal class RunCli(private val rpc: (JSONObject) -> Any) {
             val targets=logs.filter{it.started<day && it.run !in busy && !it.pin.exists() && (args.size==3 || it.owner==args[3])}
             targets.forEach(::delete)
             return "Removed ${targets.size} records"
-        }
-        if (args[1] == "prune") {
-            var bytes = 0L
-            val counts = mutableMapOf<String, Int>()
-            val removed = JSONArray()
-            for (log in logs) {
-                val id = log.owner ?: continue
-                if (log.pin.exists() || log.run in busy) continue
-                val count = counts.getOrDefault(id, 0)
-                if (count >= 20 || System.currentTimeMillis() - log.started > 7L * 86400000 ||
-                    bytes + log.bytes() > 256L * 1024 * 1024) {
-                    delete(log)
-                    removed.put(log.run)
-                } else {
-                    bytes += log.bytes()
-                    counts[id] = count + 1
-                }
-            }
-            return removed
         }
         val log = logs.singleOrNull { it.run == args[2] } ?: error("Unknown run")
         when (args[1]) {

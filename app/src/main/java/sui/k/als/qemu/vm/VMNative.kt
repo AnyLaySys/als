@@ -1,7 +1,7 @@
 package sui.k.als.qemu.vm
 
 internal enum class VMBackend(internal val libraryName: String) {
-    Gunyah("qemu-gunyah"), Gzvm("qemu-gzvm")
+    Gzvm("qemu-gzvm")
 }
 
 internal const val qemuRestartStatus = 82
@@ -16,8 +16,7 @@ internal object VMNative {
             "VM backend is already loaded: $loadedLibrary"
         }
         if (loadedLibrary == null) {
-            val directory = sui.k.als.ALSApplication.instance.applicationInfo.nativeLibraryDir
-            System.load(java.io.File(directory, System.mapLibraryName(library)).path)
+            System.loadLibrary(library)
             loadedLibrary = library
         }
     }

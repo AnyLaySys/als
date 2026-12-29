@@ -46,8 +46,7 @@ internal class RootGuests(private val uid: Int) {
 
     fun launch(slot: Int, ticket: String, vm: VMLaunch) {
         require(slot in 0..1)
-        val directory = if (vm.backend == VMBackend.Gunyah) sui.k.als.qemu.gunyah.qemuGunyahDir
-            else ALSApplication.instance.filesDir.path
+        val directory = ALSApplication.instance.filesDir.path
         require(vm.workDir == directory)
         vm.profileId?.let { GzvmProfile(it) }
         val guest = Guest(slot, vm)
@@ -109,7 +108,10 @@ internal class RootGuests(private val uid: Int) {
                     }
                     g.files.update { put("state", "starting"); remove("ended"); remove("result"); remove("pid") }
                     val name = if (g.slot == 0) "qemu" else "qemu2"
-                    val process = ProcessBuilder("/system/bin/app_process", "/", "--nice-name=sui.k.als:$name",
+                    val libs = ALSApplication.instance.applicationInfo.nativeLibraryDir
+                    val process = ProcessBuilder("/system/bin/app_process",
+                        "-Djava.library.path=$libs:" + System.getProperty("java.library.path"),
+                        "/", "--nice-name=sui.k.als:$name",
                         RootHost::class.java.name, uid.toString(), g.slot.toString())
                         .redirectOutput(ProcessBuilder.Redirect.INHERIT)
                         .redirectError(ProcessBuilder.Redirect.INHERIT).start()

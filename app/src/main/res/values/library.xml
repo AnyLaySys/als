@@ -3,7 +3,7 @@
     <string name="library">Machines</string>
     <string name="tools">Disk tools</string>
     <string name="import_vm">Import JSON</string>
-    <string name="unsupported">No GZVM or Gunyah device found. Check your kernel modules and retry.</string>
+    <string name="unsupported">No GZVM device found. Check your kernel modules and retry.</string>
     <string name="browse">Browse files</string>
     <string name="parent_dir">Up</string>
     <string name="images_dir">Images</string>

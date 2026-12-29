@@ -18,7 +18,6 @@ import androidx.core.content.*
 import androidx.core.graphics.drawable.*
 import kotlinx.coroutines.*
 import sui.k.als.R
-import sui.k.als.qemu.gunyah.QemuGunyahConfigStore
 
 var suDir by mutableStateOf("su")
 val su get() = suDir

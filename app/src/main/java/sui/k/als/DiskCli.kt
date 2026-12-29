@@ -33,7 +33,7 @@ internal class DiskCli(private val rpc: (JSONObject) -> Any, private val progres
                     if (value == null) appendLine(line)
                     else if (value.toInt() != last) {
                         last = value.toInt()
-                        progress?.invoke(phase, value)
+                        progress.invoke(phase, value)
                     }
                 }
             }
@@ -249,8 +249,8 @@ internal class DiskCli(private val rpc: (JSONObject) -> Any, private val progres
         try {
             ZipFile(System.getenv("CLASSPATH")).use { apk ->
                 val archive = File(tmp, "tools.tar")
-                apk.getInputStream(apk.getEntry("assets/disk-tools.tar")).use { input ->
-                    archive.outputStream().use { input.copyTo(it) }
+                apk.getInputStream(apk.getEntry("assets/disk-tools.tgz")).use { input ->
+                    java.util.zip.GZIPInputStream(input).use { gzip -> archive.outputStream().use { gzip.copyTo(it) } }
                 }
                 command("/system/bin/tar", "xf", archive.path, "-C", tmp.path)
             }
@@ -265,8 +265,12 @@ internal class DiskCli(private val rpc: (JSONObject) -> Any, private val progres
                         val head=chain(source).getJSONObject(0)
                         require(head.getString("format")=="qcow2")
                         val boot=File(tmp,"boot.raw")
-                        img("dd","-f","qcow2","-O","raw","bs=65536","count=64","if="+source.path,"of="+boot.path)
-                        boot.inputStream().buffered().use(::identifyBoot).ifEmpty { "unknown" }
+                        probeBoot { sector, length ->
+                            // qemu-img dd interprets count as the end block before skip.
+                            img("dd", "-f", "qcow2", "-O", "raw", "bs=512", "skip=$sector",
+                                "count=${sector + length}", "if="+source.path, "of="+boot.path)
+                            boot.readBytes()
+                        }.ifEmpty { "unknown" }
                     }
                     "graph" -> {
                         val nodes = JSONObject()

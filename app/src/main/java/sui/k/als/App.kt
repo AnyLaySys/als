@@ -62,7 +62,6 @@ internal fun Line(title: String, note: String = "", click: (() -> Unit)? = null,
 
 @Composable
 fun App(
-    onQemuGunyah: () -> Unit,
     active: Boolean,
     onDisplay: () -> Unit,
     onConsole: () -> Unit,
@@ -201,7 +200,6 @@ fun App(
                                     if (backends.isEmpty()) TextButton({
                                         scope.launch { runCatching { detect() }.onFailure { result = it.toString() } }
                                     }) { Text(stringResource(R.string.vm_no_backend_retry)) }
-                                    if ("gunyah" in backends && !gz) Button(onQemuGunyah) { Text(stringResource(R.string.vm_open_gunyah_settings)) }
                                 }
                                 if (gz) items(machines, key = { it.first.id }) { (p, c) ->
                                     val w = VMRuntime.find(p.id)
@@ -312,7 +310,6 @@ fun App(
                                 ) { path -> inspect("module", "import", path) }
 
                                 Panel { LanguageRow() }
-                                if (gz && "gunyah" in backends) TextButton(onQemuGunyah) { Text("Gunyah") }
                             }
                         }
                     }

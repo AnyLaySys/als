@@ -119,7 +119,7 @@ internal class VMInstance(val slot: Int) {
             if (generation == token && link != null) {
                 qemu = Qemu.Stub.asInterface(binder)
                 call(link) {
-                    it.bindConsole(token, value.runId, value.consolePid, surface, refreshRate, replies)
+                    it.bindConsole(token, value.runId, value.consolePid, surface?.takeIf { it.isValid }, refreshRate, replies)
                     if (state == VMRunState.Stopping) it.stop(token)
                 }
             }
@@ -133,6 +133,7 @@ internal class VMInstance(val slot: Int) {
     }
 
     fun attach(value: Surface, refreshRate: Float) = onMain {
+        if (!value.isValid || state == VMRunState.Stopping) return@onMain
         surface = value
         this.refreshRate = refreshRate
         call { it.setSurface(token, value, refreshRate) }
@@ -179,9 +180,11 @@ internal class VMInstance(val slot: Int) {
     }
 
     private fun call(current: RootConnection? = connection, action: (Qemu) -> Unit) {
+        if (current == null || connection !== current) return
         val target = qemu ?: return
+        if (!target.asBinder().isBinderAlive) return lost(current)
         runCatching { action(target) }.onFailure {
-            current?.let(::lost)
+            lost(current)
         }
     }
 
@@ -257,9 +260,16 @@ internal class VMInstance(val slot: Int) {
         }
         clipboard?.close()
         clipboard = null
-        if (cleanExit && AppSettings.load().autoPruneLogs)
-            kotlin.concurrent.thread { runCatching { sui.k.als.tool("logs","prune") }
-                .onFailure { Log.error("Manager","Log cleanup failed",it) } }
+        if (cleanExit && AppSettings.load().autoPruneLogs) {
+            val busy = VMRuntime.workers.filter { it.busy }.mapNotNull { it.currentLaunch?.runId }.toSet()
+            kotlin.concurrent.thread {
+                runCatching {
+                    val profiles = sui.k.als.qemu.gzvm.profileFiles(ALSApplication.instance).map { it.id }.toSet()
+                    LogRetention.prune(AppPaths.vmLogsDir(), busy, System.currentTimeMillis(), profiles)
+                }
+                    .onFailure { Log.error("Manager", "Log cleanup failed", it) }
+            }
+        }
         if (!restarting) console?.session?.finishIfRunning()
         connection = null
         qemu = null

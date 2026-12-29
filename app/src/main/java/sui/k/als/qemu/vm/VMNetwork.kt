@@ -325,7 +325,7 @@ internal class VMNetwork(
         for (name in names) {
             if (name == "nat") {
                 mtu = config.networkMtu
-                configure(VMBackend.Gzvm, config.tcpForwards)
+                configure(config.tcpForwards)
             } else {
                 VMNetwork(
                     slot = index(slot, name),
@@ -512,16 +512,7 @@ internal class VMNetwork(
         }
     }
 
-    fun configure(backend: VMBackend, forwards: Map<Int, Int> = emptyMap()) {
-        if (backend != VMBackend.Gzvm) {
-            fixedPrefix = null
-            uplinkOverride = null
-            customDnsOverride = null
-            val cfg = AppSettings.load()
-            activeSubnetBase = cfg.netSubnetBase
-            activeDhcpStart = cfg.netDhcpStart
-            activeDhcpEnd = cfg.netDhcpEnd
-        }
+    private fun configure(forwards: Map<Int, Int> = emptyMap()) {
         hasPrimaryNat = true
         forwards.forEach { (host, guest) -> forward(host, guest) }
         acquire()
@@ -538,11 +529,11 @@ internal class VMNetwork(
         val app = ALSApplication.instance
         val cm = app.getSystemService(ConnectivityManager::class.java)
         val initial = resolveCurrent(cm)
-        update(initial, backend)
+        update(initial)
         if (following) return
         following = true
 
-        Thread({ follow(cm, backend, initial) }, "vm-net").apply { isDaemon = true }.start()
+        Thread({ follow(cm, initial) }, "vm-net").apply { isDaemon = true }.start()
 
         val triggerCallback = {
             if (triggers.isEmpty()) triggers.offer(true)
@@ -596,7 +587,7 @@ internal class VMNetwork(
         }
     }
 
-    private fun follow(cm: ConnectivityManager, backend: VMBackend, initial: Egress?) {
+    private fun follow(cm: ConnectivityManager, initial: Egress?) {
         var current = initial
         var retry = false
         var lastSettingsMtime = AppPaths.appSettingsFile().lastModified()
@@ -608,7 +599,7 @@ internal class VMNetwork(
             lastSettingsMtime = mtime
             val next = runCatching { resolveCurrent(cm) }.getOrNull()
             if (!retry && next == current) continue
-            runCatching { update(next, backend) }
+            runCatching { update(next) }
                 .onSuccess {
                     retry = false
                     current = next
@@ -632,24 +623,18 @@ internal class VMNetwork(
     }
 
     @Synchronized
-    private fun update(value: Egress?, backend: VMBackend) {
+    private fun update(value: Egress?) {
         if (guard == null) return
         lastEgress = value
         if (value == null) {
             dnsProxy?.setUpstream(null, emptyList(), parseCustomDns(customDnsOverride ?: AppSettings.load().netCustomDns))
             run(clearEgressCommand)
-            if (backend == VMBackend.Gunyah) {
-                VMNative.setNetworkHandle(0)
-            }
             publishLiveState()
             return
         }
         check(interfaceName.matches(value.device)) { "Invalid egress interface ${value.device}" }
         dnsProxy?.setUpstream(value.network, value.dnsServers, value.customDns)
         run(egressCommand(value.device, value.gateway))
-        if (backend == VMBackend.Gunyah) {
-            VMNative.setNetworkHandle(value.handle)
-        }
         publishLiveState()
     }
 
