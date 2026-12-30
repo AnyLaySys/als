@@ -88,12 +88,21 @@ internal class RootConnection(
             "; /system/bin/setsid /system/bin/app_process / --nice-name=sui.k.als:manager " +
             RootHost::class.java.name + " " + info.uid + " " + RootHost.MANAGER + " " + quote(ticket) +
             " </dev/null >/dev/null 2>&1 &"
-        val process = ProcessBuilder(AppSettings.load(app).su, "-c", command).redirectErrorStream(true).start()
+        val process = try {
+            ProcessBuilder(AppSettings.load(app).su, "-c", command).redirectErrorStream(true).start()
+        } catch (error: java.io.IOException) {
+            android.util.Log.e("ALS.Manager", "Cannot execute su")
+            throw IllegalStateException(app.getString(R.string.manager_su_missing), error)
+        }
         process.outputStream.close()
         process.inputStream.bufferedReader().useLines { lines ->
             lines.forEach { Log.info("Manager", it.take(512)) }
         }
-        check(process.waitFor() == 0) { "Cannot start root manager" }
+        val exit = process.waitFor()
+        if (exit != 0) {
+            android.util.Log.e("ALS.Manager", "su exited with code $exit")
+            error(app.getString(R.string.manager_su_failed, exit))
+        }
     }
 
     private fun stopListening() {

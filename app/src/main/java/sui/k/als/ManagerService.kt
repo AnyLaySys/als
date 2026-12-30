@@ -38,6 +38,8 @@ class ManagerService : Service() {
         }
         private val serviceStatus = MutableStateFlow(Status.Stopped)
         internal val status = serviceStatus.asStateFlow()
+        private val failure = MutableStateFlow<String?>(null)
+        internal val lastFailure = failure.asStateFlow()
         private val managerPid = MutableStateFlow(0)
         internal val pid = managerPid.asStateFlow()
         private val host = MutableStateFlow<RootSession?>(null)
@@ -113,6 +115,7 @@ class ManagerService : Service() {
         }
         if (status.value == Status.Stopping) return START_NOT_STICKY
         if (connection == null) {
+            failure.value = null
             serviceStatus.value = Status.Starting
             val link = RootConnection(RootHost.MANAGER, ready = { endpoint, process ->
                 val manager = RootSession.Stub.asInterface(endpoint)
@@ -132,6 +135,7 @@ class ManagerService : Service() {
                 }
             }, lost = { reason ->
                 if (status.value.afterLoss() == Status.Disconnected) {
+                    failure.value = reason.removePrefix("java.lang.IllegalStateException: ").take(240)
                     clearManager(Status.Disconnected)
                     if (reason == "Root process exited" || reason == "Client disconnected") Log.info("Manager", reason)
                     else Log.error("Manager", reason)

@@ -207,6 +207,7 @@ internal fun DaemonStatusCard(
     val scheme = MaterialTheme.colorScheme
     val starting = state == ManagerService.Status.Starting
     val pid by ManagerService.pid.collectAsState()
+    val failure by ManagerService.lastFailure.collectAsState()
     val ready = state == ManagerService.Status.Ready
     Surface(color = if (isSystemInDarkTheme()) Color(0xFF192128) else scheme.surfaceContainerLow,
         contentColor = scheme.onSurface, shape = RoundedCornerShape(14.dp),
@@ -244,6 +245,9 @@ internal fun DaemonStatusCard(
                 }),
                     if (ready) scheme.runningColor else if (starting) scheme.pendingColor else scheme.error)
                 cell(stringResource(R.string.manage_workers), "${liveWorkers.size} / 2")
+            }
+            if (state == ManagerService.Status.Disconnected) {
+                failure?.let { Text(it, color = scheme.error, style = MaterialTheme.typography.bodySmall) }
             }
             liveWorkers.forEach { worker ->
                 val uid = worker.verifiedUid
