@@ -233,6 +233,8 @@ jobs:
         run: |
           chmod +x gradlew build-all.sh
           BUNDLE="$GITHUB_WORKSPACE/_artifacts/android-gzvm.tar.gz" ./build-all.sh --apk-only --out "$GITHUB_WORKSPACE/dist"
+      - name: Check Windows SoC and display arguments
+        run: bash scripts/checks/gzvm-display.sh
       - uses: actions/upload-artifact@v7
         with:
           name: als-apks

@@ -8,7 +8,7 @@ classes=app/build/intermediates/built_in_kotlinc/debug/compileDebugKotlin/classe
 stdlib=$(find "$HOME"/.gradle/caches/modules-2/files-2.1/org.jetbrains.kotlin/kotlin-stdlib -name 'kotlin-stdlib-[0-9]*.jar' | sort -V | tail -1)
 cat > "$temp/Build.java" <<'JAVA'
 package android.os;
-public class Build { public static String DEVICE; }
+public class Build { public static String DEVICE, SOC_MODEL; }
 JAVA
 cat > "$temp/DisplayCheck.java" <<'JAVA'
 import java.util.*;
@@ -25,10 +25,15 @@ public class DisplayCheck {
         for (int size: List.of(256,512,1024))
         for (int vram: List.of(0, 4096)) {
             android.os.Build.DEVICE=device;
+            android.os.Build.SOC_MODEL=device.equals("other") ? "MT6989" : " mt6991 ";
             var cfg = new QemuGzvmConfig("test","","",List.of(),List.of(),4,3072,1200,2600,
                  false,false,false,false,List.of(),"",10,200,"",false,"",NetworkUplink.AUTO,List.of(),1500,Map.of(),
                  false,true,true,false,requested,size,vram,false,false,List.of(),null,false,false,windows);
             var cmd = Arrays.asList(CmdKt.toQemuGzvmArgs(cfg,0,"config"));
+            String code = device.equals("other") ? "MT6989" : "MT6991";
+            int fw = cmd.indexOf("-fw_cfg");
+            if (windows != (fw >= 0) || (windows && !cmd.get(fw+1).equals("name=opt/als/soc,string="+code)))
+                throw new AssertionError(cmd);
             String actual = windows && requested.equals(gl) ? "ramfb" : requested;
             String expected = actual.startsWith("virtio-") ? actual+",xres=1200,yres=2600" : actual;
             if (actual.equals(mali)) {
@@ -47,6 +52,7 @@ public class DisplayCheck {
     }
 }
 JAVA
+if [[ -n "${JAVA_HOME:-}" ]]; then export PATH="$JAVA_HOME/bin:$PATH"; fi
 jdk=$(dirname "$(readlink -f "$(command -v javac)")")
 javac -proc:none -d "$temp" -cp "$classes:$stdlib" "$temp"/*.java
 "$jdk/java" -cp "$temp:$classes:$stdlib" DisplayCheck

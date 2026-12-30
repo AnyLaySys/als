@@ -41,6 +41,20 @@ internal fun String.gzvmReadOnlyDisk(): Boolean = when (gzvmDiskFormat()) {
     else -> false
 }
 
+// Match only the MediaTek platform code accepted by ArmVirtGzvm firmware.
+private fun hostSoc(): String? {
+    val code = Regex("MT[0-9]{4}")
+    val androidModel = android.os.Build.SOC_MODEL.orEmpty().trim().uppercase()
+    if (code.matches(androidModel)) return androidModel
+    for (field in listOf("machine", "soc_id")) {
+        val value = runCatching {
+            File("/sys/devices/soc0/$field").readText().trim().uppercase()
+        }.getOrNull()
+        if (value != null && code.matches(value)) return value
+    }
+    return null
+}
+
 fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Array<String> {
     val vector = if (windowsArm64) ",vectors=1" else ""
     val queueCount = Runtime.getRuntime().availableProcessors()
@@ -52,6 +66,9 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
         "-smp", cpuCores.toString(),
         "-m", qemuMemArgument()
     )
+    if (windowsArm64) {
+        hostSoc()?.let { args += listOf("-fw_cfg", "name=opt/als/soc,string=$it") }
+    }
     uefiPath.takeIf(String::isNotBlank)?.let { args += listOf("-bios", it) }
     efiVirtioRomPath.takeIf(String::isNotBlank)?.let { rom ->
         File(rom).parent?.let { args += listOf("-L", it) }
