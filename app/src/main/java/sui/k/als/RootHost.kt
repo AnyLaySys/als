@@ -30,7 +30,16 @@ internal object RootHost {
 
     // On devices where the app domain cannot connect to a root socket, the su
     // bootstrap repeats discovery as UID 0 before opening a new listener.
-    fun bindExisting(ticket: String): Boolean = LocalSocket().use { socket ->
+    fun bindExisting(ticket: String): Boolean {
+        repeat(20) {
+            tryBind(ticket)?.let { return it }
+            Thread.sleep(100)
+        }
+        error("Previous ALS manager is still retiring")
+    }
+
+    // null means the old manager has reserved an idle exit after an update.
+    private fun tryBind(ticket: String): Boolean? = LocalSocket().use { socket ->
         try { socket.connect(LocalSocketAddress(managementSocket)) }
         catch (_: java.io.IOException) { return false }
         check(socket.peerCredentials.uid == 0) { "Unexpected manager UID" }
@@ -38,6 +47,7 @@ internal object RootHost {
         val req = JSONObject().put("op", "bind-controller").put("ticket", ticket)
         socket.outputStream.write((req.toString() + "\n").toByteArray())
         val reply = JSONObject(socket.inputStream.bufferedReader().readLine())
+        if (reply.optBoolean("retiring")) return null
         check(reply.optBoolean("result")) { reply.optString("error") }
         true
     }
@@ -128,8 +138,11 @@ internal object RootHost {
         }
 
         override fun inventory() = manager().inventory()
-        override fun launch(slot: Int, ticket: String, launch: String) =
-            manager().launch(slot, ticket, decodeLaunch(JSONObject(launch)))
+        override fun launch(slot: Int, ticket: String, launch: String) {
+            val owner = manager()
+            check(apkAvailable()) { "ALS updated. Shut down remaining guests and restart the manager." }
+            owner.launch(slot, ticket, decodeLaunch(JSONObject(launch)))
+        }
         override fun reconnect(slot: Int, ticket: String, run: String) = manager().reconnect(slot, ticket, run)
         override fun stopWorker(slot: Int, run: String) = manager().stop(slot, run)
         override fun switchStats(slot: Int): String {
@@ -165,12 +178,22 @@ internal object RootHost {
             }
         }
 
+        private fun apkAvailable() = java.io.File(checkNotNull(System.getenv("CLASSPATH"))).isFile
+
         private fun serve(peer: LocalSocket) {
+            var retireAfterReply = false
             peer.soTimeout = 5000
             val reply = runCatching {
                 val request = JSONObject(peer.inputStream.bufferedReader().readLine() ?: return)
                 if (request.optString("op") == "bind-controller") {
-                    offer(request.getString("ticket"))
+                    val ticket = UUID.fromString(request.getString("ticket")).toString()
+                    // Workers inherit this process's CLASSPATH. A removed APK
+                    // cannot load RootHost, even when the manager still replies.
+                    if (!apkAvailable() && checkNotNull(guests).retireIfIdle()) {
+                        retireAfterReply = true
+                        return@runCatching JSONObject().put("retiring", true).toString()
+                    }
+                    offer(ticket)
                     return@runCatching JSONObject().put("result", true).toString()
                 }
                 val controller = client
@@ -178,11 +201,15 @@ internal object RootHost {
                     else JSONObject(controller.execute(request.toString()))
                 if (request.optString("op") == "status") {
                     response.optJSONObject("result")?.put("managerPid", Process.myPid())
-                        ?.put("managerUid", Os.geteuid())
+                        ?.put("managerUid", Os.geteuid()).put("managerApkAvailable", apkAvailable())
                 }
                 response.toString()
             }.getOrElse { JSONObject().put("error", it.message ?: it.javaClass.simpleName).toString() }
-            peer.outputStream.write((reply + "\n").toByteArray())
+            try {
+                peer.outputStream.write((reply + "\n").toByteArray())
+            } finally {
+                if (retireAfterReply) UserSwitch.afterCleanup { exitProcess(0) }
+            }
         }
     }
 }

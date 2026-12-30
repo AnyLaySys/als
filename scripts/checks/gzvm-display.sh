@@ -54,6 +54,7 @@ public class DisplayCheck {
 JAVA
 if [[ -n "${JAVA_HOME:-}" ]]; then export PATH="$JAVA_HOME/bin:$PATH"; fi
 jdk=$(dirname "$(readlink -f "$(command -v javac)")")
-javac -proc:none -d "$temp" -cp "$classes:$stdlib" "$temp"/*.java scripts/checks/MediaLockMatrix.java
+javac -proc:none -d "$temp" -cp "$classes:$stdlib" "$temp"/*.java scripts/checks/MediaLockMatrix.java scripts/checks/ServiceMatrix.java
 "$jdk/java" -cp "$temp:$classes:$stdlib" DisplayCheck
 "$jdk/java" -cp "$temp:$classes:$stdlib" MediaLockMatrix "$temp"
+"$jdk/java" -cp "$temp:$classes:$stdlib" ServiceMatrix

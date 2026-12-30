@@ -36,6 +36,14 @@ internal class RootGuests(private val uid: Int) {
         }
     }
 
+    // Reserve retirement under the same lock as active[slot] insertion.
+    // A live guest must remain attachable across an APK replacement.
+    @Synchronized fun retireIfIdle(): Boolean {
+        if (active.isNotEmpty()) return false
+        draining = true
+        return true
+    }
+
     @Synchronized fun idle() = active.isEmpty()
     @Synchronized fun inventory() = JSONArray(active.values.map {
         it.vm.encode().put("slot", it.slot)
