@@ -200,8 +200,11 @@ internal object RootHost {
                 val response = if (controller == null) checkNotNull(guests).offline(request)
                     else JSONObject(controller.execute(request.toString()))
                 if (request.optString("op") == "status") {
-                    response.optJSONObject("result")?.put("managerPid", Process.myPid())
-                        ?.put("managerUid", Os.geteuid()).put("managerApkAvailable", apkAvailable())
+                    response.optJSONObject("result")?.apply {
+                        put("managerPid", Process.myPid())
+                        put("managerUid", Os.geteuid())
+                        put("managerApkAvailable", apkAvailable())
+                    }
                 }
                 response.toString()
             }.getOrElse { JSONObject().put("error", it.message ?: it.javaClass.simpleName).toString() }
