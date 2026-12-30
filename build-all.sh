@@ -190,6 +190,8 @@ DEBUG_OUT="$OUT_DIR/als-debug.apk"
 REL_OUT="$OUT_DIR/als-release.apk"
 
 cp -f "$DEBUG_SRC" "$DEBUG_OUT"
+# The SDK launcher uses java on PATH while Gradle prefers JAVA_HOME.
+if [[ -n "${JAVA_HOME:-}" ]]; then export PATH="$JAVA_HOME/bin:$PATH"; fi
 # Allow the Android SDK signer to load its bundled Conscrypt provider on JDK 24+.
 # apksigner turns the -J prefix into a single dash for the JVM.
 APK_SIGNER=("$TOOLS/apksigner" -J-enable-native-access=ALL-UNNAMED)
