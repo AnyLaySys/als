@@ -190,11 +190,14 @@ DEBUG_OUT="$OUT_DIR/als-debug.apk"
 REL_OUT="$OUT_DIR/als-release.apk"
 
 cp -f "$DEBUG_SRC" "$DEBUG_OUT"
+# Allow the Android SDK signer to load its bundled Conscrypt provider on JDK 24+.
+# apksigner turns the -J prefix into a single dash for the JVM.
+APK_SIGNER=("$TOOLS/apksigner" -J-enable-native-access=ALL-UNNAMED)
 KEYS="${ALS_SIGNING_DIR:-$HOME/.local/share/als-signing}"
 if [[ -s "$KEYS/release.p12" && -s "$KEYS/release.pass" ]]; then
   UNSIGNED="$ALS_DIR/app/build/outputs/apk/release/app-release-unsigned.apk"
   [[ -f "$UNSIGNED" ]] || UNSIGNED="$REL_SRC"
-  "$TOOLS/apksigner" sign --ks "$KEYS/release.p12" --ks-key-alias als \
+  "${APK_SIGNER[@]}" sign --ks "$KEYS/release.p12" --ks-key-alias als \
     --ks-pass "file:$KEYS/release.pass" --out "$REL_OUT" "$UNSIGNED"
 else
   cp -f "$REL_SRC" "$REL_OUT"
@@ -211,7 +214,7 @@ done
 if [[ -x "$TOOLS/zipalign" && -x "$TOOLS/apksigner" ]]; then
   for apk in "$DEBUG_OUT" "$REL_OUT"; do
     "$TOOLS/zipalign" -c -P 16 4 "$apk"
-    "$TOOLS/apksigner" verify --print-certs "$apk" | head -n 4
+    "${APK_SIGNER[@]}" verify --print-certs "$apk" | head -n 4
   done
 fi
 
