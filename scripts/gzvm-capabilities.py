@@ -31,6 +31,10 @@ def inventory(raw):
     data['virt'] = props('machine-virt,help')
     data['smp'] = props('smp-help')
     data['help'] = {key: read(key) for key in ('help-help', 'device-help', 'img', 'io-help', 'io')}
+    # The help text embeds the compiler host's absolute build directory.
+    data['help']['help-help'] = re.sub(
+        r'(?<=default=)/[^\n)]*/sysroot(?=/(?:etc/qemu-if(?:up|down)|libexec/qemu-bridge-helper)\))',
+        '<sysroot>', data['help']['help-help'])
     data['options'] = {}
     for line in read('help-help').splitlines():
         if line.startswith('-'):

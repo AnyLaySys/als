@@ -36,6 +36,7 @@ devices = {
     'virtio-blk-pci': ('磁盘','disk,cdrom,cdromFirst,iothread'),
     'virtio-net-pci': ('网络','network,networks'), 'virtio-tablet-pci': ('输入','tablet'),
     'virtio-keyboard-pci': ('输入','keyboard'), 'virtio-gpu-gl-pci': ('显示','displayDevice,width,height'),
+    'virtio-gpu-kbase-pci': ('显示','displayDevice,width,height,kbaseHostMemMiB,kbaseVramMiB'),
     'ramfb': ('显示','displayDevice'), 'virtio-snd-pci': ('声音','audioOutput,audioInput')
 }
 props = {
@@ -43,6 +44,8 @@ props = {
         'num-queues':'自动','disable-legacy':'固定 on','disable-modern':'固定 off'},
     'virtio-net-pci': {'mac':'配置 ID','netdev':'network'},
     'virtio-gpu-gl-pci': {'xres':'width','yres':'height'},
+    'virtio-gpu-kbase-pci': {'xres':'width','yres':'height','hostmem':'kbaseHostMemMiB',
+        'vram':'kbaseVramMiB','vectors':'Windows ARM64 固定为 1'},
     'virtio-snd-pci': {'audiodev':'audioOutput','streams':'audioInput'}
 }
 selected = {
@@ -79,6 +82,9 @@ with (docs / 'als-mapping.tsv').open('w',encoding='utf-8-sig',newline='') as out
             limit='JNI GZVM，按配置启用'
             test='主线启动组合，非全部取值'
             if place=='声音' or name in ('ramfb','none'): test='代码接入，本轮待验'
+            if name == 'virtio-gpu-kbase-pci':
+                limit='需要 Mali kbase 与客户机驱动。Windows ARM64 需显式选择此设备'
+                test='MT6991，Windows ARM64，1280×720，hostmem 256 MiB，单向量' if prop!='vram' else '支持配置，未验证非零值'
             if name == 'virtio-sound-pci':
                 test = 'product27 Alpine 已枚举，单流，未验收发音频'
         if group=='options' and name in ('-trace','-D'):

@@ -198,7 +198,7 @@ jobs:
             mkdir -p "$ANDROID_HOME/ndk"
             mv "$RUNNER_TEMP"/android-ndk-r30* "$ndk"
           fi
-      - name: Stage QEMU, EDK2, and gzvm.ko
+      - name: Stage EDK2 and gzvm.ko
         run: |
           install -m 644 _artifacts/edk2-aarch64-gzvm.fd app/src/main/assets/edk2-aarch64-gzvm.fd
           install -m 644 _artifacts/gzvm.ko app/src/main/assets/gzvm.ko
@@ -215,12 +215,6 @@ jobs:
           t = re.sub(r'stat -c %s "\$2"\)" = [0-9]+', f'stat -c %s "$2")" = {sz}', t)
           p.write_text(t)
           PY
-          rm -rf app/src/main/jniLibs/arm64-v8a/*
-          python3 scripts/stage-gzvm.py _artifacts/android-gzvm.tar.gz
-          tar xOf _artifacts/android-gzvm.tar.gz qemu-gzvm/fw/efi-virtio.rom > app/src/main/assets/efi-virtio.rom
-          python3 scripts/gzvm-capabilities.py _artifacts/android-gzvm.tar.gz
-          install -m 644 docs/als-mapping.tsv app/src/main/assets/als-mapping.tsv
-          rm -f app/src/main/assets/module.lock
       - uses: actions/setup-go@v6
         with:
           go-version: "1.26.x"
@@ -232,7 +226,7 @@ jobs:
           ALS_KEY_PASS: ${{ secrets.ALS_KEY_PASS }}
         run: |
           chmod +x gradlew build-all.sh
-          BUNDLE="$GITHUB_WORKSPACE/_artifacts/android-gzvm.tar.gz" ./build-all.sh --apk-only --out "$GITHUB_WORKSPACE/dist"
+          ./build-all.sh --bundle _artifacts/android-gzvm.tar.gz
       - name: Check Windows SoC and display arguments
         run: bash scripts/checks/gzvm-display.sh
       - uses: actions/upload-artifact@v7

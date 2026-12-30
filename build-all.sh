@@ -6,6 +6,7 @@
 # Usage:
 #   ./build-all.sh                  # Full pipeline (auto-detects sibling repos or uses existing assets)
 #   ./build-all.sh --apk-only       # Only build Debug + Release APKs from already-staged assets/jniLibs
+#   ./build-all.sh --bundle FILE     # Stage a QEMU archive, build and verify both APKs
 #   ./build-all.sh --with-qemu      # Build virtio-kbase + qemu-gzvm and stage into ALS
 #   ./build-all.sh --with-edk2      # Build edk2-aarch64-gzvm.fd and stage into ALS
 #   ./build-all.sh --with-ko        # Build gzvm.ko (perf mode) and stage into ALS
@@ -31,10 +32,12 @@ DO_EDK2=0
 DO_KO=0
 DO_GUEST=0
 APK_ONLY=0
+IMPORT_BUNDLE=
 EXPLICIT=0
 
 while (($#)); do
   case "$1" in
+    --bundle)     IMPORT_BUNDLE=$(realpath -e "${2:?missing QEMU bundle}"); shift; EXPLICIT=1 ;;
     --apk-only)   APK_ONLY=1; EXPLICIT=1 ;;
     --with-qemu)  DO_QEMU=1; EXPLICIT=1 ;;
     --with-edk2)  DO_EDK2=1; EXPLICIT=1 ;;
@@ -45,13 +48,18 @@ while (($#)); do
     -j|--jobs)    JOBS="${2:?missing count}"; shift ;;
     -j[0-9]*)     JOBS="${1#-j}" ;;
     -h|--help)
-      sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
   shift
 done
+
+if [[ -n "$IMPORT_BUNDLE" && "$DO_QEMU" == 1 ]]; then
+  echo "Choose --bundle or --with-qemu" >&2
+  exit 2
+fi
 
 if [[ "$EXPLICIT" == 0 ]]; then
   # Default: build any component whose staged output is missing, then build both APKs.
@@ -136,13 +144,7 @@ if [[ "$APK_ONLY" == 0 ]]; then
     echo "=== [3/4] Building virtio-kbase + qemu-gzvm ==="
     (cd "$QEMU_DIR" && JOBS="$JOBS" VKBASE_SRC="$VKBASE_DIR" bash ./build.sh)
     BUNDLE="${GZVM_BUILD_DIR:-$QEMU_DIR/build}/android-gzvm.tar.gz"
-    python3 "$ALS_DIR/scripts/stage-gzvm.py" "$BUNDLE"
-    ROM_TMP="$(mktemp)"
-    tar xOf "$BUNDLE" qemu-gzvm/fw/efi-virtio.rom > "$ROM_TMP"
-    install -m 644 "$ROM_TMP" "$ALS_DIR/app/src/main/assets/efi-virtio.rom"
-    rm -f "$ROM_TMP"
-    python3 "$ALS_DIR/scripts/gzvm-capabilities.py" "$BUNDLE"
-    install -m 644 "$ALS_DIR/docs/als-mapping.tsv" "$ALS_DIR/app/src/main/assets/als-mapping.tsv"
+    IMPORT_BUNDLE="$BUNDLE"
     cp -f "$BUNDLE" "$OUT_DIR/android-gzvm.tar.gz"
   fi
 
@@ -157,6 +159,17 @@ fi
 # 5. Build both Debug and Release APKs
 echo "=== Building ALS Debug + Release APKs ==="
 cd "$ALS_DIR"
+if [[ -n "$IMPORT_BUNDLE" ]]; then
+  BUNDLE="$IMPORT_BUNDLE"
+  ROM_TMP=$(mktemp)
+  trap 'rm -f "$ROM_TMP"' EXIT
+  tar xOf "$BUNDLE" qemu-gzvm/fw/efi-virtio.rom > "$ROM_TMP"
+  test -s "$ROM_TMP"
+  python3 scripts/stage-gzvm.py "$BUNDLE"
+  install -m 644 "$ROM_TMP" app/src/main/assets/efi-virtio.rom
+  python3 scripts/gzvm-capabilities.py "$BUNDLE"
+fi
+install -m 644 docs/als-mapping.tsv app/src/main/assets/als-mapping.tsv
 rm -f app/src/main/assets/module.lock
 
 GRADLE_EXTRA=()
@@ -187,11 +200,13 @@ else
   cp -f "$REL_SRC" "$REL_OUT"
 fi
 
-if [[ -n "${BUNDLE:-}" ]]; then
-  for apk in "$DEBUG_OUT" "$REL_OUT"; do
+for apk in "$DEBUG_OUT" "$REL_OUT"; do
+  unzip -p "$apk" assets/als-mapping.tsv | cmp - docs/als-mapping.tsv
+  if [[ -n "${BUNDLE:-}" ]]; then
     python3 scripts/stage-gzvm.py "$BUNDLE" --apk "$apk"
-  done
-fi
+    unzip -p "$apk" assets/efi-virtio.rom | cmp - app/src/main/assets/efi-virtio.rom
+  fi
+done
 
 if [[ -x "$TOOLS/zipalign" && -x "$TOOLS/apksigner" ]]; then
   for apk in "$DEBUG_OUT" "$REL_OUT"; do

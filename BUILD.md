@@ -7,7 +7,7 @@ ALS 本身支持 Gunyah 和 GZVM 两个虚拟化后端，应用层（Kotlin/Comp
 - Linux（x86_64 或 aarch64）
 - JDK 25
 - 用户态网络需要 Go 1.26.3 或更新版本、patch 和 Android NDK。首次构建需要下载锁定版本的 gvisor-vswitch 和 Go 模块。可用 `GVSWITCH_SRC` 指向含指定提交的本地 Git 仓库。
-- Android SDK：`platforms;android-37`、`build-tools;37.0.0`、`cmake;4.1.2`、NDK `30.0.15729638`
+- Android SDK：`platforms;android-37.1`、`build-tools;37.0.0`、`cmake;4.1.2`、NDK `30.0.15729638`
 - 编译 `qemu-gzvm`：`cmake`、`git`、`make`、`meson`、`ninja`、`patchelf`、`perl`、`pkg-config`、`python3`
 - 编译 `gzvm.ko`：`clang`、`lld`、`llvm`、`bc`、`bison`、`flex`、`libelf-dev`、`libssl-dev`
 - 编译 `edk2-aarch64-gzvm`：`acpica-tools`、`uuid-dev`、`gcc-aarch64-linux-gnu`（aarch64 宿主机直接用本机 `gcc`）
@@ -45,9 +45,8 @@ Gunyah 与 GZVM 后端均可单独编译后导入：
 
 - 导入 `qemu-gzvm` 产物包：
   ```bash
-  ./scripts/release.sh /path/to/android-gzvm.tar.gz
-  # 或同时校验调试版与正式版
-  ./scripts/build-gzvm.sh /path/to/android-gzvm.tar.gz
+  # 与 CI 一致，导入 JNI 和 ROM，构建并校验两种 APK
+  ./build-all.sh --bundle /path/to/android-gzvm.tar.gz
   ```
 - 指定内核模块与固件（可选，默认复用 `app/src/main/assets/` 下的文件）：
   ```bash

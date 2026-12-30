@@ -2,7 +2,8 @@
 # Run from a fresh extraction of qemu-gzvm/ under ALS with no running VM.
 set -eu
 test "$(cat /sys/module/gzvm/refcnt)" = 0
-export LD_LIBRARY_PATH=$PWD/lib
+# Some MT6991 builds load libgui dependencies outside the default namespace.
+export LD_LIBRARY_PATH="$PWD/lib:/system_ext/lib64:/apex/com.android.i18n/lib64"
 mkdir raw
 mkdir raw/device raw/object raw/img raw/format raw/io
 sha256sum qemu-* lib/* >raw/runtime.sha256
