@@ -20,6 +20,8 @@ internal class RootConnection(
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val ticket = UUID.randomUUID().toString()
+    @Volatile var stage = "connecting"
+        private set
     private var listening = false
     private var session: RootSession? = null
     private var closed = false
@@ -81,7 +83,12 @@ internal class RootConnection(
     }
 
     private fun startManager() {
-        if (RootHost.bindExisting(ticket)) return
+        stage = "discovery"
+        if (RootHost.bindExisting(ticket)) {
+            stage = "rebind"
+            return
+        }
+        stage = "su"
         val info = app.applicationInfo
         // The daemon has its own session and no pipe to the launching Android process.
         val command = "export CLASSPATH=" + quote(info.sourceDir) +
@@ -91,6 +98,7 @@ internal class RootConnection(
         val process = try {
             ProcessBuilder(AppSettings.load(app).su, "-c", command).redirectErrorStream(true).start()
         } catch (error: java.io.IOException) {
+            stage = "su-unavailable"
             android.util.Log.e("ALS.Manager", "Cannot execute su")
             throw IllegalStateException(app.getString(R.string.manager_su_missing), error)
         }
@@ -99,7 +107,9 @@ internal class RootConnection(
             lines.forEach { Log.info("Manager", it.take(512)) }
         }
         val exit = process.waitFor()
+        stage = "awaiting-binder"
         if (exit != 0) {
+            stage = "su-exit-$exit"
             android.util.Log.e("ALS.Manager", "su exited with code $exit")
             error(app.getString(R.string.manager_su_failed, exit))
         }

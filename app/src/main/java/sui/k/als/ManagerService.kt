@@ -25,8 +25,16 @@ class ManagerService : Service() {
     companion object {
         private const val STOP = "sui.k.als.STOP"
         private fun prefs(c: android.content.Context) = c.getSharedPreferences("manager", 0)
+        // dumpsys must never disclose tickets, su arguments or guest configuration.
+        internal fun diagnostics(c: android.content.Context): String {
+            val paused = paused(c)
+            return "state=${status.value} paused=$paused stage=$stage"
+        }
+        private var stage = "idle"
+        internal fun paused(c: android.content.Context) = prefs(c).getBoolean("paused", false)
+
         fun autoStart(c: android.content.Context) {
-            if (status.value.autoStart(prefs(c).getBoolean("paused", false))) start(c)
+            if (status.value.autoStart(paused(c))) start(c)
         }
         fun start(c: android.content.Context) {
             if (status.value != Status.Stopped && status.value != Status.Disconnected) return
@@ -117,14 +125,17 @@ class ManagerService : Service() {
         if (connection == null) {
             failure.value = null
             serviceStatus.value = Status.Starting
+            stage = "connecting"
             val link = RootConnection(RootHost.MANAGER, ready = { endpoint, process ->
                 val manager = RootSession.Stub.asInterface(endpoint)
+                stage = "inventory"
                 host.value = manager
                 scope.launch {
                     val inventory = runCatching { JSONArray(manager.inventory()) }
                     withContext(Dispatchers.Main) {
                         if (host.value !== manager) return@withContext
                         runCatching { VMRuntime.restore(inventory.getOrThrow()) }.fold({
+                            stage = "ready"
                             managerPid.value = process
                             serviceStatus.value = Status.Ready
                         }, {
@@ -135,6 +146,7 @@ class ManagerService : Service() {
                 }
             }, lost = { reason ->
                 if (status.value.afterLoss() == Status.Disconnected) {
+                    if (stage == "connecting") stage = connection?.stage ?: "closed"
                     failure.value = reason.removePrefix("java.lang.IllegalStateException: ").take(240)
                     clearManager(Status.Disconnected)
                     if (reason == "Root process exited" || reason == "Client disconnected") Log.info("Manager", reason)
@@ -153,6 +165,7 @@ class ManagerService : Service() {
     }
 
     private fun clearManager(state: Status) {
+        if (state == Status.Stopped) stage = "idle"
         serviceStatus.value = state
         managerPid.value = 0
         host.value = null

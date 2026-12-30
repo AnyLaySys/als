@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="manager_paused">管理服务已手动暂停。点“启动”可恢复服务并开启自动启动。</string>
     <string name="manager_su_missing">无法运行 su，请检查路径和 Root 权限。</string>
     <string name="manager_su_failed">su 退出码为 %1$d，请检查 ALS 的 Root 权限。</string>
     <string name="action_back">返回</string>

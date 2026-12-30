@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="manager_paused">Automatic startup is paused. Tap Start to resume the service and enable automatic startup.</string>
     <string name="manager_su_missing">Cannot run su. Check the executable path and root access.</string>
     <string name="manager_su_failed">su exited with code %1$d. Check root access for ALS.</string>
     <string name="action_back">Back</string>

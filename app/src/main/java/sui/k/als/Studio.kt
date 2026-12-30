@@ -246,6 +246,10 @@ internal fun DaemonStatusCard(
                     if (ready) scheme.runningColor else if (starting) scheme.pendingColor else scheme.error)
                 cell(stringResource(R.string.manage_workers), "${liveWorkers.size} / 2")
             }
+            if (state == ManagerService.Status.Stopped && ManagerService.paused(androidx.compose.ui.platform.LocalContext.current)) {
+                Text(stringResource(R.string.manager_paused), color = scheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+            }
             if (state == ManagerService.Status.Disconnected) {
                 failure?.let { Text(it, color = scheme.error, style = MaterialTheme.typography.bodySmall) }
             }

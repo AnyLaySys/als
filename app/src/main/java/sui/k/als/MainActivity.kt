@@ -6,6 +6,11 @@ import android.content.res.Configuration
 import android.view.Display
 import androidx.activity.*
 import androidx.activity.compose.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.*
 import androidx.compose.ui.text.font.*
@@ -31,6 +36,11 @@ class MainActivity : ComponentActivity() {
             runCatching { Destination.valueOf(it) }.getOrNull()
         } ?: Destination.Backends
 
+    override fun dump(prefix: String, fd: java.io.FileDescriptor?, writer: java.io.PrintWriter, args: Array<out String>?) {
+        super.dump(prefix, fd, writer, args)
+        writer.println("${prefix}ALS manager ${ManagerService.diagnostics(this)}")
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Log.info("ALS", "MainActivity created")
@@ -45,7 +55,14 @@ class MainActivity : ComponentActivity() {
                     if (showSplash) {
                         Splash { showSplash = false }
                     } else if (manager == ManagerService.Status.Starting) {
-                        androidx.compose.material3.LinearProgressIndicator()
+                        Surface(Modifier.fillMaxSize()) {
+                            Column(verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(stringResource(R.string.daemon_manager_title))
+                                Text(stringResource(R.string.vm_status_starting))
+                                LinearProgressIndicator()
+                            }
+                        }
                     } else {
                         Hub(destination) {
                             startActivity(Intent(this, MainActivity::class.java).putExtra("destination", it.name))
