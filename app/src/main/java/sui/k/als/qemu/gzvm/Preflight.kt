@@ -60,10 +60,7 @@ object QemuGzvmPreflight {
         }
         val dir = sui.k.als.AppPaths.mediaLocksDir()
         dir.mkdirs()
-        for ((key, write) in media) {
-            val channel = RandomAccessFile(File(dir, key), "rw").channel
-            locks += checkNotNull(channel.tryLock(0L, Long.MAX_VALUE, !write)) { "Disk in use: $key" }
-        }
+        locks += acquireMediaLocks(dir, media)
     }
 
     // QEMU expands external DTBs to 2 * (length + 10000). ARM64 limits the result to 2 MiB.
