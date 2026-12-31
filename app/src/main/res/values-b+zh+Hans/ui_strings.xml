@@ -579,6 +579,8 @@
     <string name="ses_pointer_caption">指针</string>
     <string name="ses_pointer_touch">直接触控</string>
     <string name="ses_pointer_trackpad">相对触控板</string>
+    <string name="ses_touch_hint">单指直接拖动，长按可按住左键。双指轻点右键，上下滑动滚屏。</string>
+    <string name="ses_trackpad_hint">单指移动光标，长按后滑动可拖动窗口。双指轻点右键，上下滑动滚屏。</string>
     <string name="ses_capture_kbd">捕获实体键盘</string>
     <string name="ses_release_input">释放按键与指针</string>
     <string name="ses_serial_label">串口输出</string>

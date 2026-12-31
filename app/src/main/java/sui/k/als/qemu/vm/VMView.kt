@@ -46,6 +46,7 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
         if (bufferWidth == width && bufferHeight == height) {
             return
         }
+        releaseButtons()
         bufferWidth = width
         bufferHeight = height
         holder.setFixedSize(bufferWidth, bufferHeight)
@@ -75,12 +76,12 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
         }
     }
 
-    private fun pointer(event: MotionEvent, buttons: Int) {
+    private fun pointer(x: Float, y: Float, buttons: Int) {
         if (width <= 0 || height <= 0) {
             return
         }
         setPointer(
-            event.x * bufferWidth / width, event.y * bufferHeight / height, buttons
+            x * bufferWidth / width, y * bufferHeight / height, buttons
         )
     }
 
@@ -93,7 +94,7 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
         )
     }
 
-    internal fun movePointer(dx: Float, dy: Float) {
+    private fun movePointer(dx: Float, dy: Float) {
         val x = pointerX.takeUnless { it.isNaN() } ?: (bufferWidth / 2f)
         val y = pointerY.takeUnless { it.isNaN() } ?: (bufferHeight / 2f)
         val scaleX = bufferWidth.toFloat() / width.coerceAtLeast(1)
@@ -101,7 +102,7 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
         setPointer(x + dx * scaleX, y + dy * scaleY, pointerButtons)
     }
 
-    internal fun setPointerButton(button: Int, down: Boolean) {
+    private fun setPointerButton(button: Int, down: Boolean) {
         val buttons = if (down) {
             pointerButtons or button
         } else {
@@ -112,13 +113,9 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
         setPointer(x, y, buttons)
     }
 
-    internal fun clickPointer(button: Int) {
+    private fun clickPointer(button: Int) {
         setPointerButton(button, true)
         setPointerButton(button, false)
-    }
-
-    internal fun scrollPointer(x: Float, y: Float) {
-        worker.scroll(x, y)
     }
 
     var capture=true
@@ -128,88 +125,107 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
             field = value
         }
 
-    private enum class Gesture { Idle, Pending, Moving }
-    private var gesture = Gesture.Idle
-    private val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-    private var lastX = 0f
-    private var lastY = 0f
-    private var deadline = 0L
+    private var touchOwner: View? = null
+    private val gesture = object : PointerGesture(
+        ViewConfiguration.get(context).scaledTouchSlop.toFloat(),
+        32f * resources.displayMetrics.density,
+        ViewConfiguration.getDoubleTapTimeout()
+    ) {
+        override fun position(x: Float, y: Float) = pointer(x, y, pointerButtons)
+        override fun offset(dx: Float, dy: Float) = movePointer(dx, dy)
+        override fun left(down: Boolean) = setPointerButton(MotionEvent.BUTTON_PRIMARY, down)
+        override fun click(button: Int) {
+            clickPointer(button)
+            if (button == MotionEvent.BUTTON_PRIMARY) touchOwner?.performClick()
+        }
+        override fun wheel(direction: Int) = worker.scroll(0f, direction.toFloat())
+    }
     private val longPress = Runnable {
-        if (gesture == Gesture.Pending) {
-            gesture = Gesture.Idle
-            if (isAttachedToWindow && hasWindowFocus()) {
-                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                clickPointer(MotionEvent.BUTTON_SECONDARY)
-            }
+        val owner = touchOwner ?: return@Runnable
+        if (!isAttachedToWindow || !hasWindowFocus() || !owner.isAttachedToWindow) {
+            cancelTouch(owner)
+        } else if (gesture.hold()) {
+            owner.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         }
     }
 
-    private fun cancelGesture() {
+    internal fun cancelTouch(owner: View) {
+        if (touchOwner !== owner) return
+        releaseTouch()
+    }
+
+    private fun releaseTouch() {
         removeCallbacks(longPress)
-        val releaseDrag = gesture == Gesture.Moving && !relative
-        gesture = Gesture.Idle
-        if (releaseDrag) setPointerButton(MotionEvent.BUTTON_PRIMARY, false)
+        gesture.cancel()
+        touchOwner?.parent?.requestDisallowInterceptTouchEvent(false)
+        touchOwner = null
     }
 
     fun releaseButtons() {
-        cancelGesture()
+        releaseTouch()
         if (pointerButtons != 0) setPointer(pointerX, pointerY, 0)
         if (hasPointerCapture()) releasePointerCapture()
     }
 
-    private fun moveFinger(event: MotionEvent) {
-        if (gesture == Gesture.Idle) return
-        val dx = event.x - lastX
-        val dy = event.y - lastY
-        if (gesture == Gesture.Pending) {
-            if (dx * dx + dy * dy <= slop * slop) return
-            removeCallbacks(longPress)
-            gesture = Gesture.Moving
-            // Start an absolute drag at the down point. Trackpad motion only moves the cursor.
-            if (!relative) setPointerButton(MotionEvent.BUTTON_PRIMARY, true)
-        }
-        if (relative) movePointer(dx, dy) else pointer(event, pointerButtons)
-        lastX = event.x
-        lastY = event.y
-    }
-
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
-            cancelGesture()
+            releaseTouch()
             if (event.actionMasked == MotionEvent.ACTION_DOWN) requestFocus()
-            pointer(event, if (event.actionMasked == MotionEvent.ACTION_CANCEL) 0 else event.buttonState)
-            return true
-        }
-        if (event.pointerCount != 1 || event.actionMasked == MotionEvent.ACTION_CANCEL) {
-            cancelGesture()
-            return true
-        }
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                cancelGesture()
-                requestFocus()
-                lastX = event.x
-                lastY = event.y
-                if (!relative) pointer(event, pointerButtons)
-                gesture = Gesture.Pending
-                deadline = event.downTime + ViewConfiguration.getLongPressTimeout()
-                handler.postAtTime(longPress, deadline)
-            }
-            MotionEvent.ACTION_MOVE -> moveFinger(event)
-            MotionEvent.ACTION_UP -> {
-                moveFinger(event)
-                if (gesture == Gesture.Pending) {
-                    if (event.eventTime >= deadline) {
-                        longPress.run()
-                    } else {
-                        clickPointer(MotionEvent.BUTTON_PRIMARY)
-                        performClick()
-                    }
-                }
-                cancelGesture()
-            }
+            pointer(event.x, event.y, if (event.actionMasked == MotionEvent.ACTION_CANCEL) 0 else event.buttonState)
+        } else {
+            touch(this, event)
         }
         return true
+    }
+
+    internal fun touch(owner: View, event: MotionEvent) {
+        val action = event.actionMasked
+        if (action == MotionEvent.ACTION_DOWN) {
+            if (touchOwner != null) releaseTouch()
+            requestFocus()
+            touchOwner = owner
+            owner.parent?.requestDisallowInterceptTouchEvent(true)
+            gesture.down(event.x, event.y, owner !== this || relative, event.eventTime)
+            handler.postAtTime(longPress, event.downTime + ViewConfiguration.getLongPressTimeout())
+            return
+        }
+        if (touchOwner !== owner) return
+        if (action == MotionEvent.ACTION_CANCEL || event.pointerCount > 3) {
+            releaseTouch()
+            return
+        }
+        val count = event.pointerCount
+        var x = event.x
+        var y = event.y
+        var distance = 0f
+        if (count > 1) {
+            distance = kotlin.math.hypot(x - event.getX(1), y - event.getY(1))
+            for (i in 1 until count) {
+                x += event.getX(i)
+                y += event.getY(i)
+            }
+            x /= count
+            y /= count
+        }
+        when (action) {
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                removeCallbacks(longPress)
+                gesture.addFinger(count, x, y, distance)
+            }
+            MotionEvent.ACTION_MOVE -> gesture.move(x, y, distance)
+            MotionEvent.ACTION_POINTER_UP -> {
+                gesture.move(x, y, distance)
+                val i = event.actionIndex
+                gesture.lift((x * count - event.getX(i)) / (count - 1), (y * count - event.getY(i)) / (count - 1))
+            }
+            MotionEvent.ACTION_UP -> {
+                removeCallbacks(longPress)
+                gesture.move(x, y, distance)
+                gesture.up(event.eventTime)
+                owner.parent?.requestDisallowInterceptTouchEvent(false)
+                touchOwner = null
+            }
+        }
     }
 
     override fun performClick(): Boolean {
@@ -220,7 +236,7 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_MOVE -> {
-                pointer(event, event.buttonState)
+                pointer(event.x, event.y, event.buttonState)
                 return true
             }
 

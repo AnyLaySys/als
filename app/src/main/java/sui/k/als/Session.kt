@@ -283,6 +283,11 @@ internal fun BoxScope.Session(
                         Strip(listOf(stringResource(R.string.ses_pointer_touch), stringResource(R.string.ses_pointer_trackpad)), if (mode.relative) 1 else 0) {
                             view.releaseInput(); mode.relative = it == 1
                         }
+                        Text(
+                            stringResource(if (mode.relative) R.string.ses_trackpad_hint else R.string.ses_touch_hint),
+                            style = MaterialTheme.typography.bodySmall, color = Color.LightGray,
+                            modifier = Modifier.padding(vertical = 6.dp)
+                        )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(stringResource(R.string.ses_capture_kbd), Modifier.weight(1f))
                             Switch(mode.capture, { view.releaseInput(); mode.capture = it })

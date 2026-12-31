@@ -579,6 +579,8 @@
     <string name="ses_pointer_caption">Pointer</string>
     <string name="ses_pointer_touch">Direct touch</string>
     <string name="ses_pointer_trackpad">Trackpad</string>
+    <string name="ses_touch_hint">Slide to drag or hold to keep the left button down. Tap with two fingers to right-click or slide both to scroll.</string>
+    <string name="ses_trackpad_hint">Slide to move the pointer. Hold, then slide to drag. Tap with two fingers to right-click or slide both to scroll.</string>
     <string name="ses_capture_kbd">Capture physical keyboard</string>
     <string name="ses_release_input">Release keys &amp; pointer</string>
     <string name="ses_serial_label">Serial output</string>

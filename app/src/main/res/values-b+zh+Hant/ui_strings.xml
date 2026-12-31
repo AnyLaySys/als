@@ -579,6 +579,8 @@
     <string name="ses_pointer_caption">指標</string>
     <string name="ses_pointer_touch">直接觸控</string>
     <string name="ses_pointer_trackpad">相對觸控板</string>
+    <string name="ses_touch_hint">單指直接拖曳，長按可按住左鍵。雙指輕點按右鍵，上下滑動捲動頁面。</string>
+    <string name="ses_trackpad_hint">單指移動游標，長按後滑動可拖曳視窗。雙指輕點按右鍵，上下滑動捲動頁面。</string>
     <string name="ses_capture_kbd">擷取實體鍵盤</string>
     <string name="ses_release_input">釋放按鍵與指標</string>
     <string name="ses_serial_label">序列埠輸出</string>
