@@ -140,7 +140,6 @@ internal class VMKeyboard @JvmOverloads constructor(
     private val handler = Handler.createAsync(Looper.getMainLooper())
     private val touches = SparseArray<KeyTouch>()
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
-    private val tapTimeout = ViewConfiguration.getTapTimeout()
     private var ctrlActive = false
     private var shiftActive = false
     private var altActive = false
@@ -155,10 +154,10 @@ internal class VMKeyboard @JvmOverloads constructor(
     private var touchpadDownY = 0f
     private var touchpadLastX = 0f
     private var touchpadLastY = 0f
-    private var touchpadDownTime = 0L
+    private var touchpadDeadline = 0L
     private var touchpadMoved = false
     private var touchpadLongPress: Runnable? = null
-    private var touchpadDragging = false
+    private var touchpadLongClicked = false
 
     init {
         layoutParams = FrameLayout.LayoutParams(
@@ -557,7 +556,18 @@ internal class VMKeyboard @JvmOverloads constructor(
     private fun areaHeight() =
         if (floating || !fullKeyboardVisible || !portrait()) height.toFloat() else height / 2f
 
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) finishTouchpad()
+    }
+
     private fun touchpad(event: MotionEvent) {
+        if (touchpadLongClicked && event.actionMasked != MotionEvent.ACTION_DOWN) {
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                finishTouchpad()
+            }
+            return
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val index = event.actionIndex
@@ -567,18 +577,18 @@ internal class VMKeyboard @JvmOverloads constructor(
                 touchpadDownY = event.getY(index)
                 touchpadLastX = touchpadDownX
                 touchpadLastY = touchpadDownY
-                touchpadDownTime = event.eventTime
+                touchpadDeadline = event.downTime + ViewConfiguration.getLongPressTimeout()
                 touchpadMoved = false
-                touchpadDragging = false
+                touchpadLongClicked = false
                 touchpadLongPress?.let(handler::removeCallbacks)
                 touchpadLongPress = Runnable {
                     if (touchpadPointerId != -1 && !touchpadMoved && touchpadMaxPointers == 1) {
-                        touchpadDragging = true
-                        display.setPointerButton(BUTTON_LEFT, true)
+                        touchpadLongClicked = true
+                        display.clickPointer(BUTTON_RIGHT)
                         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                     }
                 }.also {
-                    handler.postDelayed(it, ViewConfiguration.getLongPressTimeout().toLong())
+                    handler.postAtTime(it, touchpadDeadline)
                 }
                 parent?.requestDisallowInterceptTouchEvent(true)
             }
@@ -591,7 +601,6 @@ internal class VMKeyboard @JvmOverloads constructor(
                 touchpadDownY = focusY(event)
                 touchpadLastX = touchpadDownX
                 touchpadLastY = touchpadDownY
-                touchpadMoved = false
             }
 
             MotionEvent.ACTION_POINTER_UP -> {
@@ -600,6 +609,8 @@ internal class VMKeyboard @JvmOverloads constructor(
                     touchpadPointerId = event.getPointerId(next)
                     touchpadLastX = event.getX(next)
                     touchpadLastY = event.getY(next)
+                    touchpadDownX = touchpadLastX
+                    touchpadDownY = touchpadLastY
                 }
             }
 
@@ -615,12 +626,11 @@ internal class VMKeyboard @JvmOverloads constructor(
                 if (dx != 0f || dy != 0f) {
                     val totalX = x - touchpadDownX
                     val totalY = y - touchpadDownY
-                    if (!touchpadMoved && totalX * totalX + totalY * totalY > touchSlop * touchSlop) {
+                    if (!touchpadMoved) {
+                        if (totalX * totalX + totalY * totalY <= touchSlop * touchSlop) return
                         touchpadMoved = true
-                        if (!touchpadDragging) {
-                            touchpadLongPress?.let(handler::removeCallbacks)
-                            touchpadLongPress = null
-                        }
+                        touchpadLongPress?.let(handler::removeCallbacks)
+                        touchpadLongPress = null
                     }
                     if (event.pointerCount > 1) {
                         display.scrollPointer(-dx, -dy)
@@ -635,8 +645,9 @@ internal class VMKeyboard @JvmOverloads constructor(
             MotionEvent.ACTION_UP -> {
                 touchpadLongPress?.let(handler::removeCallbacks)
                 touchpadLongPress = null
-                if (!touchpadDragging && !touchpadMoved && event.eventTime - touchpadDownTime <= tapTimeout) {
-                    clickTouchpad(touchpadMaxPointers)
+                if (!touchpadMoved) {
+                    if (event.eventTime < touchpadDeadline) clickTouchpad(touchpadMaxPointers)
+                    else if (touchpadMaxPointers == 1) display.clickPointer(BUTTON_RIGHT)
                 }
                 finishTouchpad()
             }
@@ -678,10 +689,7 @@ internal class VMKeyboard @JvmOverloads constructor(
         touchpadMaxPointers = 0
         touchpadLongPress?.let(handler::removeCallbacks)
         touchpadLongPress = null
-        if (touchpadDragging) {
-            display.setPointerButton(BUTTON_LEFT, false)
-            touchpadDragging = false
-        }
+        touchpadLongClicked = false
         parent?.requestDisallowInterceptTouchEvent(false)
     }
 

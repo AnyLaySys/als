@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.res.*
 import android.graphics.*
 import android.view.*
+import android.view.ViewConfiguration
 import android.view.inputmethod.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -28,7 +29,6 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     private var bufferWidth = 1
     private var bufferHeight = 1
     private var refreshRate = 0f
-    private var touchDown = false
     private var pointerX = Float.NaN
     private var pointerY = Float.NaN
     private var pointerButtons = 0
@@ -62,7 +62,7 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
-        try { releaseKeys() } finally { worker.detach(refreshRate, holder.surface) }
+        try { releaseButtons(); releaseKeys() } finally { worker.detach(refreshRate, holder.surface) }
     }
 
     private fun applyFrameRate(surface: Surface) {
@@ -122,40 +122,91 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     }
 
     var capture=true
-    var relative=false
-    private val pad=GestureDetector(context,object:GestureDetector.SimpleOnGestureListener(){
-        override fun onDown(e:MotionEvent)=true
-        override fun onSingleTapUp(e:MotionEvent):Boolean { clickPointer(1);return true }
-        override fun onLongPress(e:MotionEvent){clickPointer(2)}
-        override fun onScroll(e1:MotionEvent?,e2:MotionEvent,distanceX:Float,distanceY:Float):Boolean{
-            movePointer(-distanceX,-distanceY)
+    var relative = false
+        set(value) {
+            if (field != value) releaseButtons()
+            field = value
+        }
+
+    private enum class Gesture { Idle, Pending, Moving }
+    private var gesture = Gesture.Idle
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private var lastX = 0f
+    private var lastY = 0f
+    private var deadline = 0L
+    private val longPress = Runnable {
+        if (gesture == Gesture.Pending) {
+            gesture = Gesture.Idle
+            if (isAttachedToWindow && hasWindowFocus()) {
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                clickPointer(MotionEvent.BUTTON_SECONDARY)
+            }
+        }
+    }
+
+    private fun cancelGesture() {
+        removeCallbacks(longPress)
+        val releaseDrag = gesture == Gesture.Moving && !relative
+        gesture = Gesture.Idle
+        if (releaseDrag) setPointerButton(MotionEvent.BUTTON_PRIMARY, false)
+    }
+
+    fun releaseButtons() {
+        cancelGesture()
+        if (pointerButtons != 0) setPointer(pointerX, pointerY, 0)
+        if (hasPointerCapture()) releasePointerCapture()
+    }
+
+    private fun moveFinger(event: MotionEvent) {
+        if (gesture == Gesture.Idle) return
+        val dx = event.x - lastX
+        val dy = event.y - lastY
+        if (gesture == Gesture.Pending) {
+            if (dx * dx + dy * dy <= slop * slop) return
+            removeCallbacks(longPress)
+            gesture = Gesture.Moving
+            // Start an absolute drag at the down point. Trackpad motion only moves the cursor.
+            if (!relative) setPointerButton(MotionEvent.BUTTON_PRIMARY, true)
+        }
+        if (relative) movePointer(dx, dy) else pointer(event, pointerButtons)
+        lastX = event.x
+        lastY = event.y
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.isFromSource(InputDevice.SOURCE_MOUSE)) {
+            cancelGesture()
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) requestFocus()
+            pointer(event, if (event.actionMasked == MotionEvent.ACTION_CANCEL) 0 else event.buttonState)
             return true
         }
-    })
-    fun releaseButtons(){
-        touchDown=false
-        if(pointerButtons!=0)setPointer(pointerX,pointerY,0)
-        if(hasPointerCapture())releasePointerCapture()
-    }
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        if(relative && event.isFromSource(InputDevice.SOURCE_TOUCHSCREEN))return pad.onTouchEvent(event)
+        if (event.pointerCount != 1 || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+            cancelGesture()
+            return true
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                touchDown = true
+                cancelGesture()
                 requestFocus()
-                pointer(event, 1)
+                lastX = event.x
+                lastY = event.y
+                if (!relative) pointer(event, pointerButtons)
+                gesture = Gesture.Pending
+                deadline = event.downTime + ViewConfiguration.getLongPressTimeout()
+                handler.postAtTime(longPress, deadline)
             }
-
-            MotionEvent.ACTION_MOVE -> pointer(event, if (touchDown) 1 else 0)
+            MotionEvent.ACTION_MOVE -> moveFinger(event)
             MotionEvent.ACTION_UP -> {
-                touchDown = false
-                pointer(event, 0)
-                performClick()
-            }
-
-            MotionEvent.ACTION_CANCEL -> {
-                touchDown = false
-                pointer(event, 0)
+                moveFinger(event)
+                if (gesture == Gesture.Pending) {
+                    if (event.eventTime >= deadline) {
+                        longPress.run()
+                    } else {
+                        clickPointer(MotionEvent.BUTTON_PRIMARY)
+                        performClick()
+                    }
+                }
+                cancelGesture()
             }
         }
         return true
@@ -290,6 +341,7 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
         if (!hasWindowFocus) {
+            releaseButtons()
             releaseKeys()
         }
     }
