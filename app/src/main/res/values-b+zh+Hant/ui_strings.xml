@@ -493,7 +493,7 @@
     <string name="ed_vram_auto">自動視訊記憶體</string>
     <string name="ed_vram_gib">%1$d GiB 視訊記憶體</string>
     <string name="ed_vram_mib">%1$d MiB 視訊記憶體</string>
-    <string name="ed_vram_limit">視訊記憶體上限</string>
+    <string name="ed_vram_limit">GPU 私有視訊記憶體上限</string>
     <string name="ed_vram_custom">自訂</string>
     <string name="ed_vram_custom_mib">自訂視訊記憶體 · MiB</string>
     <string name="ed_kbase_hostmem">共用視窗</string>

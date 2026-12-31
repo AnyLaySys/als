@@ -74,8 +74,9 @@ internal fun MachineEditor(profile: GzvmProfile, start: (QemuGzvmConfig) -> Unit
     var ram by rememberSaveable { mutableStateOf(base.memMiB.toString()) }
     var width by rememberSaveable { mutableStateOf(base.width.toString()) }
     var height by rememberSaveable { mutableStateOf(base.height.toString()) }
+    val vramPresets = remember { listOf(1, 2, 4, 6, 8).associate { "$it GiB" to it * 1024 } }
     var vram by rememberSaveable { mutableStateOf(if (base.kbaseVramMiB > 0) base.kbaseVramMiB.toString() else "") }
-    var customVram by rememberSaveable { mutableStateOf(base.kbaseVramMiB !in listOf(0, 2048, 4096, 6144, 8192)) }
+    var customVram by rememberSaveable { mutableStateOf(base.kbaseVramMiB != 0 && base.kbaseVramMiB !in vramPresets.values) }
     val flags = listOf("-usb", "-mem-prealloc", "-no-reboot", "-nodefaults", "-no-user-config")
     val original = remember(base) {
         val map = mutableMapOf<String, String>()
@@ -379,27 +380,18 @@ internal fun MachineEditor(profile: GzvmProfile, start: (QemuGzvmConfig) -> Unit
                             if (cfg.launchDisplay == "virtio-gpu-kbase-pci") {
                                 val autoLabel = stringResource(R.string.choice_auto)
                                 val customLabel = stringResource(R.string.ed_vram_custom)
-                                val vramPreset = if (customVram) customLabel else when (vramInt) {
-                                    0 -> autoLabel
-                                    2048 -> "2 GiB"
-                                    4096 -> "4 GiB"
-                                    6144 -> "6 GiB"
-                                    8192 -> "8 GiB"
-                                    else -> customLabel
+                                val vramPreset = when {
+                                    customVram -> customLabel
+                                    vramInt == 0 -> autoLabel
+                                    else -> vramPresets.entries.firstOrNull { it.value == vramInt }?.key ?: customLabel
                                 }
-                                ALSChoiceField(stringResource(R.string.ed_vram_limit), vramPreset, listOf(autoLabel, "2 GiB", "4 GiB", "6 GiB", "8 GiB", customLabel)) { sel ->
+                                ALSChoiceField(stringResource(R.string.ed_vram_limit), vramPreset, listOf(autoLabel) + vramPresets.keys + customLabel) { sel ->
                                     if (sel == customLabel) {
                                         customVram = true
                                         if (vram.isBlank()) vram = "4096"
                                     } else {
                                         customVram = false
-                                        vram = when (sel) {
-                                            "2 GiB" -> "2048"
-                                            "4 GiB" -> "4096"
-                                            "6 GiB" -> "6144"
-                                            "8 GiB" -> "8192"
-                                            else -> ""
-                                        }
+                                        vram = vramPresets[sel]?.toString().orEmpty()
                                     }
                                 }
                                 if (customVram) {

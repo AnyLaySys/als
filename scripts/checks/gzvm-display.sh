@@ -23,7 +23,7 @@ public class DisplayCheck {
         for (String device: List.of("OP60EDL1", "op60edl1", "other"))
         for (String requested: List.of(mali, gl, "ramfb", "off"))
         for (int size: List.of(256,512,1024))
-        for (int vram: List.of(0, 4096)) {
+        for (int vram: List.of(0, 1024, 4096)) {
             android.os.Build.DEVICE=device;
             android.os.Build.SOC_MODEL=device.equals("other") ? "MT6989" : " mt6991 ";
             var cfg = new QemuGzvmConfig("test","","",List.of(),List.of(),4,3072,1200,2600,
@@ -48,7 +48,7 @@ public class DisplayCheck {
                 || cmd.contains("virtio-tablet-pci") || !cfg.getDisplayDevice().equals(requested)
                 || cfg.getKbaseHostMemMiB()!=size || cfg.getKbaseVramMiB()!=vram) throw new AssertionError(cmd);
         }
-        System.out.println("144 offline GZVM display cases passed");
+        System.out.println("216 offline GZVM display cases passed");
     }
 }
 JAVA

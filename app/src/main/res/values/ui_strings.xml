@@ -493,7 +493,7 @@
     <string name="ed_vram_auto">Auto VRAM</string>
     <string name="ed_vram_gib">%1$d GiB VRAM</string>
     <string name="ed_vram_mib">%1$d MiB VRAM</string>
-    <string name="ed_vram_limit">VRAM limit</string>
+    <string name="ed_vram_limit">GPU-only memory limit</string>
     <string name="ed_vram_custom">Custom</string>
     <string name="ed_vram_custom_mib">Custom VRAM · MiB</string>
     <string name="ed_kbase_hostmem">Shared window</string>

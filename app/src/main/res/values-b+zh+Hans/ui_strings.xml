@@ -493,7 +493,7 @@
     <string name="ed_vram_auto">自动显存</string>
     <string name="ed_vram_gib">%1$d GiB 显存</string>
     <string name="ed_vram_mib">%1$d MiB 显存</string>
-    <string name="ed_vram_limit">显存上限</string>
+    <string name="ed_vram_limit">GPU 私有显存上限</string>
     <string name="ed_vram_custom">自定义</string>
     <string name="ed_vram_custom_mib">自定义显存 · MiB</string>
     <string name="ed_kbase_hostmem">共享窗口</string>
