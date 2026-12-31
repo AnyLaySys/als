@@ -55,6 +55,21 @@ private fun hostSoc(): String? {
     return null
 }
 
+// Match GZVM's initial one-to-one vCPU placement. A partial set of
+// policies could understate the fastest core, so omit incomplete data.
+internal fun bootMaxMHz(cores: Int, root: File): Int? {
+    if (cores !in 1..256) return null
+    var peak = 0
+    for (i in 0 until cores) {
+        val khz = runCatching {
+            File(root, "cpu$i/cpufreq/cpuinfo_max_freq").readText().trim().toInt()
+        }.getOrNull() ?: return null
+        if (khz !in 100_000..10_000_000) return null
+        peak = maxOf(peak, khz)
+    }
+    return peak / 1000
+}
+
 fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Array<String> {
     val vector = if (windowsArm64) ",vectors=1" else ""
     val queueCount = Runtime.getRuntime().availableProcessors()
@@ -63,11 +78,14 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
         "-M", "virt",
         "-accel", "gzvm",
         "-cpu", "host",
-        "-smp", cpuCores.toString(),
+        "-smp", if (windowsArm64) "$cpuCores,sockets=1,cores=$cpuCores,threads=1" else cpuCores.toString(),
         "-m", qemuMemArgument()
     )
     if (windowsArm64) {
         hostSoc()?.let { args += listOf("-fw_cfg", "name=opt/als/soc,string=$it") }
+        bootMaxMHz(cpuCores, File("/sys/devices/system/cpu"))?.let {
+            args += listOf("-fw_cfg", "name=opt/als/max-mhz,string=$it")
+        }
     }
     uefiPath.takeIf(String::isNotBlank)?.let { args += listOf("-bios", it) }
     efiVirtioRomPath.takeIf(String::isNotBlank)?.let { rom ->

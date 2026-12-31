@@ -14,7 +14,19 @@ cat > "$temp/DisplayCheck.java" <<'JAVA'
 import java.util.*;
 import sui.k.als.qemu.gzvm.*;
 public class DisplayCheck {
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
+        var root = new java.io.File(args[0]);
+        for (int i=0;i<8;i++) {
+            var dir = new java.io.File(root,"cpu"+i+"/cpufreq");
+            if (!dir.mkdirs()) throw new AssertionError();
+            var path = new java.io.File(dir,"cpuinfo_max_freq").toPath();
+            java.nio.file.Files.writeString(path,i<4?"2400000\n":i<7?"3300000":"3730000");
+        }
+        if (CmdKt.bootMaxMHz(4,root)!=2400 || CmdKt.bootMaxMHz(7,root)!=3300
+            || CmdKt.bootMaxMHz(8,root)!=3730 || CmdKt.bootMaxMHz(9,root)!=null)
+            throw new AssertionError("boot policies");
+        java.nio.file.Files.writeString(root.toPath().resolve("cpu3/cpufreq/cpuinfo_max_freq"),"invalid");
+        if (CmdKt.bootMaxMHz(8,root)!=null) throw new AssertionError("partial policy");
         String mali="virtio-gpu-kbase-pci", gl="virtio-gpu-gl-pci";
         if (!CfgKt.resolveDisplay(mali,true,10).equals("ramfb")
                 || !CfgKt.resolveDisplay("off",true,10).equals("off")
@@ -30,6 +42,8 @@ public class DisplayCheck {
                  false,false,false,false,List.of(),"",10,200,"",false,"",NetworkUplink.AUTO,List.of(),1500,Map.of(),
                  false,true,true,false,requested,size,vram,false,false,List.of(),null,false,false,windows);
             var cmd = Arrays.asList(CmdKt.toQemuGzvmArgs(cfg,0,"config"));
+            if (!cmd.get(cmd.indexOf("-smp")+1).equals(windows ? "4,sockets=1,cores=4,threads=1" : "4"))
+                throw new AssertionError(cmd);
             String code = device.equals("other") ? "MT6989" : "MT6991";
             int fw = cmd.indexOf("-fw_cfg");
             if (windows != (fw >= 0) || (windows && !cmd.get(fw+1).equals("name=opt/als/soc,string="+code)))
@@ -55,7 +69,7 @@ JAVA
 if [[ -n "${JAVA_HOME:-}" ]]; then export PATH="$JAVA_HOME/bin:$PATH"; fi
 jdk=$(dirname "$(readlink -f "$(command -v javac)")")
 javac -proc:none -d "$temp" -cp "$classes:$stdlib" "$temp"/*.java scripts/checks/MediaLockMatrix.java scripts/checks/ServiceMatrix.java scripts/checks/PointerMatrix.java
-"$jdk/java" -cp "$temp:$classes:$stdlib" DisplayCheck
+"$jdk/java" -cp "$temp:$classes:$stdlib" DisplayCheck "$temp"
 "$jdk/java" -cp "$temp:$classes:$stdlib" MediaLockMatrix "$temp"
 "$jdk/java" -cp "$temp:$classes:$stdlib" ServiceMatrix
 "$jdk/java" -cp "$temp:$classes:$stdlib" PointerMatrix
