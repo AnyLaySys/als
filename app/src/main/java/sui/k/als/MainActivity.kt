@@ -31,6 +31,7 @@ internal fun Display.peakRefreshRate(): Float {
 }
 
 class MainActivity : ComponentActivity() {
+    private var duplicateLauncher = false
     private val destination
         get() = intent.getStringExtra("destination")?.let {
             runCatching { Destination.valueOf(it) }.getOrNull()
@@ -43,6 +44,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Some launchers push another home page over the running display.
+        // Keep explicit navigation and restored pages, even in the same task.
+        duplicateLauncher = savedInstanceState == null && !isTaskRoot &&
+            intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
+            !intent.hasExtra("destination")
+        if (duplicateLauncher) {
+            finish()
+            return
+        }
         Log.info("ALS", "MainActivity created")
         val destination = destination
         ManagerService.autoStart(this)
@@ -109,7 +119,11 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        if (destination == Destination.Backends && isFinishing && !sui.k.als.qemu.vm.VMRuntime.busy) HubState.close()
+        if (!duplicateLauncher && destination == Destination.Backends &&
+            isFinishing && !sui.k.als.qemu.vm.VMRuntime.busy
+        ) {
+            HubState.close()
+        }
         Log.info("ALS", "MainActivity destroyed")
         super.onDestroy()
     }
