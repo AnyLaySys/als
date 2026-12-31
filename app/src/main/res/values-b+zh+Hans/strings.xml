@@ -59,4 +59,5 @@
     <string name="terminal_new">新建</string>
     <string name="terminal_session">会话</string>
     <string name="terminal_sessions">终端会话</string>
+    <string name="vm_waiting_display">正在等待 Windows 画面</string>
 </resources>

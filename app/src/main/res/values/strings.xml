@@ -59,4 +59,5 @@
     <string name="terminal_new">New</string>
     <string name="terminal_session">Session</string>
     <string name="terminal_sessions">Terminal sessions</string>
+    <string name="vm_waiting_display">Waiting for Windows display</string>
 </resources>

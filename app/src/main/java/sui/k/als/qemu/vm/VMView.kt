@@ -605,6 +605,9 @@ internal fun VMScreen(launch: VMLaunch, onRetry: () -> Unit, onConsole: () -> Un
                 val fit=pip || controls.fit
                 it.post{it.scaleTo(fit,displayWidth,displayHeight)}
             })}
+            if (!pip && worker.state == VMRunState.Running) {
+                worker.bootDisplay?.let { BootDisplayHint(it, view.screen) }
+            }
             Session(launch,hidden,{hidden=!hidden},onConsole,controls,view,displayWidth,displayHeight,pip)
         }
     }

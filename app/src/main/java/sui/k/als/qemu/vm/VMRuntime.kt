@@ -69,6 +69,8 @@ internal class VMInstance(val slot: Int) {
     private var token = 0L
     var clipboard by mutableStateOf<DesktopClipboard?>(null)
         private set
+    var bootDisplay by mutableStateOf<BootDisplay?>(null)
+        private set
     var reachedRunning = false
         private set
     var state by mutableStateOf(VMRunState.Idle)
@@ -106,6 +108,10 @@ internal class VMInstance(val slot: Int) {
         if (!reconnect) RunFiles.forVM(value).start(value)
         reachedRunning = false
         launch = value
+        bootDisplay = if (!reconnect && value.backend == VMBackend.Gzvm && runCatching {
+                val config = org.json.JSONObject(value.configuration)
+                config.optBoolean("windowsArm64") && config.optString("displayDevice") == "virtio-gpu-kbase-pci"
+            }.getOrDefault(false)) BootDisplay(SystemClock.elapsedRealtime()) else null
         if (!preserveSurface) {
             surface = null
             refreshRate = 0f
@@ -163,18 +169,21 @@ internal class VMInstance(val slot: Int) {
 
     fun pointer(x: Float, y: Float, buttons: Int) = onMain {
         if (acceptsInput()) {
+            if (buttons != 0) bootDisplay?.stop()
             call { it.pointer(token, x, y, buttons) }
         }
     }
 
     fun scroll(x: Float, y: Float) = onMain {
         if (acceptsInput()) {
+            bootDisplay?.stop()
             call { it.scroll(token, x, y) }
         }
     }
 
     fun key(scanCode: Int, down: Boolean) = onMain {
         if (acceptsInput()) {
+            if (down) bootDisplay?.stop()
             call { it.key(token, scanCode, down) }
         }
     }

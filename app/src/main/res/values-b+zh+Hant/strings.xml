@@ -59,4 +59,5 @@
     <string name="terminal_new">新增</string>
     <string name="terminal_session">工作階段</string>
     <string name="terminal_sessions">終端機工作階段</string>
+    <string name="vm_waiting_display">正在等待 Windows 畫面</string>
 </resources>

@@ -62,3 +62,18 @@ Android 参考文档见 [窗口刷新率偏好](https://developer.android.com/re
 - OPPO、OnePlus 和 realme 设备可在系统的「显示在其他应用上层」中允许 ALS。离开 ALS 后，管理服务在屏幕右侧显示运行中实例的总数。轻触返回应用，回到前台或最后一台实例停止后状态窗消失。窗口不显示来宾内容，不请求键盘焦点。撤销权限后下次离开图形页时，支持画中画的 Kbase 实例会沿用系统画中画策略。
 - 系统可能分别限制 CPU、后台进程和窗口。记录厂商系统版本、电源连接及省电状态。对每个电源条件分别测至少十分钟亮屏后台和十分钟真实锁屏。用 `dumpsys window policy` 确认已锁定，用 `dumpsys power` 检查唤醒锁。检查 Hans 的冻结和解冻事件，同时比对来宾每三秒发出的串口心跳、宿主时间及 QEMU CPU 计数。发生人工解冻或提前回前台应单独记录。应用仍有 PID 不能证明来宾在执行。
 - 测试前后核对桌面 PID，在两个阶段及恢复后分别执行 `vkmark --winsys wayland -b cube`。检查退出码、Vulkan 错误和串口交互。关机后检查小窗和唤醒锁均已移除。若系统仍限制运行，保留系统日志并记录失败条件，不要为单台虚拟机关闭全局冻结。
+
+## Windows 冷启动和 CPU 频率
+
+在能读取手机进程与 CPUFreq 文件的环境中，使用 ALS 返回的 QEMU 进程号运行
+`python3 scripts/checks/vcpu-clock.py PID --seconds 180 > placement.csv`。
+脚本每秒记录各 GZVM 线程上次运行的物理 CPU、允许的 CPU 列表及对应策略的
+`scaling_cur_freq` 和 `cpuinfo_max_freq`，单位为 kHz。权限不足或数值无效时留空。
+前 15 秒寻找启动中的线程，此后只跟踪发现的线程。启动绑核解除后线程可以迁移。
+采样和迁移不同步，策略读数也可能只代表最近请求的频率，不能据此改写 Windows
+的基准频率。可对照 [Linux CPUFreq 文档](https://docs.kernel.org/admin-guide/pm/cpufreq.html)。
+
+Windows 使用 Kbase 冷启动时，显示页每半秒检查一次客机画面。连续三次有效的全黑
+采样后才提示等待。画面出现内容时隐藏提示，出现大面积图像、用户点击或按键、
+达到 90 秒时停止检测。重连已有实例不会重新开始。排查黑屏请采样客机 Surface，
+不要用包含等待提示的整窗截图判断客机是否已出图。
