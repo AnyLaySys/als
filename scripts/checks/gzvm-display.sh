@@ -52,7 +52,7 @@ public class DisplayCheck {
             String expected = actual.startsWith("virtio-") ? actual+",xres=1200,yres=2600" : actual;
             if (actual.equals(mali)) {
                 expected+=",hostmem="+size+"M";
-                if (windows) expected+=",vectors=1";
+                if (windows) expected+=",vectors=1,ramfb=on";
                 if (vram > 0) expected+=",vram="+vram+"M";
             }
             if (!(actual.equals("off") ? cmd.contains("none") : cmd.contains(expected))
