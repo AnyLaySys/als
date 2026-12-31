@@ -48,6 +48,54 @@ public final class PointerMatrix extends PointerGesture {
         up(600);
         check("by14,0 by16,40");
 
+        down(10, 20, true, 0);
+        up(60);
+        finishTap();
+        finishTap();
+        check("click1");
+
+        down(10, 20, true, 0);
+        up(60);
+        down(16, 24, true, 150);
+        move(36, 18, 0);
+        up(280);
+        finishTap();
+        check("down by20,-6 up");
+
+        down(10, 20, true, 0);
+        up(60);
+        down(16, 24, true, 150);
+        up(260);
+        check("click1 click1");
+
+        down(10, 20, true, 0);
+        up(60);
+        down(10, 20, true, 350);
+        move(30, 30, 0);
+        up(400);
+        check("click1 by20,10");
+
+        down(10, 20, true, 0);
+        up(60);
+        down(130, 20, true, 150);
+        move(150, 30, 0);
+        up(250);
+        check("click1 by20,10");
+
+        down(10, 20, true, 0);
+        up(60);
+        cancel();
+        finishTap();
+        check("");
+
+        down(10, 20, true, 0);
+        up(60);
+        down(10, 20, true, 150);
+        hold();
+        cancel();
+        finishTap();
+        check("down up");
+
         for (boolean relative : new boolean[]{false, true}) {
             String start = relative ? "" : "at10,20 ";
             down(10, 20, relative, 0);

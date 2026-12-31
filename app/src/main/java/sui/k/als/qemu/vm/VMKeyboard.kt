@@ -555,7 +555,7 @@ internal class VMKeyboard @JvmOverloads constructor(
     }
 
     private fun finishTouchpad() {
-        if (usingTouchpad) display.cancelTouch(this)
+        if (::display.isInitialized) display.cancelTouch(this)
         usingTouchpad = false
     }
 

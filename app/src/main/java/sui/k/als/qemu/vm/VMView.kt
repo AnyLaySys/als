@@ -140,6 +140,12 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
         }
         override fun wheel(direction: Int) = worker.scroll(0f, direction.toFloat())
     }
+    private val finishTap = Runnable {
+        if (isAttachedToWindow && hasWindowFocus() && touchOwner?.isAttachedToWindow == true) {
+            gesture.finishTap()
+        }
+        releaseTouch()
+    }
     private val longPress = Runnable {
         val owner = touchOwner ?: return@Runnable
         if (!isAttachedToWindow || !hasWindowFocus() || !owner.isAttachedToWindow) {
@@ -155,6 +161,7 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     }
 
     private fun releaseTouch() {
+        removeCallbacks(finishTap)
         removeCallbacks(longPress)
         gesture.cancel()
         touchOwner?.parent?.requestDisallowInterceptTouchEvent(false)
@@ -181,7 +188,12 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     internal fun touch(owner: View, event: MotionEvent) {
         val action = event.actionMasked
         if (action == MotionEvent.ACTION_DOWN) {
-            if (touchOwner != null) releaseTouch()
+            removeCallbacks(longPress)
+            removeCallbacks(finishTap)
+            if (touchOwner !== owner && touchOwner != null) {
+                gesture.finishTap()
+                releaseTouch()
+            }
             requestFocus()
             touchOwner = owner
             owner.parent?.requestDisallowInterceptTouchEvent(true)
@@ -223,7 +235,11 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
                 gesture.move(x, y, distance)
                 gesture.up(event.eventTime)
                 owner.parent?.requestDisallowInterceptTouchEvent(false)
-                touchOwner = null
+                if (gesture.awaitingTap) {
+                    handler.postAtTime(finishTap, event.eventTime + gesture.tapDelayMs)
+                } else {
+                    touchOwner = null
+                }
             }
         }
     }
@@ -236,6 +252,7 @@ class VMView(context: Context) : SurfaceView(context), SurfaceHolder.Callback {
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_MOVE -> {
+                if (touchOwner != null) releaseTouch()
                 pointer(event.x, event.y, event.buttonState)
                 return true
             }

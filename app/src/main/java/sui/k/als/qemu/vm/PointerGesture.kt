@@ -8,7 +8,7 @@ internal abstract class PointerGesture(
     private val wheelStep: Float,
     private val doubleTapMs: Int
 ) {
-    private enum class State { Idle, Tap, Move, Held, Drag, Chord, Scroll, Lifting }
+    private enum class State { Idle, Tap, PendingClick, Retap, Move, Held, Drag, Chord, Scroll, Lifting }
 
     private var state = State.Idle
     private var relative = false
@@ -16,6 +16,8 @@ internal abstract class PointerGesture(
     private var y = 0f
     private var fingers = 0
     private var span = 0f
+    val tapDelayMs = minOf(180, doubleTapMs).toLong()
+    val awaitingTap get() = state == State.PendingClick
     private var previousTap = -1L
     private var tapX = 0f
     private var tapY = 0f
@@ -29,6 +31,20 @@ internal abstract class PointerGesture(
     private fun moved(dx: Float, dy: Float) = dx * dx + dy * dy > slop * slop
 
     fun down(px: Float, py: Float, trackpad: Boolean, time: Long) {
+        if (awaitingTap) {
+            // A close second touch can become one drag. Sending the first click
+            // immediately would maximize a Windows title bar on the next down.
+            val dx = px - x
+            val dy = py - y
+            if (trackpad && time - previousTap in 0L..tapDelayMs &&
+                dx * dx + dy * dy <= 9f * slop * slop) {
+                state = State.Retap
+                x = px
+                y = py
+                return
+            }
+            finishTap()
+        }
         if (state != State.Idle) cancel()
         relative = trackpad
         state = State.Tap
@@ -47,8 +63,14 @@ internal abstract class PointerGesture(
         previousTap = -1
     }
 
+    fun finishTap() {
+        if (!awaitingTap) return
+        cancel()
+        click(1)
+    }
+
     fun hold(): Boolean {
-        if (state != State.Tap) return false
+        if (state != State.Tap && state != State.Retap) return false
         state = State.Held
         left(true)
         return true
@@ -56,6 +78,10 @@ internal abstract class PointerGesture(
 
     // A second finger must not turn a drag or an ongoing cursor move into a right click.
     fun addFinger(count: Int, centerX: Float, centerY: Float, distance: Float) {
+        if (state == State.Retap) {
+            state = State.Tap
+            click(1)
+        }
         if (count !in 2..3 || count != fingers + 1 ||
             (state != State.Tap && state != State.Chord)) {
             cancel()
@@ -72,7 +98,7 @@ internal abstract class PointerGesture(
         val dx = px - x
         val dy = py - y
         when (state) {
-            State.Idle -> return
+            State.Idle, State.PendingClick -> return
             State.Lifting -> {
                 if (moved(dx, dy)) cancel()
                 return
@@ -89,9 +115,9 @@ internal abstract class PointerGesture(
                 }
                 state = State.Scroll
             }
-            State.Tap -> {
+            State.Tap, State.Retap -> {
                 if (!moved(dx, dy)) return
-                if (relative) {
+                if (relative && state == State.Tap) {
                     state = State.Move
                 } else {
                     state = State.Drag
@@ -134,7 +160,11 @@ internal abstract class PointerGesture(
         cancel()
         when (finish) {
             State.Tap -> {
-                if (!relative) previousTap = time
+                previousTap = time
+                if (relative) state = State.PendingClick else click(1)
+            }
+            State.Retap -> {
+                click(1)
                 click(1)
             }
             State.Lifting -> click(if (fingers == 2) 2 else 4)
