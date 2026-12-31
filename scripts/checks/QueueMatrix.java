@@ -41,6 +41,11 @@ public class QueueMatrix {
             NetworkUplink.AUTO, List.of(), 1500, Map.of(), true, true, true, false, "virtio-gpu-kbase-pci",
             256, 0, true, false, List.of(new DiskOptions()), null, false, true, true);
         var winArgs = Arrays.asList(CmdKt.toQemuGzvmArgs(win, 0, "test"));
+        var portrait = Arrays.asList(CmdKt.toQemuGzvmArgs(CmdKt.bootDisplayConfig(win, true), 0, "test"));
+        if (!winArgs.contains("name=opt/als/ramfb-size,string=12800800")
+            || !portrait.contains("name=opt/als/ramfb-size,string=08001280")
+            || !portrait.contains("virtio-gpu-kbase-pci,xres=800,yres=1280,hostmem=256M,vectors=1,ramfb=on"))
+            throw new AssertionError(portrait);
         if (!winArgs.contains("virtio-gpu-kbase-pci,xres=1280,yres=800,hostmem=256M,vectors=1,ramfb=on") || winArgs.stream().noneMatch(a -> a.contains("discard=off"))
             || winArgs.stream().filter(a -> a.startsWith("virtio-") && a.contains("vectors=1")).count() != 6
             || winArgs.stream().filter(a -> a.startsWith("virtio-blk-pci") && a.contains("num-queues=1")).count() != 2)

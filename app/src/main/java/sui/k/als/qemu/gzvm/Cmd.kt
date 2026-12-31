@@ -1,5 +1,6 @@
 package sui.k.als.qemu.gzvm
 
+import android.content.res.Configuration
 import sui.k.als.qemu.vm.VMLaunch
 import sui.k.als.qemu.vm.VMBackend
 import java.io.File
@@ -83,6 +84,10 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
     )
     if (windowsArm64) {
         hostSoc()?.let { args += listOf("-fw_cfg", "name=opt/als/soc,string=$it") }
+        if (launchDisplay == "virtio-gpu-kbase-pci" && width in 640..4096 && height in 480..2160) {
+            val mode = width.toString().padStart(4, '0') + height.toString().padStart(4, '0')
+            args += listOf("-fw_cfg", "name=opt/als/ramfb-size,string=$mode")
+        }
         bootMaxMHz(cpuCores, File("/sys/devices/system/cpu"))?.let {
             args += listOf("-fw_cfg", "name=opt/als/max-mhz,string=$it")
         }
@@ -216,12 +221,23 @@ fun QemuGzvmConfig.toQemuGzvmArgs(slot: Int = 0, profile: String = "config"): Ar
     return args.toTypedArray()
 }
 
-internal fun QemuGzvmConfig.toVMLaunch() = VMLaunch(
-    width = width,
-    height = height,
-    workDir = sui.k.als.ALSApplication.instance.filesDir.path,
-    backend = VMBackend.Gzvm,
-    configuration = copy(displayDevice = launchDisplay).toQemuGzvmJson(),
-    hideKeyboard = hideKeyboard,
-    softKeyboard = softKeyboard
-)
+// Match VMScreen at launch without rewriting the saved profile on rotation.
+internal fun QemuGzvmConfig.bootDisplayConfig(portrait: Boolean): QemuGzvmConfig {
+    val swap = windowsArm64 && launchDisplay == "virtio-gpu-kbase-pci" && (width < height) != portrait
+    return copy(displayDevice = launchDisplay,
+        width = if (swap) height else width, height = if (swap) width else height)
+}
+
+internal fun QemuGzvmConfig.toVMLaunch(): VMLaunch {
+    val app = sui.k.als.ALSApplication.instance
+    val config = bootDisplayConfig(app.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT)
+    return VMLaunch(
+        width = config.width,
+        height = config.height,
+        workDir = app.filesDir.path,
+        backend = VMBackend.Gzvm,
+        configuration = config.toQemuGzvmJson(),
+        hideKeyboard = hideKeyboard,
+        softKeyboard = softKeyboard
+    )
+}

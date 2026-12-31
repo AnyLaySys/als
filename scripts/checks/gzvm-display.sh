@@ -49,6 +49,16 @@ public class DisplayCheck {
             if (windows != (fw >= 0) || (windows && !cmd.get(fw+1).equals("name=opt/als/soc,string="+code)))
                 throw new AssertionError(cmd);
             String actual = windows && requested.equals(gl) ? "ramfb" : requested;
+            boolean nativeBoot = windows && actual.equals(mali);
+            var landscape = CmdKt.bootDisplayConfig(cfg, false);
+            var portrait = CmdKt.bootDisplayConfig(landscape, true);
+            if (landscape.getWidth() != (nativeBoot ? 2600 : 1200)
+                || landscape.getHeight() != (nativeBoot ? 1200 : 2600)
+                || portrait.getWidth()!=1200 || portrait.getHeight()!=2600
+                || cfg.getWidth()!=1200 || cfg.getHeight()!=2600) throw new AssertionError("rotation");
+            var bootArgs = Arrays.asList(CmdKt.toQemuGzvmArgs(landscape,0,"test"));
+            if (nativeBoot != bootArgs.contains("name=opt/als/ramfb-size,string=26001200")
+                || cmd.stream().anyMatch(a -> a.contains("opt/als/ramfb-size"))) throw new AssertionError(bootArgs);
             String expected = actual.startsWith("virtio-") ? actual+",xres=1200,yres=2600" : actual;
             if (actual.equals(mali)) {
                 expected+=",hostmem="+size+"M";
