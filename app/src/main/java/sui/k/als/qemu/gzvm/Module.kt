@@ -34,11 +34,11 @@ internal object GzvmModule {
     }
 
     @Synchronized
-    fun stage(force: Boolean = false) {
+    fun stage() {
         dir.mkdirs()
         for (name in listOf("gzvm.ko", "module.sh", "als")) {
             val target = AtomicFile(File(dir, name))
-            if (!force && identical(name, target.baseFile)) continue
+            if (identical(name, target.baseFile)) continue
             val stream = target.startWrite()
             try {
                 app.assets.open(name).use { it.copyTo(stream) }
@@ -61,7 +61,7 @@ internal object GzvmModule {
     }
 
     fun prepare() {
-        stage(force = true)
+        stage()
         val script = File(dir, "module.sh")
         val process = ProcessBuilder("/system/bin/sh", script.path, "apply")
             .redirectErrorStream(true).start()

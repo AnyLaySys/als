@@ -20,9 +20,10 @@ digest() { sha256sum < "$1" | cut -d ' ' -f1; }
 build() { od -An -tx1 "$sys/notes/.note.gnu.build-id" 2>/dev/null | tr -d ' \n' | tail -c 40; }
 save() { echo "$2" > "$1.tmp" && mv -f "$1.tmp" "$1"; }
 readval() { if [ -f "$1" ]; then cat "$1"; else echo "$2"; fi; }
+available() { [ -c /dev/gzvm ] && (exec 8<>/dev/gzvm); }
 ready() {
     for i in 1 2 3 4 5 6 7 8 9 10; do
-        if [ -c /dev/gzvm ] && (exec 8<>/dev/gzvm); then return 0; fi
+        if available; then return 0; fi
         sleep 0.05
     done
     return 1
@@ -44,6 +45,13 @@ case "$cmd" in
     import|apply|auto|system|builtin|imported) ;;
     *) fail "usage: status|import FILE|auto|system|builtin|imported|apply";;
 esac
+# APK upgrades do not replace the running kernel. In auto mode a working
+# non-stock device needs no module operations, even across build ID changes.
+if [ "$cmd" = apply ] && [ "$mode" = auto ] && [ ! -e blocked ] &&
+   [ "$source" != system ] && available; then
+    status
+    exit 0
+fi
 if [ "$(uname -r)" != "$release" ] || [ "$(digest "$stock")" != "$stock_sha" ]; then
     if [ "$cmd" = apply ] && ready; then echo "no match; retaining active driver"; exit 0; fi
     fail "unsupported kernel or system module"
@@ -70,16 +78,6 @@ if [ "$target" != system ] && [ "$(digest "$file")" != "$sha" ]; then
     if [ "$cmd" != apply ]; then fail "missing or invalid module"; fi
     echo "invalid candidate; using system"
     target=system; file=$stock; wanted=$stock_id
-fi
-# Auto may reuse the other verified build without unloading a live module.
-# Explicit choices and recovery from a blocked load still select the target.
-if [ "$cmd" = apply ] && [ "$mode" = auto ] && [ "$target" = builtin ]; then
-    case "$current:$wanted" in
-        "$local_perf_id:$ci_perf_id"|"$ci_perf_id:$local_perf_id")
-            ready || fail "device unavailable"
-            status
-            exit 0;;
-    esac
 fi
 if [ "$current" != "$wanted" ] || [ "$source" != "$target" ]; then
     if [ -d "$sys" ]; then
