@@ -11,10 +11,6 @@ release=6.6.89-android15-8-g7e1f3c083cc6-abogki467167594-4k
 stock_sha=0afb560c88e8434e1534d0632c803a41067f28ac3f7df89a5420b48df832a157
 sha=add5c9ae0810de230eb1d48cab11bdc475877ea407c624d373878b90771c8b93
 stock_id=f263191362c70bd77be3ddaafc4e73dc8ae2fba4
-prev_id=d85e3454fc493b663dbbbf7ae4e9bc33477251cc
-# Both MT6991 perf builds can survive an APK update. Packaging rewrites id.
-local_perf_id=44351684b7c0eb013036c65cce5e62a419e09f1c
-ci_perf_id=19f668ab21e865f7506b5b66780dd1b6b59d1c54
 id=44351684b7c0eb013036c65cce5e62a419e09f1c
 digest() { sha256sum < "$1" | cut -d ' ' -f1; }
 build() { od -An -tx1 "$sys/notes/.note.gnu.build-id" 2>/dev/null | tr -d ' \n' | tail -c 40; }
@@ -34,21 +30,18 @@ current=$(build)
 source=unknown
 case "$current" in
     "$stock_id") source=system;;
-    "$prev_id") source=builtin_prev;;
-    "$id") source=$(readval origin builtin);;
-    "$local_perf_id"|"$ci_perf_id") source=builtin_prev;;
+    "$id") source=builtin; if [ "$(readval origin '')" = imported ]; then source=imported; fi;;
 esac
-status() { echo "policy=$mode source=$source build=$current refs=$(readval "$sys/refcnt" missing) blocked=$(readval blocked no)"; }
+blocked=no
+if [ "$(readval blocked '')" = "$id" ]; then blocked=yes; fi
+status() { echo "policy=$mode source=$source build=$current refs=$(readval "$sys/refcnt" missing) blocked=$blocked"; }
 cmd=${1:-status}
 case "$cmd" in
     status) status; exit;;
     import|apply|auto|system|builtin|imported) ;;
     *) fail "usage: status|import FILE|auto|system|builtin|imported|apply";;
 esac
-# APK upgrades do not replace the running kernel. In auto mode a working
-# non-stock device needs no module operations, even across build ID changes.
-if [ "$cmd" = apply ] && [ "$mode" = auto ] && [ ! -e blocked ] &&
-   [ "$source" != system ] && available; then
+if [ "$cmd" = apply ] && [ "$mode" = auto ] && [ "$current" = "$id" ] && available; then
     status
     exit 0
 fi
@@ -67,7 +60,7 @@ if [ "$cmd" = import ]; then
 fi
 target=$mode
 if [ "$cmd" != apply ]; then target=$cmd; fi
-if [ "$cmd" = apply ] && [ -e blocked ]; then target=system; fi
+if [ "$cmd" = apply ] && [ "$blocked" = yes ]; then target=system; fi
 case "$target" in
     auto|builtin) file=gzvm.ko; wanted=$id; target=builtin;;
     imported) file=imported.ko; wanted=$id;;
@@ -79,16 +72,21 @@ if [ "$target" != system ] && [ "$(digest "$file")" != "$sha" ]; then
     echo "invalid candidate; using system"
     target=system; file=$stock; wanted=$stock_id
 fi
-if [ "$current" != "$wanted" ] || [ "$source" != "$target" ]; then
+if [ "$current" != "$wanted" ]; then
     if [ -d "$sys" ]; then
-        [ "$source" != unknown ] || fail "unknown loaded module"
-        [ "$(cat "$sys/refcnt")" = 0 ] || fail "module in use"
+        if [ "$(cat "$sys/refcnt")" != 0 ]; then
+            # Keep the running VM intact. The next launch compares IDs again.
+            if [ "$cmd" = apply ] && available; then status; exit 0; fi
+            fail "module in use"
+        fi
+        rmmod gzvm || fail "unload failed"
     fi
-    save blocked "$target"
-    if [ -d "$sys" ]; then rmmod gzvm || fail "unload failed"; fi
+    if [ "$target" != system ]; then save blocked "$wanted"; fi
     if insmod "$file" && [ "$(build)" = "$wanted" ] && ready; then
         save origin "$target"
-        rm -f blocked
+        current=$wanted
+        source=$target
+        if [ "$target" != system ]; then rm -f blocked; blocked=no; fi
     else
         echo "load failed; restoring system" >&2
         if [ -d "$sys" ]; then
@@ -107,7 +105,6 @@ if [ "$cmd" != apply ]; then
     save policy "$cmd"
     rm -f blocked
     mode=$cmd
+    blocked=no
 fi
-source=$target
-current=$wanted
 status

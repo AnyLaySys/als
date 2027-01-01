@@ -407,7 +407,6 @@ private fun describeResult(ctx: Context, text: String): String? {
     if (runCatching { UUID.fromString(text) }.isSuccess) return ctx.getString(R.string.res_task_submitted)
     if (text.startsWith("imported ")) return ctx.getString(R.string.res_module_imported)
     if (text == "module in use") return ctx.getString(R.string.res_module_in_use)
-    if (text == "unknown loaded module") return ctx.getString(R.string.res_module_unknown)
     if (text == "missing or invalid module") return ctx.getString(R.string.res_module_missing)
     if (text == "unload failed") return ctx.getString(R.string.res_module_unload_failed)
     if (text.contains("system restored")) return ctx.getString(R.string.res_module_restored)

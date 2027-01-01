@@ -316,7 +316,6 @@ internal fun moduleSummary(status: String, ctx: Context = ALSApplication.instanc
     fun label(key: String) = when (fields[key]) {
         "auto" -> ctx.getString(R.string.driver_src_auto)
         "builtin" -> ctx.getString(R.string.driver_src_builtin)
-        "builtin_prev" -> ctx.getString(R.string.driver_src_builtin_prev)
         "system" -> ctx.getString(R.string.driver_src_system)
         "imported" -> ctx.getString(R.string.driver_src_imported)
         else -> ctx.getString(R.string.driver_src_unknown)

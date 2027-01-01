@@ -70,7 +70,6 @@
     <string name="res_task_submitted">Task submitted. Check Monitor for progress.</string>
     <string name="res_module_imported">Module verified and imported. Select Imported in loading policy.</string>
     <string name="res_module_in_use">Module is in use. Stop all VMs and try again.</string>
-    <string name="res_module_unknown">Cannot verify loaded module source; switch aborted.</string>
     <string name="res_module_missing">Module file is missing or incompatible.</string>
     <string name="res_module_unload_failed">Failed to unload current module.</string>
     <string name="res_module_restored">Switch failed; system module restored.</string>
@@ -116,7 +115,6 @@
     <string name="driver_stop_vms_hint">Stop all VMs to switch modules</string>
     <string name="driver_src_auto">Auto</string>
     <string name="driver_src_builtin">Built-in</string>
-    <string name="driver_src_builtin_prev">Previous built-in</string>
     <string name="driver_src_system">System</string>
     <string name="driver_src_imported">Imported</string>
     <string name="driver_src_unknown">Unknown</string>

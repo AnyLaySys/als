@@ -70,7 +70,6 @@
     <string name="res_task_submitted">已提交工作，可在監控頁檢視進度</string>
     <string name="res_module_imported">驅動程式已驗證並匯入，請在載入策略中選擇「已匯入」。</string>
     <string name="res_module_in_use">驅動程式使用中，請關閉所有虛擬機後再試</string>
-    <string name="res_module_unknown">無法確認已載入的驅動來源，未執行切換</string>
     <string name="res_module_missing">驅動檔案遺失或版本不相符</string>
     <string name="res_module_unload_failed">無法卸載目前的驅動程式</string>
     <string name="res_module_restored">切換失敗，已還原系統驅動程式</string>
@@ -116,7 +115,6 @@
     <string name="driver_stop_vms_hint">請先關閉所有虛擬機再切換模組</string>
     <string name="driver_src_auto">自動匹配</string>
     <string name="driver_src_builtin">應用程式內建</string>
-    <string name="driver_src_builtin_prev">舊版內建</string>
     <string name="driver_src_system">系統內建</string>
     <string name="driver_src_imported">手動匯入</string>
     <string name="driver_src_unknown">未知來源</string>

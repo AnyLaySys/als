@@ -70,7 +70,6 @@
     <string name="res_task_submitted">已提交任务，进度可在监控中查看</string>
     <string name="res_module_imported">驱动已校验并导入，请在加载策略中选择已导入。</string>
     <string name="res_module_in_use">驱动正在使用，请关闭虚拟机后重试</string>
-    <string name="res_module_unknown">无法确认已加载的驱动来源，未执行切换</string>
     <string name="res_module_missing">驱动文件缺失或版本不匹配</string>
     <string name="res_module_unload_failed">无法卸载当前驱动</string>
     <string name="res_module_restored">切换失败，已恢复系统驱动</string>
@@ -116,7 +115,6 @@
     <string name="driver_stop_vms_hint">关闭全部虚拟机后可切换模块</string>
     <string name="driver_src_auto">自动匹配</string>
     <string name="driver_src_builtin">应用内置</string>
-    <string name="driver_src_builtin_prev">旧版内置</string>
     <string name="driver_src_system">系统自带</string>
     <string name="driver_src_imported">手动导入</string>
     <string name="driver_src_unknown">未知来源</string>
