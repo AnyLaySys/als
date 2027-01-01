@@ -12,6 +12,9 @@ stock_sha=0afb560c88e8434e1534d0632c803a41067f28ac3f7df89a5420b48df832a157
 sha=add5c9ae0810de230eb1d48cab11bdc475877ea407c624d373878b90771c8b93
 stock_id=f263191362c70bd77be3ddaafc4e73dc8ae2fba4
 prev_id=d85e3454fc493b663dbbbf7ae4e9bc33477251cc
+# Both MT6991 perf builds can survive an APK update. Packaging rewrites id.
+local_perf_id=44351684b7c0eb013036c65cce5e62a419e09f1c
+ci_perf_id=19f668ab21e865f7506b5b66780dd1b6b59d1c54
 id=44351684b7c0eb013036c65cce5e62a419e09f1c
 digest() { sha256sum < "$1" | cut -d ' ' -f1; }
 build() { od -An -tx1 "$sys/notes/.note.gnu.build-id" 2>/dev/null | tr -d ' \n' | tail -c 40; }
@@ -32,6 +35,7 @@ case "$current" in
     "$stock_id") source=system;;
     "$prev_id") source=builtin_prev;;
     "$id") source=$(readval origin builtin);;
+    "$local_perf_id"|"$ci_perf_id") source=builtin_prev;;
 esac
 status() { echo "policy=$mode source=$source build=$current refs=$(readval "$sys/refcnt" missing) blocked=$(readval blocked no)"; }
 cmd=${1:-status}
@@ -66,6 +70,16 @@ if [ "$target" != system ] && [ "$(digest "$file")" != "$sha" ]; then
     if [ "$cmd" != apply ]; then fail "missing or invalid module"; fi
     echo "invalid candidate; using system"
     target=system; file=$stock; wanted=$stock_id
+fi
+# Auto may reuse the other verified build without unloading a live module.
+# Explicit choices and recovery from a blocked load still select the target.
+if [ "$cmd" = apply ] && [ "$mode" = auto ] && [ "$target" = builtin ]; then
+    case "$current:$wanted" in
+        "$local_perf_id:$ci_perf_id"|"$ci_perf_id:$local_perf_id")
+            ready || fail "device unavailable"
+            status
+            exit 0;;
+    esac
 fi
 if [ "$current" != "$wanted" ] || [ "$source" != "$target" ]; then
     if [ -d "$sys" ]; then
